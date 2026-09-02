@@ -4,6 +4,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { Progress } from '@/components/ui/progress';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { alumniEvents } from '@/lib/wireframe-data';
 
@@ -35,8 +36,28 @@ export function WFAlumniPortal() {
                 </div>
                 <Badge variant="outline" className="text-[10px]">Entra ID SSO</Badge>
               </div>
+              </div>
             </div>
-          </div>
+
+            {/* Alumni Points Summary */}
+            <div className="px-6 pb-4 grid grid-cols-4 gap-3">
+              <div className="text-center p-3 bg-amber-50 border border-amber-200 rounded-lg">
+                <div className="text-2xl font-bold text-amber-700">2,450</div>
+                <div className="text-[9px] text-muted-foreground">Available Points</div>
+              </div>
+              <div className="text-center p-3 bg-muted/30 border rounded-lg">
+                <div className="text-2xl font-bold text-foreground">8,200</div>
+                <div className="text-[9px] text-muted-foreground">Lifetime Earned</div>
+              </div>
+              <div className="text-center p-3 bg-muted/30 border rounded-lg">
+                <div className="text-2xl font-bold text-foreground">5,750</div>
+                <div className="text-[9px] text-muted-foreground">Redeemed</div>
+              </div>
+              <div className="text-center p-3 bg-emerald-50 border border-emerald-200 rounded-lg">
+                <div className="text-[10px] font-semibold text-emerald-700">View Rewards</div>
+                <div className="text-[9px] text-muted-foreground mt-0.5">Convert to in-kind services</div>
+              </div>
+            </div>
 
           {/* Portal Navigation — BR011-2 to BR011-11 */}
           <Tabs defaultValue="events" className="p-4">
@@ -47,6 +68,8 @@ export function WFAlumniPortal() {
               <TabsTrigger value="careers" className="text-[10px]">Job Board (BR011-6)</TabsTrigger>
               <TabsTrigger value="profile" className="text-[10px]">My Profile (BR011-5)</TabsTrigger>
               <TabsTrigger value="suggestions" className="text-[10px]">Feedback (BR011-9)</TabsTrigger>
+              <TabsTrigger value="points" className="text-[10px]">My Points & Rewards</TabsTrigger>
+              <TabsTrigger value="proximity" className="text-[10px]">Nearby (Future)</TabsTrigger>
             </TabsList>
 
             {/* Events Tab — BR011-3 */}
@@ -195,6 +218,96 @@ export function WFAlumniPortal() {
                   </div>
                   <Button className="bg-emerald-600 hover:bg-emerald-700 text-white text-[10px]">Submit for Approval</Button>
                   <p className="text-[9px] text-muted-foreground">Updates follow BR003 Content Governance Framework — review & approval before publishing.</p>
+                </CardContent>
+              </Card>
+            </TabsContent>
+
+            {/* Points & Rewards Tab */}
+            <TabsContent value="points" className="space-y-4">
+              <div className="flex items-center justify-between">
+                <div>
+                  <h3 className="text-sm font-semibold">Alumni Points & Rewards</h3>
+                  <p className="text-[10px] text-muted-foreground">Earn points through contributions, event participation, and engagement. Redeem for in-kind services.</p>
+                </div>
+              </div>
+              <div className="grid md:grid-cols-3 gap-4">
+                <Card className="border-dashed">
+                  <CardContent className="p-4 text-center space-y-2">
+                    <div className="text-3xl font-bold text-amber-700">2,450</div>
+                    <div className="text-xs font-medium">Available Points</div>
+                    <Progress value={30} className="h-2 mt-1" />
+                    <div className="text-[9px] text-muted-foreground">2,450 of 8,200 total</div>
+                  </CardContent>
+                </Card>
+                <Card className="border-dashed">
+                  <CardHeader className="pb-1"><CardTitle className="text-xs">Points History</CardTitle></CardHeader>
+                  <CardContent className="space-y-1.5">
+                    {[{ action: 'Donation: Endowed Chair', pts: 500, date: 'Aug 2026' }, { action: 'Homecoming 2025 RSVP', pts: 100, date: 'Oct 2025' }, { action: 'Mentorship Programme', pts: 200, date: 'Jul 2025' }, { action: 'Redeemed: Campus Tour', pts: -150, date: 'Jun 2025' }].map((h, i) => (
+                      <div key={i} className="flex items-center justify-between text-[10px]">
+                        <div><div className="font-medium">{h.action}</div><div className="text-[8px] text-muted-foreground">{h.date}</div></div>
+                        <span className={h.pts > 0 ? 'text-emerald-600 font-medium' : 'text-red-500'}>{h.pts > 0 ? '+' : ''}{h.pts}</span>
+                      </div>
+                    ))}
+                  </CardContent>
+                </Card>
+                <Card className="border-dashed">
+                  <CardHeader className="pb-1"><CardTitle className="text-xs">Redeem for In-Kind Services</CardTitle></CardHeader>
+                  <CardContent className="space-y-2">
+                    {[{ name: 'Campus Tour Pass', pts: 150, available: true }, { name: 'Library Access (1 month)', pts: 300, available: true }, { name: 'Event VIP Seating', pts: 500, available: true }, { name: 'UTP Merchandise Voucher', pts: 1000, available: true }, { name: 'Executive Mentorship Session', pts: 2000, available: false }].map(r => (
+                      <div key={r.name} className="flex items-center justify-between p-2 border rounded-md">
+                        <div className="text-[10px]"><div className="font-medium">{r.name}</div><div className="text-[8px] text-muted-foreground">{r.pts} points</div></div>
+                        <Button variant={r.available ? 'outline' : 'secondary'} size="sm" className="text-[9px] h-6" disabled={!r.available}>{r.available ? 'Redeem' : 'Not enough'}</Button>
+                      </div>
+                    ))}
+                  </CardContent>
+                </Card>
+              </div>
+            </TabsContent>
+
+            {/* Proximity / Nearby Alumni — Future App Concept */}
+            <TabsContent value="proximity" className="space-y-4">
+              <Card className="border-2 border-dashed border-blue-200 bg-blue-50/20">
+                <CardContent className="p-6">
+                  <div className="flex items-center gap-2 mb-2">
+                    <Badge variant="outline" className="text-[9px] border-blue-300 text-blue-700">FUTURE — PHASE 3</Badge>
+                    <h3 className="text-sm font-semibold">Nearby Alumni & Proximity Discovery</h3>
+                  </div>
+                  <p className="text-[10px] text-muted-foreground leading-relaxed mb-4">
+                    A location-aware feature (mobile app / PWA) that lets alumni discover when they are near other alumni, UTP partner offices, or event venues — enabling spontaneous coffee meetups, networking opportunities, and event invitations. Inspired by the Nespresso app proximity model.
+                  </p>
+                  <div className="grid md:grid-cols-2 gap-4">
+                    <div className="border rounded-lg p-4 space-y-2 bg-white">
+                      <h4 className="text-[11px] font-semibold">Use Case: Impromptu Meetups</h4>
+                      <p className="text-[9px] text-muted-foreground leading-relaxed">You are at KLCC for a meeting. The app notifies you that 3 alumni are within 500m. You can send a casual coffee invitation — saving travel time and strengthening the network.</p>
+                      <div className="flex items-center gap-2 p-2 bg-muted/30 rounded">
+                        <div className="w-6 h-6 bg-emerald-100 rounded-full" />
+                        <div><div className="text-[9px] font-medium">Siti Aminah (Class of 2018)</div><div className="text-[8px] text-muted-foreground">120m away · Shell Malaysia</div></div>
+                      </div>
+                      <div className="flex items-center gap-2 p-2 bg-muted/30 rounded">
+                        <div className="w-6 h-6 bg-emerald-100 rounded-full" />
+                        <div><div className="text-[9px] font-medium">Rajesh K. (Class of 2012)</div><div className="text-[8px] text-muted-foreground">350m away · MIMOS</div></div>
+                      </div>
+                      <Button variant="outline" size="sm" className="text-[10px]">Invite for Coffee</Button>
+                    </div>
+                    <div className="border rounded-lg p-4 space-y-2 bg-white">
+                      <h4 className="text-[11px] font-semibold">Use Case: Event Planning</h4>
+                      <p className="text-[9px] text-muted-foreground leading-relaxed">Organising a networking dinner in Penang? See which alumni are in the area and send targeted invitations based on proximity rather than broadcasting to the entire database.</p>
+                      <div className="p-2 bg-muted/30 rounded text-[9px] space-y-1">
+                        <div className="font-medium">Alumni in Penang area (50km):</div>
+                        <div className="text-muted-foreground">• 23 alumni with location services on</div>
+                        <div className="text-muted-foreground">• 8 have opted in to event invitations</div>
+                        <div className="text-muted-foreground">• 3 are P70+ tier prospects</div>
+                      </div>
+                      <Button variant="outline" size="sm" className="text-[10px]">Send Proximity Invites</Button>
+                    </div>
+                  </div>
+                  <div className="mt-3 p-2 bg-amber-50 border border-amber-200 rounded text-[9px] text-amber-800 space-y-1">
+                    <p><strong>Implementation Notes:</strong></p>
+                    <p>• Requires mobile app or PWA with geolocation permission (PDPA consent required)</p>
+                    <p>• Location data processed on-device; only proximity signals shared (not raw coordinates)</p>
+                    <p>• Alumni must opt-in to proximity discovery — not enabled by default</p>
+                    <p>• AI suggests optimal meeting times/locations based on mutual calendars</p>
+                  </div>
                 </CardContent>
               </Card>
             </TabsContent>

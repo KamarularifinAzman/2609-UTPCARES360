@@ -44,7 +44,7 @@ interface Screen {
 
 const screens: Screen[] = [
   // Front-end
-  { id: 'homepage', label: 'Main Website Homepage', group: 'frontend', icon: Globe, component: WFHomepage, refTags: 'BR001 · BR007 · BR008' },
+  { id: 'homepage', label: 'Donor Landing Page', group: 'frontend', icon: Globe, component: WFHomepage, refTags: 'GC004 · Appendix A · DP006' },
   { id: 'contribution', label: 'Contribution Journey (4-Step)', group: 'frontend', icon: Heart, component: WFContribution, refTags: 'GC004 · GC005 · GC006 · GC008 · GC014 · GC015 · GC016' },
   { id: 'campaign', label: 'Campaign Detail Page', group: 'frontend', icon: Target, component: WFCampaignDetail, refTags: 'GC009 · GC012 · DP002' },
   { id: 'alumni', label: 'Alumni Portal', group: 'frontend', icon: Users, component: WFAlumniPortal, refTags: 'BR011-1 to BR011-11' },

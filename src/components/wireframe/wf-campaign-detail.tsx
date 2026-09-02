@@ -130,21 +130,65 @@ export function WFCampaignDetail() {
         {/* Sidebar — Donor Recognition, Recent Donors */}
         <div className="space-y-4">
           <Card className="border-dashed">
-            <CardContent className="p-4 space-y-3">
-              <h4 className="text-xs font-semibold">Recent Donors</h4>
+            <CardHeader className="pb-2">
+              <div className="flex items-center justify-between">
+                <CardTitle className="text-sm">Recent Donors</CardTitle>
+                <div className="flex items-center gap-2">
+                  <Badge variant="outline" className="text-[8px]">Content Moderation</Badge>
+                </div>
+              </div>
+            </CardHeader>
+            <CardContent className="p-4 pt-0 space-y-3">
+              {/* Admin Controls: Hide List + Name Moderation */}
+              <div className="flex items-center gap-3 p-2 bg-muted/30 rounded border">
+                <div className="flex items-center gap-2">
+                  <input type="checkbox" id="hide-names" className="rounded" />
+                  <label htmlFor="hide-names" className="text-[10px] font-medium cursor-pointer">Hide donor name list entirely</label>
+                </div>
+                <span className="text-[8px] text-muted-foreground ml-auto">Admin toggle</span>
+              </div>
+              <div className="p-2 bg-amber-50 border border-amber-200 rounded space-y-1">
+                <div className="text-[9px] font-medium text-amber-800">Name Moderation Script (Backend)</div>
+                <div className="text-[8px] text-amber-700">Submitted names are checked against an obscene/prohibited language filter before being published. Admins can also manually amend or delete entries.</div>
+                <div className="flex gap-1 mt-1">
+                  <Badge variant="outline" className="text-[8px] border-red-300 text-red-700">Block list</Badge>
+                  <Badge variant="outline" className="text-[8px] border-red-300 text-red-700">Regex patterns</Badge>
+                  <Badge variant="outline" className="text-[8px] border-red-300 text-red-700">AI detection</Badge>
+                </div>
+              </div>
+              {/* Sample: Flagged Entry */}
+              <div className="border border-red-200 bg-red-50/30 rounded p-2">
+                <div className="flex items-center justify-between text-[10px]">
+                  <div className="flex items-center gap-2">
+                    <div className="w-5 h-5 bg-red-100 rounded-full flex items-center justify-center text-[8px]">!</div>
+                    <div>
+                      <div className="line-through text-muted-foreground">F***k You Corp</div>
+                      <div className="text-[8px] text-red-600">FLAGGED: Obscene language detected</div>
+                    </div>
+                  </div>
+                  <div className="flex gap-1">
+                    <Button variant="outline" size="sm" className="text-[8px] h-5 px-1.5">Amend</Button>
+                    <Button variant="outline" size="sm" className="text-[8px] h-5 px-1.5 text-red-600 border-red-200">Delete</Button>
+                    <Button variant="outline" size="sm" className="text-[8px] h-5 px-1.5 text-emerald-600 border-emerald-200">Approve</Button>
+                  </div>
+                </div>
+              </div>
               <Separator />
               <div className="space-y-2">
-                {['Anonymous', 'A. bin Ismail', 'Tan W.M.', 'Anonymous'].map((d, i) => (
+                {['Anonymous', 'Ahmad bin Ismail', 'Tan Wei Ming', 'Anonymous'].map((d, i) => (
                   <div key={i} className="flex items-center justify-between text-[10px]">
                     <div className="flex items-center gap-2">
                       <div className="w-6 h-6 bg-muted rounded-full" />
                       <span>{d}</span>
                     </div>
-                    <span className="text-muted-foreground">{['2 hours ago', 'Yesterday', '3 days ago', '1 week ago'][i]}</span>
+                    <div className="flex items-center gap-2">
+                      <span className="text-muted-foreground">{['2 hours ago', 'Yesterday', '3 days ago', '1 week ago'][i]}</span>
+                      {d !== 'Anonymous' && <button className="text-[8px] text-red-500 hover:underline">Edit</button>}
+                    </div>
                   </div>
                 ))}
               </div>
-              <p className="text-[9px] text-muted-foreground">PDPA: Name display follows Legal&apos;s disclosure default decision.</p>
+              <p className="text-[9px] text-muted-foreground">PDPA: Name display follows Legal&apos;s disclosure default decision. All names pass through moderation script before publishing.</p>
             </CardContent>
           </Card>
 

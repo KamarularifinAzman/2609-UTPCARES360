@@ -13,6 +13,7 @@ import { categories } from '@/lib/wireframe-data';
 
 export function WFContribution() {
   const [step, setStep] = useState(1);
+  const [alumniChecked, setAlumniChecked] = useState(false);
 
   return (
     <div className="space-y-6">
@@ -187,16 +188,42 @@ export function WFContribution() {
                 <p className="text-[10px] text-muted-foreground">GC011 — Centralised data, no duplicate identity stores. DP017 — Alumni self-ID reuses Entra ID.</p>
               </CardHeader>
               <CardContent className="space-y-4">
-                {/* Alumni Self-Identification — DP017 */}
-                <div className="border-2 border-amber-300 rounded-lg p-4 bg-amber-50/30">
+                {/* Alumni Self-Identification — DP017 + Points Collection */}
+                <div className={`border-2 rounded-lg p-4 transition-colors ${alumniChecked ? 'border-amber-400 bg-amber-50/30' : 'border-muted bg-muted/10'}`}>
                   <div className="flex items-center gap-3">
-                    <Checkbox />
+                    <Checkbox checked={alumniChecked} onCheckedChange={(checked) => setAlumniChecked(checked === true)} />
                     <div>
-                      <Label className="text-xs font-semibold">I am a UTP Alumnus</Label>
-                      <p className="text-[10px] text-muted-foreground">DP017 — Sign in with your alumni email (Microsoft Entra ID) to link this gift to your alumni profile. No separate login system.</p>
+                      <Label className="text-xs font-semibold cursor-pointer" onClick={() => setAlumniChecked(!alumniChecked)}>I am a UTP Alumnus</Label>
+                      <p className="text-[10px] text-muted-foreground">DP017 — Link this gift to your alumni profile. Earn alumni reward points for every contribution.</p>
                     </div>
                   </div>
-                  <Button variant="outline" size="sm" className="mt-2 text-[10px] ml-6">Sign in with UTP Alumni Email</Button>
+                  {alumniChecked && (
+                    <div className="mt-3 ml-6 space-y-3 border-t border-amber-200 pt-3">
+                      <p className="text-[9px] text-amber-700 font-medium">Verify your alumni identity to earn reward points</p>
+                      <div className="grid grid-cols-3 gap-2">
+                        <div>
+                          <Label className="text-[10px] text-muted-foreground">Student / Matrix No.</Label>
+                          <Input className="h-8 mt-1 text-[10px]" placeholder="e.g. 12345" />
+                        </div>
+                        <div>
+                          <Label className="text-[10px] text-muted-foreground">Phone Number</Label>
+                          <Input className="h-8 mt-1 text-[10px]" placeholder="+60 12-345 6789" />
+                        </div>
+                        <div>
+                          <Label className="text-[10px] text-muted-foreground">NRIC / Passport</Label>
+                          <Input className="h-8 mt-1 text-[10px]" placeholder="Last 4 digits" />
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <Button variant="outline" size="sm" className="text-[10px]">Sign in with Entra ID</Button>
+                        <Button variant="outline" size="sm" className="text-[10px]">Verify via OTP</Button>
+                      </div>
+                      <div className="flex items-center gap-2 p-2 bg-amber-100 rounded-md">
+                        <Badge className="bg-amber-600 text-white text-[8px]">POINTS</Badge>
+                        <span className="text-[9px] text-amber-800">This RM 500 gift = <strong>500 Alumni Points</strong>. Points can be redeemed for in-kind services, event access, and exclusive alumni benefits.</span>
+                      </div>
+                    </div>
+                  )}
                 </div>
 
                 <div className="grid grid-cols-2 gap-3">
