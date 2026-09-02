@@ -311,7 +311,10 @@ export function WFContribution() {
                   <p><strong>GC014 — Idempotency:</strong> A unique idempotency key (separate from the session reference) is sent with this payment request. Even if you click &quot;Pay&quot; twice or the gateway sends a duplicate webhook, only one charge will be created.</p>
                   <p><strong>GC003 — No CAPTCHA:</strong> The payment gateway provides its own fraud prevention. No additional CAPTCHA is imposed on the donor.</p>
                 </div>
-                <Button className="w-full bg-emerald-600 hover:bg-emerald-700 text-white text-sm" onClick={() => setStep(4)}>Pay RM 503.50</Button>
+                <div className="flex gap-2">
+                  <Button variant="outline" className="flex-1" onClick={() => setStep(2)}>← Back</Button>
+                  <Button className="flex-1 bg-emerald-600 hover:bg-emerald-700 text-white text-sm" onClick={() => setStep(4)}>Pay RM 503.50</Button>
+                </div>
               </CardContent>
             </Card>
           </div>

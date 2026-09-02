@@ -7,6 +7,24 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Progress } from '@/components/ui/progress';
 import { npsData, frequencyData, donorPyramid } from '@/lib/wireframe-data';
 
+// Recurring indicator component
+function RecurringBadge({ sum, times }: { sum: string; times: number }) {
+  return (
+    <div className="flex items-center gap-1.5 inline-flex">
+      <svg className="w-4 h-4 text-blue-500" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+        <path d="M17 1l4 4-4 4" />
+        <path d="M3 11V9a4 4 0 0 1 4-4h14" />
+        <path d="M7 23l-4-4 4-4" />
+        <path d="M21 13v2a4 4 0 0 1-4 4H3" />
+      </svg>
+      <div className="flex flex-col leading-none">
+        <span className="text-[8px] text-blue-600 font-semibold">{sum}</span>
+        <span className="text-[7px] text-muted-foreground">{times}x</span>
+      </div>
+    </div>
+  );
+}
+
 export function WFReports() {
   return (
     <div className="space-y-6">
@@ -98,12 +116,12 @@ export function WFReports() {
           </Card>
         </TabsContent>
 
-        {/* Frequency Distribution — C.2 */}
+        {/* Frequency Distribution — C.2 with recurring indicators */}
         <TabsContent value="frequency" className="space-y-4">
           <div className="flex items-center justify-between">
             <div>
               <h3 className="text-sm font-semibold">Frequency Distribution of Funds Raised</h3>
-              <p className="text-[10px] text-muted-foreground">C.2 — Top-down report by RM 10K bands. Filterable by category. In-kind indicator. Pledge pro-rating support.</p>
+              <p className="text-[10px] text-muted-foreground">C.2 — Top-down report by RM 10K bands. Filterable by category. In-kind indicator. Pledge pro-rating support. Recurring gifts shown with sum and frequency.</p>
             </div>
             <div className="flex gap-2">
               <Button variant="outline" size="sm" className="text-[10px]">Filter by Category</Button>
@@ -121,12 +139,25 @@ export function WFReports() {
                     <th className="p-2 text-right font-medium">Total Raised (RM)</th>
                     <th className="p-2 text-right font-medium">% of Total</th>
                     <th className="p-2 text-center font-medium">In-Kind</th>
+                    <th className="p-2 text-center font-medium">Recurring</th>
                   </tr>
                 </thead>
                 <tbody>
                   {frequencyData.map((b, i) => {
                     const grandTotal = frequencyData.reduce((s, x) => s + x.total, 0);
                     const pct = Math.round(b.total / grandTotal * 100);
+                    // Sample recurring data: some bands have recurring gifts
+                    const recurringInfo = [
+                      { sum: 'RM 85K', times: 12 },
+                      { sum: 'RM 42K', times: 6 },
+                      null,
+                      { sum: 'RM 320K', times: 24 },
+                      null,
+                      { sum: 'RM 18K', times: 3 },
+                      null,
+                      null,
+                    ];
+                    const recurring = recurringInfo[i];
                     return (
                       <tr key={i} className="border-b hover:bg-muted/20">
                         <td className="p-2 font-medium">{b.band}</td>
@@ -139,6 +170,9 @@ export function WFReports() {
                           </div>
                         </td>
                         <td className="p-2 text-center">{i === 0 ? '2' : i === 3 ? '1' : '—'}</td>
+                        <td className="p-2 text-center">
+                          {recurring ? <RecurringBadge sum={recurring.sum} times={recurring.times} /> : '—'}
+                        </td>
                       </tr>
                     );
                   })}
@@ -150,23 +184,29 @@ export function WFReports() {
                     <td className="p-2 text-right">{frequencyData.reduce((s, x) => s + x.total, 0).toLocaleString()}</td>
                     <td className="p-2 text-right">100%</td>
                     <td className="p-2 text-center">3</td>
+                    <td className="p-2 text-center">
+                      <RecurringBadge sum="RM 465K" times={45} />
+                    </td>
                   </tr>
                 </tfoot>
               </table>
             </CardContent>
           </Card>
 
-          <div className="grid md:grid-cols-2 gap-3">
+          <div className="grid md:grid-cols-3 gap-3">
             <div className="p-3 bg-muted/20 border rounded-lg text-[9px] text-muted-foreground">
               <strong>Pledge Pro-Rating:</strong> Where a pledge spans multiple years, the report shows both total pledge value and current-year recognised portion. E.g., RM 500K pledge over 5 years = RM 100K recognised this year.
             </div>
             <div className="p-3 bg-muted/20 border rounded-lg text-[9px] text-muted-foreground">
               <strong>In-Kind Indicator:</strong> Each entry carries an indicator where the gift is in-kind or in-kind-equivalent value. Shown in the In-Kind column above.
             </div>
+            <div className="p-3 bg-blue-50 border border-blue-200 rounded-lg text-[9px] text-blue-800">
+              <strong className="flex items-center gap-1">Recurring Indicator:</strong> The <svg className="w-3 h-3 inline" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M17 1l4 4-4 4" /><path d="M3 11V9a4 4 0 0 1 4-4h14" /><path d="M7 23l-4-4 4-4" /><path d="M21 13v2a4 4 0 0 1-4 4H3" /></svg> icon shows the total recurring sum and the number of payment cycles (times). E.g., RM 85K over 12 monthly payments.
+            </div>
           </div>
         </TabsContent>
 
-        {/* Donor Pyramid — C.3 */}
+        {/* Donor Pyramid — C.3 — FIXED: widest at bottom (P90), narrowest at top (P10) */}
         <TabsContent value="pyramid" className="space-y-4">
           <div className="flex items-center justify-between">
             <div>
@@ -176,17 +216,18 @@ export function WFReports() {
           </div>
 
           <div className="grid md:grid-cols-2 gap-6">
-            {/* Visual Pyramid */}
+            {/* Visual Pyramid — FIXED: P10 (major) at top/narrow, P90 (broad) at bottom/wide */}
             <Card className="border-dashed">
               <CardContent className="p-6">
-                <div className="flex flex-col items-center space-y-2">
+                <div className="flex flex-col-reverse items-center space-y-reverse gap-0">
                   {donorPyramid.map((t, i) => {
-                    const widthPct = 100 - i * 18;
-                    const colours = ['bg-emerald-700', 'bg-emerald-600', 'bg-emerald-500', 'bg-emerald-400', 'bg-emerald-300'];
+                    // P90 at bottom (widest), P10 at top (narrowest)
+                    const widthPct = 40 + i * 15;
+                    const colours = ['bg-emerald-300', 'bg-emerald-400', 'bg-emerald-500', 'bg-emerald-600', 'bg-emerald-700'];
                     return (
                       <div
                         key={t.tier}
-                        className={`${colours[i]} text-white rounded-md p-3 text-center text-white`}
+                        className={`${colours[i]} text-white rounded-md p-3 text-center my-0.5`}
                         style={{ width: `${widthPct}%` }}
                       >
                         <div className="flex items-center justify-center gap-4">
@@ -199,6 +240,10 @@ export function WFReports() {
                       </div>
                     );
                   })}
+                </div>
+                <div className="flex items-center gap-2 mt-4 text-[8px] text-muted-foreground">
+                  <svg className="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M12 19V5" /><path d="M5 12l7-7 7 7" /></svg>
+                  <span>Top = P10 (fewest, highest value) · Bottom = P90 (most donors, broadest base)</span>
                 </div>
               </CardContent>
             </Card>

@@ -1,13 +1,11 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, useRef, useEffect } from 'react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Progress } from '@/components/ui/progress';
-import { Checkbox } from '@/components/ui/checkbox';
 import { Separator } from '@/components/ui/separator';
-import { Calendar } from '@/components/ui/calendar';
 import { campaigns } from '@/lib/wireframe-data';
 
 const sdgActivities = [
@@ -16,11 +14,123 @@ const sdgActivities = [
   { id: 3, title: 'Cultural Diversity Festival', sdg: 'SDG 10: Reduced Inequalities', date: '2026-11-05', spots: 30, enrolled: 22, location: 'UTP Grand Hall' },
 ];
 
+const languages = [
+  { code: 'en', label: 'English' },
+  { code: 'bm', label: 'Bahasa Melayu' },
+  { code: 'ar', label: 'العربية' },
+  { code: 'zh', label: '中文 (马来西亚)' },
+  { code: 'ta', label: 'தமிழ்' },
+];
+
 export function WFHomepage() {
-   const [videoExpanded, setVideoExpanded] = useState(false);
+  const [videoExpanded, setVideoExpanded] = useState(false);
   const [cookieOpen, setCookieOpen] = useState(true);
   const [cookieSettingsOpen, setCookieSettingsOpen] = useState(false);
+  const [cookieTab, setCookieTab] = useState<'categories' | 'services'>('categories');
+  const [expandedService, setExpandedService] = useState<string | null>(null);
   const [sdgSelected, setSdgSelected] = useState<number | null>(null);
+  const [langOpen, setLangOpen] = useState(false);
+  const [selectedLang, setSelectedLang] = useState(languages[0]);
+  const langRef = useRef<HTMLDivElement>(null);
+  const cookieSettingsRef = useRef<HTMLDivElement>(null);
+
+  // Close language dropdown on outside click
+  useEffect(() => {
+    function handleClick(e: MouseEvent) {
+      if (langRef.current && !langRef.current.contains(e.target as Node)) setLangOpen(false);
+    }
+    document.addEventListener('mousedown', handleClick);
+    return () => document.removeEventListener('mousedown', handleClick);
+  }, []);
+
+  // Close cookie settings on backdrop click
+  const handleCookieBackdropClick = (e: React.MouseEvent) => {
+    if (cookieSettingsRef.current && !cookieSettingsRef.current.contains(e.target as Node)) {
+      setCookieSettingsOpen(false);
+      setCookieOpen(false);
+    }
+  };
+
+  const cookieServices = [
+    {
+      name: 'Usercentrics Consent Management Platform', category: 'Essential', locked: true,
+      description: 'This service is a consent management platform. Usercentrics GmbH acts as a processor for consent management on websites/apps.',
+      company: 'Usercentrics GmbH, Sendlinger Str. 7, 80331 Munich, Germany',
+      dpo: 'datenschutz@usercentrics.com',
+      purposes: ['Compliance with legal obligations', 'Consent storage'],
+      technologies: ['Local storage', 'Pixel'],
+      dataCollected: ['Opt-in and opt-out data', 'Referrer URL', 'User agent', 'User settings', 'Consent ID', 'Time of consent', 'Consent type', 'Template version', 'Banner language'],
+      legalBasis: 'Art. 6 para. 1 s. 1 lit. c GDPR; Art. 6 para. 1 s. 1 lit. a GDPR',
+      retention: 'Consent data is stored for the duration required to demonstrate lawful consent. Data is automatically deleted after 24 months of inactivity.',
+      location: 'European Union',
+      recipients: 'Usercentrics GmbH',
+    },
+    {
+      name: 'reCAPTCHA', category: 'Functional', locked: false,
+      description: 'reCAPTCHA is a security service that protects websites from spam and abuse. It uses an advanced risk analysis engine and adaptive challenges.',
+      company: 'Google Ireland Limited, Gordon House, Barrow Street, Dublin 4, Ireland',
+      dpo: 'data-protection@google.com',
+      purposes: ['Spam protection', 'Bot detection', 'Form security'],
+      technologies: ['Cookie', 'Pixel', 'JavaScript'],
+      dataCollected: ['IP address', 'Browser type', 'Referrer URL', 'Mouse movements', 'Time spent on page', 'User interactions'],
+      legalBasis: 'Art. 6 para. 1 s. 1 lit. f GDPR; § 25 para. 1 s. 1 TTDSG',
+      retention: 'Data is automatically deleted after a short period. IP address is anonymised after 9 months.',
+      location: 'USA (with EU-US DPF)',
+      recipients: 'Google LLC',
+    },
+    {
+      name: 'YouTube Video', category: 'Functional', locked: false,
+      description: 'YouTube is a video hosting platform used to embed video content on this website. Videos are only loaded after explicit consent.',
+      company: 'Google Ireland Limited, Gordon House, Barrow Street, Dublin 4, Ireland',
+      dpo: 'data-protection@google.com',
+      purposes: ['Video playback', 'Content delivery'],
+      technologies: ['Cookie', 'Pixel', 'JavaScript', 'Local storage'],
+      dataCollected: ['IP address', 'Browser information', 'Referrer URL', 'Device information', 'Viewing behaviour', 'Interaction with video player'],
+      legalBasis: 'Art. 6 para. 1 s. 1 lit. a GDPR; § 25 para. 1 s. 1 TTDSG',
+      retention: 'Data is processed for the duration of the video interaction. Cookies are deleted after session or after consent is withdrawn.',
+      location: 'USA (with EU-US DPF)',
+      recipients: 'Google LLC',
+    },
+    {
+      name: 'Google Analytics', category: 'Marketing', locked: false,
+      description: 'Google Analytics is a web analytics service that measures website traffic and user behaviour. Requires Google Tag Manager to function.',
+      company: 'Google Ireland Limited, Gordon House, Barrow Street, Dublin 4, Ireland',
+      dpo: 'data-protection@google.com',
+      purposes: ['Website usage analysis', 'Performance measurement', 'User journey tracking'],
+      technologies: ['Cookie', 'Pixel', 'JavaScript'],
+      dataCollected: ['IP address (anonymised)', 'Browser type', 'Operating system', 'Referrer URL', 'Pages visited', 'Time on page', 'Device type', 'Screen resolution'],
+      legalBasis: 'Art. 6 para. 1 s. 1 lit. a GDPR; § 25 para. 1 s. 1 TTDSG',
+      retention: 'Data is retained for 14 months. IP address is anonymised after collection.',
+      location: 'USA (with EU-US DPF)',
+      recipients: 'Google LLC',
+    },
+    {
+      name: 'Google Tag Manager', category: 'Marketing', locked: false,
+      description: 'Google Tag Manager is a tag management system that allows deployment and management of analytics and measurement tags.',
+      company: 'Google Ireland Limited, Gordon House, Barrow Street, Dublin 4, Ireland',
+      dpo: 'data-protection@google.com',
+      purposes: ['Tag management', 'Tracking deployment'],
+      technologies: ['Cookie', 'JavaScript', 'Local storage'],
+      dataCollected: ['Cookie IDs', 'Page views', 'Click events', 'Form submissions'],
+      legalBasis: 'Art. 6 para. 1 s. 1 lit. a GDPR; § 25 para. 1 s. 1 TTDSG',
+      retention: 'Data is retained for the duration required to manage tags. Maximum 13 months.',
+      location: 'USA (with EU-US DPF)',
+      recipients: 'Google LLC',
+    },
+    {
+      name: 'Microsoft Clarity', category: 'Marketing', locked: false,
+      description: 'Microsoft Clarity is a user behaviour analytics tool that provides heatmaps, session recordings, and insights into how users interact with the website.',
+      company: 'Microsoft Corporation, One Microsoft Way, Redmond, WA 98052, USA',
+      dpo: 'dpo@microsoft.com',
+      purposes: ['User behaviour analysis', 'Heatmap generation', 'Session recording'],
+      technologies: ['Cookie', 'Pixel', 'JavaScript'],
+      dataCollected: ['IP address (anonymised)', 'Browser type', 'Device type', 'Screen resolution', 'Mouse movements', 'Click patterns', 'Scroll behaviour', 'Session recordings (no PII)'],
+      legalBasis: 'Art. 6 para. 1 s. 1 lit. a GDPR; § 25 para. 1 s. 1 TTDSG',
+      retention: 'Data is retained for 30 days for session recordings. Aggregate data retained for 13 months.',
+      location: 'USA (with EU-US DPF)',
+      recipients: 'Microsoft Corporation',
+    },
+  ];
 
   return (
     <div className="space-y-6">
@@ -43,9 +153,34 @@ export function WFHomepage() {
             </div>
           </div>
           <div className="flex items-center gap-3">
-            <div className="flex gap-1">
-              <div className="w-7 h-7 bg-muted rounded text-[9px] flex items-center justify-center text-muted-foreground cursor-pointer">EN</div>
-              <div className="w-7 h-7 bg-muted rounded text-[9px] flex items-center justify-center text-muted-foreground cursor-pointer">BM</div>
+            {/* Language Selector — Globe Icon Dropdown */}
+            <div className="relative" ref={langRef}>
+              <button
+                onClick={() => setLangOpen(!langOpen)}
+                className="flex items-center gap-1.5 px-2 py-1.5 rounded-md border hover:bg-muted/50 text-[10px] text-muted-foreground"
+              >
+                <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                  <circle cx="12" cy="12" r="10" />
+                  <path d="M2 12h20" />
+                  <path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z" />
+                </svg>
+                <span>{selectedLang.label}</span>
+                <svg className={`w-3 h-3 transition-transform ${langOpen ? 'rotate-180' : ''}`} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M6 9l6 6 6-6" /></svg>
+              </button>
+              {langOpen && (
+                <div className="absolute right-0 top-full mt-1 w-44 bg-white border rounded-lg shadow-lg z-50 py-1">
+                  {languages.map(lang => (
+                    <button
+                      key={lang.code}
+                      onClick={() => { setSelectedLang(lang); setLangOpen(false); }}
+                      className={`w-full text-left px-3 py-2 text-[11px] hover:bg-muted/50 flex items-center justify-between ${selectedLang.code === lang.code ? 'font-semibold text-foreground' : 'text-muted-foreground'}`}
+                    >
+                      <span>{lang.label}</span>
+                      {selectedLang.code === lang.code && <span className="text-emerald-600">✓</span>}
+                    </button>
+                  ))}
+                </div>
+              )}
             </div>
             <Button variant="outline" size="sm" className="text-[10px] h-7">Alumni Sign In</Button>
           </div>
@@ -112,10 +247,10 @@ export function WFHomepage() {
           </Card>
         </div>
 
-        {/* RIGHT: TAZU Card — Separate, Adjacent */}
+        {/* RIGHT: TAZU Card — Restructured */}
         <div>
-          <Card className="border-2 border-amber-200 h-full">
-            <CardContent className="p-0">
+          <Card className="border-2 border-amber-200 h-full flex flex-col">
+            <CardContent className="p-0 flex flex-col flex-1">
               <div className="bg-amber-600 text-white p-4">
                 <div className="flex items-center gap-2">
                   <div className="w-8 h-8 bg-white/20 rounded flex items-center justify-center text-xs font-bold">T</div>
@@ -125,25 +260,45 @@ export function WFHomepage() {
                   </div>
                 </div>
               </div>
-              <div className="p-5 space-y-3">
+              <div className="p-5 space-y-3 flex-1 flex flex-col">
                 <p className="text-[11px] text-muted-foreground leading-relaxed">
                   Fulfil your Zakat obligation through UTP&apos;s dedicated Zakat fund.
                   Managed separately under TAZU governance.
                 </p>
+
+                {/* Option 1: Pay Zakat via mycareerX */}
                 <Button
                   variant="outline"
                   className="w-full border-amber-300 text-amber-700 hover:bg-amber-50 text-xs"
                 >
                   Pay Zakat via mycareerX →
                 </Button>
-                <div className="p-2 bg-amber-50 border border-amber-200 rounded text-[9px] text-amber-800">
-                  <strong>Section D:</strong> This is an <strong>explicit external redirect</strong> to mycareerX —
-                  not a native payment flow. Prevents unexplained drop-offs in funnel reporting.
+                <div className="p-2 bg-amber-50 border border-amber-200 rounded text-[9px] text-amber-800 leading-relaxed">
+                  <strong>Note:</strong> The mycareerX zakat payment option is available exclusively for <strong>UTP, PETRONAS, and its subsidiary personnel</strong>. For other arrangements — including contributions from external donors — kindly approach our <strong>Zakat Office</strong> or contact <strong>Zakat Negeri Perak</strong> directly to facilitate your zakat obligation.
                 </div>
-                <div className="text-[9px] text-muted-foreground space-y-1">
+
+                <Separator />
+
+                {/* Option 2: Zakat Management for Students */}
+                <div className="border rounded-lg p-3 bg-amber-50/30">
+                  <h4 className="text-[11px] font-semibold text-amber-800">For Students: Apply for Zakat Assistance</h4>
+                  <p className="text-[10px] text-muted-foreground mt-1 leading-relaxed">
+                    Eligible UTP students may apply to receive zakat disbursement for financial support.
+                    Applications are reviewed by the TAZU committee.
+                  </p>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="mt-2 w-full border-amber-300 text-amber-700 hover:bg-amber-50 text-[10px]"
+                  >
+                    Apply for Zakat Benefit →
+                  </Button>
+                </div>
+
+                <div className="text-[9px] text-muted-foreground space-y-1 mt-auto">
                   <p><strong>TAZU Scope Decision (Section D):</strong></p>
-                  <p>• If TAZU = Zakat only → out of scope, redirect to mycareerX</p>
-                  <p>• If TAZU carries non-Zakat endowment → tracked in this platform</p>
+                  <p>• Zakat payment → out of scope (redirect to mycareerX)</p>
+                  <p>• Non-Zakat endowment → tracked in this platform</p>
                   <Badge variant="outline" className="text-[8px] border-amber-300 text-amber-700">PENDING: Legal confirmation required</Badge>
                 </div>
               </div>
@@ -151,85 +306,6 @@ export function WFHomepage() {
           </Card>
         </div>
       </div>
-
-      {/* ============================================================ */}
-      {/* SDG / Student Affairs Activities — Calendar-based            */}
-      {/* ============================================================ */}
-      <Card className="border-dashed">
-        <CardHeader className="pb-2">
-          <div className="flex items-center justify-between">
-            <div>
-              <CardTitle className="text-sm">Support Student Activities by Date</CardTitle>
-              <p className="text-[10px] text-muted-foreground">DP006 — Contribute to specific Student Affairs activities mapped to SDG goals. Pick a date, fund an activity.</p>
-            </div>
-            <Badge variant="outline" className="text-[9px]">DP006 · DP016</Badge>
-          </div>
-        </CardHeader>
-        <CardContent>
-          <div className="grid md:grid-cols-3 gap-4">
-            {/* Calendar Picker */}
-            <div className="border rounded-lg p-3">
-              <p className="text-[10px] font-medium mb-2">Select a Date</p>
-              <div className="border rounded-md p-2">
-                <div className="grid grid-cols-7 gap-1 text-center text-[9px]">
-                  <div className="font-medium text-muted-foreground">S</div>
-                  <div className="font-medium text-muted-foreground">M</div>
-                  <div className="font-medium text-muted-foreground">T</div>
-                  <div className="font-medium text-muted-foreground">W</div>
-                  <div className="font-medium text-muted-foreground">T</div>
-                  <div className="font-medium text-muted-foreground">F</div>
-                  <div className="font-medium text-muted-foreground">S</div>
-                  {[...Array(30)].map((_, i) => {
-                    const day = i + 1;
-                    const hasActivity = [15, 20, 5].includes(day);
-                    const isSelected = sdgSelected !== null && sdgActivities[sdgSelected]?.date === `2026-09-${String(day).padStart(2, '0')}`;
-                    return (
-                      <div
-                        key={day}
-                        onClick={() => {
-                          const idx = sdgActivities.findIndex(a => a.date === `2026-09-${String(day).padStart(2, '0')}`);
-                          if (idx >= 0) setSdgSelected(idx);
-                        }}
-                        className={`p-1.5 rounded cursor-pointer ${hasActivity ? 'bg-emerald-100 text-emerald-700 font-bold' : 'hover:bg-muted/50'} ${isSelected ? 'ring-2 ring-emerald-500' : ''}`}
-                      >
-                        {day}
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-              <p className="text-[8px] text-muted-foreground mt-2">Green dates have SDG-linked activities</p>
-            </div>
-
-            {/* Activity List */}
-            <div className="md:col-span-2 space-y-2">
-              {sdgActivities.map((a, i) => (
-                <div
-                  key={a.id}
-                  onClick={() => setSdgSelected(i)}
-                  className={`border rounded-lg p-3 cursor-pointer transition-colors ${sdgSelected === i ? 'border-emerald-400 bg-emerald-50/50' : 'hover:bg-muted/50'}`}
-                >
-                  <div className="flex items-start justify-between">
-                    <div className="flex-1">
-                      <div className="flex items-center gap-2 mb-1">
-                        <Badge variant="outline" className="text-[9px]">{a.sdg}</Badge>
-                        <span className="text-[9px] text-muted-foreground">{a.date} · {a.location}</span>
-                      </div>
-                      <h4 className="text-xs font-semibold">{a.title}</h4>
-                      <div className="flex items-center gap-3 mt-1 text-[10px] text-muted-foreground">
-                        <span>{a.enrolled}/{a.spots} spots filled</span>
-                        <Progress value={a.enrolled / a.spots * 100} className="w-20 h-1.5" />
-                      </div>
-                    </div>
-                    <Button variant="outline" size="sm" className="text-[10px] h-7 ml-3">Contribute</Button>
-                  </div>
-                </div>
-              ))}
-              <p className="text-[9px] text-muted-foreground">DP006: Student Affairs submits event report post-activity. Donors receive event receipt. DP016: Cultural Diversity tracked as distinct grant-support type.</p>
-            </div>
-          </div>
-        </CardContent>
-      </Card>
 
       {/* ============================================================ */}
       {/* COLLAPSIBLE YOUTUBE — See Your Impact in Action              */}
@@ -253,13 +329,11 @@ export function WFHomepage() {
           {videoExpanded && (
             <div className="mt-4 border rounded-lg overflow-hidden">
               <div className="bg-black aspect-video flex items-center justify-center relative">
-                {/* YouTube Embed Placeholder */}
                 <div className="text-center text-white">
                   <div className="w-16 h-16 bg-red-600 rounded-full mx-auto flex items-center justify-center text-2xl mb-2">▶</div>
                   <p className="text-sm">YouTube Video Player</p>
                   <p className="text-[10px] text-gray-400">Latest UTP contribution impact video</p>
                 </div>
-                {/* Cookie consent notice for YouTube */}
                 <div className="absolute bottom-0 left-0 right-0 bg-gray-900/90 p-2 text-center">
                   <p className="text-[9px] text-gray-300">
                     <strong>Cookie Notice:</strong> Playing this video requires YouTube cookies (Functional category).
@@ -277,7 +351,7 @@ export function WFHomepage() {
       </Card>
 
       {/* ============================================================ */}
-      {/* CURRENT CAMPAIGNS                                          */}
+      {/* CURRENT CAMPAIGNS — moved BEFORE Student Activities per feedback */}
       {/* ============================================================ */}
       <Card className="border-dashed">
         <CardHeader className="pb-2">
@@ -319,6 +393,82 @@ export function WFHomepage() {
       </Card>
 
       {/* ============================================================ */}
+      {/* SDG / Student Affairs Activities — Calendar-based (AFTER Campaigns) */}
+      {/* ============================================================ */}
+      <Card className="border-dashed">
+        <CardHeader className="pb-2">
+          <div className="flex items-center justify-between">
+            <div>
+              <CardTitle className="text-sm">Support Student Activities by Date</CardTitle>
+              <p className="text-[10px] text-muted-foreground">DP006 — Contribute to specific Student Affairs activities mapped to SDG goals. Pick a date, fund an activity.</p>
+            </div>
+            <Badge variant="outline" className="text-[9px]">DP006 · DP016</Badge>
+          </div>
+        </CardHeader>
+        <CardContent>
+          <div className="grid md:grid-cols-3 gap-4">
+            <div className="border rounded-lg p-3">
+              <p className="text-[10px] font-medium mb-2">Select a Date</p>
+              <div className="border rounded-md p-2">
+                <div className="grid grid-cols-7 gap-1 text-center text-[9px]">
+                  <div className="font-medium text-muted-foreground">S</div>
+                  <div className="font-medium text-muted-foreground">M</div>
+                  <div className="font-medium text-muted-foreground">T</div>
+                  <div className="font-medium text-muted-foreground">W</div>
+                  <div className="font-medium text-muted-foreground">T</div>
+                  <div className="font-medium text-muted-foreground">F</div>
+                  <div className="font-medium text-muted-foreground">S</div>
+                  {[...Array(30)].map((_, i) => {
+                    const day = i + 1;
+                    const hasActivity = [15, 20, 5].includes(day);
+                    const isSelected = sdgSelected !== null && sdgActivities[sdgSelected]?.date === `2026-09-${String(day).padStart(2, '0')}`;
+                    return (
+                      <div
+                        key={day}
+                        onClick={() => {
+                          const idx = sdgActivities.findIndex(a => a.date === `2026-09-${String(day).padStart(2, '0')}`);
+                          if (idx >= 0) setSdgSelected(idx);
+                        }}
+                        className={`p-1.5 rounded cursor-pointer ${hasActivity ? 'bg-emerald-100 text-emerald-700 font-bold' : 'hover:bg-muted/50'} ${isSelected ? 'ring-2 ring-emerald-500' : ''}`}
+                      >
+                        {day}
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+              <p className="text-[8px] text-muted-foreground mt-2">Green dates have SDG-linked activities</p>
+            </div>
+            <div className="md:col-span-2 space-y-2">
+              {sdgActivities.map((a, i) => (
+                <div
+                  key={a.id}
+                  onClick={() => setSdgSelected(i)}
+                  className={`border rounded-lg p-3 cursor-pointer transition-colors ${sdgSelected === i ? 'border-emerald-400 bg-emerald-50/50' : 'hover:bg-muted/50'}`}
+                >
+                  <div className="flex items-start justify-between">
+                    <div className="flex-1">
+                      <div className="flex items-center gap-2 mb-1">
+                        <Badge variant="outline" className="text-[9px]">{a.sdg}</Badge>
+                        <span className="text-[9px] text-muted-foreground">{a.date} · {a.location}</span>
+                      </div>
+                      <h4 className="text-xs font-semibold">{a.title}</h4>
+                      <div className="flex items-center gap-3 mt-1 text-[10px] text-muted-foreground">
+                        <span>{a.enrolled}/{a.spots} spots filled</span>
+                        <Progress value={a.enrolled / a.spots * 100} className="w-20 h-1.5" />
+                      </div>
+                    </div>
+                    <Button variant="outline" size="sm" className="text-[10px] h-7 ml-3">Contribute</Button>
+                  </div>
+                </div>
+              ))}
+              <p className="text-[9px] text-muted-foreground">DP006: Student Affairs submits event report post-activity. Donors receive event receipt. DP016: Cultural Diversity tracked as distinct grant-support type.</p>
+            </div>
+          </div>
+        </CardContent>
+      </Card>
+
+      {/* ============================================================ */}
       {/* IMPACT STORIES & INDUSTRY TESTIMONIALS                    */}
       {/* ============================================================ */}
       <Card className="border-dashed">
@@ -354,153 +504,251 @@ export function WFHomepage() {
       </Card>
 
       {/* ============================================================ */}
-      {/* COOKIE CONSENT BANNER — GDPR / PDPA Compliance              */}
+      {/* COOKIE CONSENT BANNER — Semi-transparent overlay modal      */}
       {/* ============================================================ */}
       {cookieOpen && !cookieSettingsOpen && (
-        <Card className="border-2 border-blue-200 bg-blue-50/50 fixed bottom-4 left-4 right-4 md:left-auto md:right-4 md:w-[480px] z-50 shadow-lg">
-          <CardContent className="p-4 space-y-3">
-            <div className="flex items-start justify-between">
-              <h3 className="text-xs font-bold text-foreground">Cookies, Tracking & Consent</h3>
-              <button onClick={() => setCookieOpen(false)} className="text-muted-foreground hover:text-foreground text-xs">✕</button>
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm p-4" onClick={() => setCookieOpen(false)}>
+          <div className="bg-white rounded-xl shadow-2xl w-full max-w-lg max-h-[85vh] overflow-y-auto" onClick={e => e.stopPropagation()}>
+            {/* Header */}
+            <div className="p-5 pb-3">
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                  <div className="w-8 h-8 bg-blue-100 rounded-lg flex items-center justify-center text-blue-600 text-sm">
+                    <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" /></svg>
+                  </div>
+                  <h3 className="text-sm font-bold text-foreground">Cookies, Tracking & Consent</h3>
+                </div>
+                <button onClick={() => setCookieOpen(false)} className="text-muted-foreground hover:text-foreground text-sm p-1">✕</button>
+              </div>
             </div>
-            <p className="text-[9px] text-muted-foreground leading-relaxed">
-              We attach great importance to transparent information on the subject of data protection. Depending on your individual selection, our website uses cookies and similar functions to process device information and personal data. Some cookies/functions are technically necessary, others help us to improve this website and analyze your usage behavior on the website.
-            </p>
-            <p className="text-[8px] text-muted-foreground leading-relaxed">
-              By clicking &quot;Accept All&quot; you agree to the use of all cookies/functions listed in the data protection information or below, including tracking via Google Analytics/Microsoft Clarity and the use of YouTube or Google cookies/functions. In addition, you agree to the processing of data stored on your device or terminal equipment, such as personal identifiers or IP addresses, for these processing purposes in accordance with Section 25 Para. 1 TDDDG and Art. 6 Para. 1 lit. a GDPR. By making this selection you also expressly consent to your data collected through these cookies/functions being processed by Google/YouTube, Inc./Microsoft in the USA and possibly other countries outside the EU in accordance with Art. 49 Para. 1 lit. a GDPR.
-            </p>
-            <p className="text-[8px] text-muted-foreground leading-relaxed">
-              The European Court of Justice (ECJ) has classified the USA as a country with an inadequate level of data protection according to EU standards. Further information can be found in Google&apos;s data processing.
-            </p>
-            <p className="text-[8px] text-muted-foreground leading-relaxed">
-              By clicking on &quot;Settings&quot; you can then individually select under categories/services which cookies/functions are activated. Here you will also find an overview of all cookies/functions used. Further information can be found in our data protection information.
-            </p>
-            <p className="text-[8px] text-muted-foreground leading-relaxed">
-              You can change your choices at any time (via the cookie button at the bottom of the website, which is designed as a blue &quot;fingerprint icon&quot;). You may need to restart your browser for these changes to take effect.
-            </p>
-            <div className="flex gap-2 pt-1">
-              <Button
-                onClick={() => setCookieOpen(false)}
-                className="bg-blue-600 hover:bg-blue-700 text-white text-[10px] flex-1 h-8"
-              >Accept All</Button>
-              <Button
-                variant="outline"
-                onClick={() => setCookieSettingsOpen(true)}
-                className="text-[10px] flex-1 h-8"
-              >Settings</Button>
+            {/* Body */}
+            <div className="px-5 pb-4 space-y-3">
+              <p className="text-[10px] text-muted-foreground leading-relaxed">
+                We attach great importance to transparent information on the subject of data protection. Depending on your individual selection, our website uses cookies and similar functions to process device information and personal data. Some cookies/functions are technically necessary, others help us to improve this website and analyze your usage behavior on the website.
+              </p>
+              <p className="text-[9px] text-muted-foreground leading-relaxed">
+                By clicking &quot;Accept All&quot; you agree to the use of all cookies/functions listed in the data protection information or below, including tracking via Google Analytics/Microsoft Clarity and the use of YouTube or Google cookies/functions. In addition, you agree to the processing of data stored on your device or terminal equipment, such as personal identifiers or IP addresses, for these processing purposes in accordance with Section 25 Para. 1 TDDDG and Art. 6 Para. 1 lit. a GDPR. By making this selection you also expressly consent to your data collected through these cookies/functions being processed by Google/YouTube, Inc./Microsoft in the USA and possibly other countries outside the EU in accordance with Art. 49 Para. 1 lit. a GDPR.
+              </p>
+              <p className="text-[9px] text-muted-foreground leading-relaxed">
+                The European Court of Justice (ECJ) has classified the USA as a country with an inadequate level of data protection according to EU standards. Further information can be found in Google&apos;s data processing.
+              </p>
+              <p className="text-[9px] text-muted-foreground leading-relaxed">
+                By clicking on &quot;Settings&quot; you can then individually select under categories/services which cookies/functions are activated. Here you will also find an overview of all cookies/functions used. Further information can be found in our data protection information.
+              </p>
+              <p className="text-[9px] text-muted-foreground leading-relaxed">
+                You can change your choices at any time (via the cookie button at the bottom of the website, which is designed as a blue &quot;fingerprint icon&quot;). You may need to restart your browser for these changes to take effect.
+              </p>
             </div>
-            <div className="text-[7px] text-muted-foreground">
-              Consent ID: fff53acfc4ef248184d4e8746346beb543350daee80c688b270ef58dfcb098f8
+            {/* Footer Buttons */}
+            <div className="px-5 pb-5 flex gap-2">
+              <Button variant="outline" onClick={() => setCookieSettingsOpen(true)} className="text-[10px] flex-1 h-9">Settings</Button>
+              <Button variant="outline" onClick={() => setCookieOpen(false)} className="text-[10px] flex-1 h-9">Only Necessary Cookies</Button>
+              <Button onClick={() => setCookieOpen(false)} className="bg-blue-600 hover:bg-blue-700 text-white text-[10px] flex-1 h-9">Accept All</Button>
             </div>
-          </CardContent>
-        </Card>
+            <div className="px-5 pb-3">
+              <p className="text-[7px] text-muted-foreground">
+                Consent ID: fff53acfc4ef248184d4e8746346beb543350daee80c688b270ef58dfcb098f8
+              </p>
+            </div>
+          </div>
+        </div>
       )}
 
-      {/* COOKIE SETTINGS — Categories & Services */}
+      {/* COOKIE SETTINGS — Semi-transparent overlay, Categories & Services tabs */}
       {cookieSettingsOpen && (
-        <Card className="border-2 border-blue-200 bg-white fixed bottom-4 left-4 right-4 md:left-auto md:right-4 md:w-[560px] z-50 shadow-lg max-h-[80vh] overflow-y-auto">
-          <CardContent className="p-5 space-y-4">
-            <div className="flex items-center justify-between">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm p-4" onClick={handleCookieBackdropClick}>
+          <div ref={cookieSettingsRef} className="bg-white rounded-xl shadow-2xl w-full max-w-xl max-h-[85vh] flex flex-col" onClick={e => e.stopPropagation()}>
+            {/* Header */}
+            <div className="p-5 pb-3 flex items-center justify-between border-b">
               <h3 className="text-sm font-bold">Cookie Settings</h3>
-              <button onClick={() => { setCookieSettingsOpen(false); setCookieOpen(false); }} className="text-muted-foreground hover:text-foreground text-xs">✕</button>
+              <button onClick={() => { setCookieSettingsOpen(false); setCookieOpen(false); }} className="text-muted-foreground hover:text-foreground text-sm p-1">✕</button>
             </div>
 
-            {/* Category: Essential */}
-            <div className="border rounded-lg p-3 space-y-2">
-              <div className="flex items-center justify-between">
-                <div>
-                  <h4 className="text-xs font-semibold">Essential</h4>
-                  <p className="text-[9px] text-muted-foreground">These technologies are required to activate the core functionality of the website.</p>
-                </div>
-                <Checkbox checked disabled />
-              </div>
-              <div className="pl-4 border-l-2 border-muted">
-                <div className="flex items-center justify-between py-1">
-                  <span className="text-[10px]">Usercentrics Consent Management Platform</span>
-                  <Badge variant="secondary" className="text-[8px]">Essential</Badge>
-                </div>
-              </div>
+            {/* Legal preamble text */}
+            <div className="px-5 pt-4 space-y-2">
+              <p className="text-[9px] text-muted-foreground leading-relaxed">
+                Depending on your individual selection, our website uses cookies and similar functions to process device information and personal data. Some cookies/functions are technically necessary, others help us to improve this website and analyze your usage behavior.
+              </p>
+              <p className="text-[9px] text-muted-foreground leading-relaxed">
+                By clicking on &quot;Settings&quot; you can individually select under categories/services which cookies/functions are activated.
+              </p>
             </div>
 
-            {/* Category: Functional */}
-            <div className="border rounded-lg p-3 space-y-2">
-              <div className="flex items-center justify-between">
-                <div>
-                  <h4 className="text-xs font-semibold">Functional</h4>
-                  <p className="text-[9px] text-muted-foreground">These technologies enable the use of special functions on our website (e.g. playing embedded YouTube videos, use of our contact forms).</p>
-                </div>
-                <Checkbox defaultChecked />
-              </div>
-              <div className="pl-4 border-l-2 border-muted space-y-1">
-                <div className="flex items-center justify-between py-1">
-                  <span className="text-[10px]">reCAPTCHA</span>
-                  <Badge variant="outline" className="text-[8px]">Functional</Badge>
-                </div>
-                <div className="flex items-center justify-between py-1">
-                  <span className="text-[10px]">YouTube Video</span>
-                  <Badge variant="outline" className="text-[8px]">Functional</Badge>
-                </div>
-              </div>
+            {/* Tab Navigation */}
+            <div className="px-5 pt-3 flex gap-6 border-b">
+              <button
+                onClick={() => setCookieTab('categories')}
+                className={`text-xs pb-2 border-b-2 transition-colors ${cookieTab === 'categories' ? 'border-blue-600 text-blue-600 font-semibold' : 'border-transparent text-muted-foreground hover:text-foreground'}`}
+              >
+                Categories
+              </button>
+              <button
+                onClick={() => setCookieTab('services')}
+                className={`text-xs pb-2 border-b-2 transition-colors ${cookieTab === 'services' ? 'border-blue-600 text-blue-600 font-semibold' : 'border-transparent text-muted-foreground hover:text-foreground'}`}
+              >
+                Services
+              </button>
             </div>
 
-            {/* Category: Marketing */}
-            <div className="border rounded-lg p-3 space-y-2">
-              <div className="flex items-center justify-between">
-                <div>
-                  <h4 className="text-xs font-semibold">Marketing</h4>
-                  <p className="text-[9px] text-muted-foreground">These technologies allow us to analyze use of the website in order to measure and improve performance. Google Analytics requires the use of Google Tag Manager. In addition, it is possible to bill our service providers based on cause.</p>
-                </div>
-                <Checkbox defaultChecked />
-              </div>
-              <div className="pl-4 border-l-2 border-muted space-y-1">
-                <div className="flex items-center justify-between py-1">
-                  <span className="text-[10px]">Appcast Pixel</span>
-                  <Badge variant="outline" className="text-[8px]">Marketing</Badge>
-                </div>
-                <div className="flex items-center justify-between py-1">
-                  <span className="text-[10px]">Google Analytics</span>
-                  <Badge variant="outline" className="text-[8px]">Marketing</Badge>
-                </div>
-                <div className="flex items-center justify-between py-1">
-                  <span className="text-[10px]">Google Tag Manager</span>
-                  <Badge variant="outline" className="text-[8px]">Marketing</Badge>
-                </div>
-                <div className="flex items-center justify-between py-1">
-                  <span className="text-[10px]">Microsoft Clarity</span>
-                  <Badge variant="outline" className="text-[8px]">Marketing</Badge>
-                </div>
-              </div>
+            {/* Tab Content */}
+            <div className="flex-1 overflow-y-auto px-5 py-4 space-y-3">
+              {cookieTab === 'categories' ? (
+                <>
+                  {/* Category: Marketing */}
+                  <div className="border rounded-lg p-3 space-y-2">
+                    <div className="flex items-center justify-between">
+                      <div className="flex-1">
+                        <h4 className="text-xs font-semibold">Marketing</h4>
+                        <p className="text-[9px] text-muted-foreground mt-0.5">These technologies allow us to analyze use of the website in order to measure and improve performance. Google Analytics requires the use of Google Tag Manager. In addition, it is possible to bill our service providers based on cause.</p>
+                      </div>
+                      <div className="flex items-center gap-2 ml-3 flex-shrink-0">
+                        <button className="text-muted-foreground hover:text-foreground">
+                          <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M6 9l6 6 6-6" /></svg>
+                        </button>
+                        <div className={`w-9 h-5 rounded-full relative cursor-pointer transition-colors bg-gray-200`}
+                          style={{ opacity: 0.6 }}>
+                          <div className="absolute left-0.5 top-0.5 w-4 h-4 bg-white rounded-full shadow" />
+                          <span className="absolute inset-0 flex items-center justify-center text-[7px] text-gray-400">✕</span>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Category: Functional */}
+                  <div className="border rounded-lg p-3 space-y-2">
+                    <div className="flex items-center justify-between">
+                      <div className="flex-1">
+                        <h4 className="text-xs font-semibold">Functional</h4>
+                        <p className="text-[9px] text-muted-foreground mt-0.5">These technologies enable the use of special functions on our website (e.g. playing embedded YouTube videos, use of our contact forms).</p>
+                      </div>
+                      <div className="flex items-center gap-2 ml-3 flex-shrink-0">
+                        <button className="text-muted-foreground hover:text-foreground">
+                          <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M6 9l6 6 6-6" /></svg>
+                        </button>
+                        <div className={`w-9 h-5 rounded-full relative cursor-pointer transition-colors bg-gray-200`}
+                          style={{ opacity: 0.6 }}>
+                          <div className="absolute left-0.5 top-0.5 w-4 h-4 bg-white rounded-full shadow" />
+                          <span className="absolute inset-0 flex items-center justify-center text-[7px] text-gray-400">✕</span>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Category: Essential */}
+                  <div className="border rounded-lg p-3 space-y-2">
+                    <div className="flex items-center justify-between">
+                      <div className="flex-1">
+                        <h4 className="text-xs font-semibold">Essential</h4>
+                        <p className="text-[9px] text-muted-foreground mt-0.5">These technologies are required to activate the core functionality of the website.</p>
+                      </div>
+                      <div className="flex items-center gap-2 ml-3 flex-shrink-0">
+                        <button className="text-muted-foreground hover:text-foreground">
+                          <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M6 9l6 6 6-6" /></svg>
+                        </button>
+                        <div className="w-9 h-5 rounded-full relative bg-emerald-500 cursor-default">
+                          <div className="absolute right-0.5 top-0.5 w-4 h-4 bg-white rounded-full shadow" />
+                          <span className="absolute inset-0 flex items-center justify-center text-[7px] text-white">✓</span>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                </>
+              ) : (
+                /* Services Tab — List of all services */
+                <>
+                  {cookieServices.map((svc) => (
+                    <div key={svc.name} className="border rounded-lg overflow-hidden">
+                      <div className="flex items-center justify-between p-3 hover:bg-muted/30 cursor-pointer"
+                        onClick={() => setExpandedService(expandedService === svc.name ? null : svc.name)}
+                      >
+                        <div className="flex-1 min-w-0">
+                          <div className="text-[11px] font-semibold truncate">{svc.name}</div>
+                          <Badge variant={svc.category === 'Essential' ? 'secondary' : 'outline'} className="text-[8px] mt-0.5">{svc.category}</Badge>
+                        </div>
+                        <div className="flex items-center gap-2 ml-3 flex-shrink-0">
+                          {svc.locked ? (
+                            <div className="w-9 h-5 rounded-full relative bg-emerald-500">
+                              <div className="absolute right-0.5 top-0.5 w-4 h-4 bg-white rounded-full shadow" />
+                              <span className="absolute inset-0 flex items-center justify-center text-[7px] text-white">✓</span>
+                            </div>
+                          ) : (
+                            <div className="w-9 h-5 rounded-full relative bg-gray-200">
+                              <div className="absolute left-0.5 top-0.5 w-4 h-4 bg-white rounded-full shadow" />
+                              <span className="absolute inset-0 flex items-center justify-center text-[7px] text-gray-400">✕</span>
+                            </div>
+                          )}
+                          <svg className={`w-4 h-4 text-muted-foreground transition-transform ${expandedService === svc.name ? 'rotate-180' : ''}`} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M6 9l6 6 6-6" /></svg>
+                        </div>
+                      </div>
+
+                      {/* Expanded Service Details */}
+                      {expandedService === svc.name && (
+                        <div className="border-t p-4 space-y-3 bg-muted/20">
+                          <div className="text-[9px] text-muted-foreground leading-relaxed">
+                            <strong>Description of Service:</strong> {svc.description}
+                          </div>
+                          <div className="text-[9px] text-muted-foreground leading-relaxed">
+                            <strong>Processing Company:</strong> {svc.company}
+                          </div>
+                          <div className="text-[9px] text-muted-foreground leading-relaxed">
+                            <strong>Data Protection Officer:</strong> <span className="text-blue-600 underline cursor-pointer">{svc.dpo}</span>
+                          </div>
+                          <div className="text-[9px] text-muted-foreground leading-relaxed">
+                            <strong>Data Purposes:</strong> {svc.purposes.join(', ')}
+                          </div>
+                          <div className="flex flex-wrap gap-1.5 mt-1">
+                            {svc.purposes.map(p => (
+                              <span key={p} className="inline-flex items-center px-2 py-0.5 border rounded-full text-[8px] text-muted-foreground">{p}</span>
+                            ))}
+                          </div>
+                          <div className="text-[9px] text-muted-foreground leading-relaxed">
+                            <strong>Technologies Used:</strong> {svc.technologies.join(', ')}
+                          </div>
+                          <div className="flex flex-wrap gap-1.5 mt-1">
+                            {svc.technologies.map(t => (
+                              <span key={t} className="inline-flex items-center px-2 py-0.5 border rounded-full text-[8px] text-muted-foreground">{t}</span>
+                            ))}
+                          </div>
+                          <div className="text-[9px] text-muted-foreground leading-relaxed">
+                            <strong>Data Collected:</strong> {svc.dataCollected.join(', ')}
+                          </div>
+                          <div className="flex flex-wrap gap-1.5 mt-1">
+                            {svc.dataCollected.map(d => (
+                              <span key={d} className="inline-flex items-center px-2 py-0.5 border rounded-full text-[8px] text-muted-foreground">{d}</span>
+                            ))}
+                          </div>
+                          <div className="text-[9px] text-muted-foreground leading-relaxed">
+                            <strong>Legal Basis:</strong> {svc.legalBasis}
+                          </div>
+                          <div className="text-[9px] text-muted-foreground leading-relaxed">
+                            <strong>Location of Processing:</strong> {svc.location}
+                          </div>
+                          <div className="text-[9px] text-muted-foreground leading-relaxed">
+                            <strong>Retention Period:</strong> {svc.retention}
+                          </div>
+                          <div className="text-[9px] text-muted-foreground leading-relaxed">
+                            <strong>Data Recipients:</strong> {svc.recipients}
+                          </div>
+                          <div className="flex gap-3 mt-1">
+                            <span className="text-blue-600 cursor-pointer underline text-[9px]">Privacy Policy</span>
+                            <span className="text-blue-600 cursor-pointer underline text-[9px]">Cookie Policy</span>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  ))}
+                </>
+              )}
             </div>
 
-            {/* Expandable Service Detail: Appcast Pixel (sample) */}
-            <details className="border rounded-lg">
-              <summary className="p-3 cursor-pointer text-[10px] font-medium hover:bg-muted/50 rounded-lg">
-                ▸ Appcast Pixel — View Details
-              </summary>
-              <div className="p-3 border-t space-y-2 text-[9px] text-muted-foreground leading-relaxed">
-                <div><strong>Description of Service:</strong> This image pixel can be used to determine whether you have reached our website via a job advertisement mediated by AppCast Xcelerates (Stepstone). This serves the billing according to our mediation service provider Stepstone Deutschland GmbH.</div>
-                <div><strong>Processing Company:</strong> Stepstone Deutschland GmbH, Völklinger Straße 1, 40219 Düsseldorf</div>
-                <div><strong>Data Protection Officer:</strong> datenschutz@stepstone.de</div>
-                <div><strong>Data Purposes:</strong> Determine whether a visitor comes to our website via a job advertisement placed by Appcast (Stepstone) (for billing purposes).</div>
-                <div><strong>Technologies Used:</strong> Image pixel (conversion pixel)</div>
-                <div><strong>Data Collected:</strong> IP address, Referrer, URL, Browser information, Date and time of visit</div>
-                <div><strong>Legal Basis:</strong> Art. 6 para. 1 s. 1 lit. a GDPR; §25 para. 1 s. 1 TTDSG</div>
-                <div><strong>Location of Processing:</strong> European Union</div>
-                <div><strong>Retention Period:</strong> The personal reference to the data (IP address) is removed immediately after Stepstone collects it by hashing the last octet of the IP address (anonymization).</div>
-                <div><strong>Data Recipients:</strong> Stepstone Deutschland GmbH; The Stepstone Group GmbH</div>
-                <div className="flex gap-2 mt-1">
-                  <span className="text-blue-600 cursor-pointer underline">Privacy Policy</span>
-                  <span className="text-blue-600 cursor-pointer underline">Cookie Policy</span>
-                </div>
-              </div>
-            </details>
-
-            <div className="flex gap-2 pt-2">
-              <Button onClick={() => { setCookieSettingsOpen(false); setCookieOpen(false); }} className="bg-blue-600 hover:bg-blue-700 text-white text-[10px] flex-1 h-8">Save Settings</Button>
-              <Button variant="outline" onClick={() => { setCookieSettingsOpen(false); setCookieOpen(false); }} className="text-[10px] flex-1 h-8">Accept All</Button>
+            {/* Footer Buttons */}
+            <div className="p-5 pt-3 border-t flex gap-2">
+              <Button variant="outline" onClick={() => { setCookieSettingsOpen(false); setCookieOpen(false); }} className="text-[10px] flex-1 h-9">Save Settings</Button>
+              <Button variant="outline" onClick={() => { setCookieSettingsOpen(false); setCookieOpen(false); }} className="text-[10px] flex-1 h-9">Only Necessary Cookies</Button>
+              <Button onClick={() => { setCookieSettingsOpen(false); setCookieOpen(false); }} className="bg-blue-600 hover:bg-blue-700 text-white text-[10px] flex-1 h-9">Accept All</Button>
             </div>
-          </CardContent>
-        </Card>
+          </div>
+        </div>
       )}
 
       {/* ============================================================ */}
@@ -523,8 +771,12 @@ export function WFHomepage() {
         <div className="mt-3 pt-3 border-t flex items-center justify-between">
           <span className="text-[9px] text-muted-foreground">© 2026 Yayasan Universiti Teknologi PETRONAS (YUTP)</span>
           <div className="flex items-center gap-2">
-            <div className="w-5 h-5 bg-blue-100 rounded flex items-center justify-center text-[8px] text-blue-600">🗣</div>
-            <span className="text-[9px] text-muted-foreground">Cookie Settings (fingerprint icon)</span>
+            <div className="w-5 h-5 bg-blue-100 rounded flex items-center justify-center">
+              <svg className="w-3 h-3 text-blue-600" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
+              </svg>
+            </div>
+            <span className="text-[9px] text-muted-foreground">Cookie Settings</span>
           </div>
         </div>
       </div>
