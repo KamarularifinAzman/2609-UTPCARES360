@@ -15,15 +15,36 @@ const geistMono = Geist_Mono({
 
 export const metadata: Metadata = {
   title: "UTPCARES360 - Digital Giving Platform",
-  description: "Modern Next.js Built with TypeScript, Tailwind CSS, and shadcn/ui.",
-  keywords: ["KA", "Next.js", "TypeScript", "Tailwind CSS", "shadcn/ui", "AI development", "React"],
+  description:
+    "Universiti Teknologi PETRONAS (UTP) digital giving platform — contribute to Yayasan UTP (YUTP) scholarships, research, endowed chairs and student affairs; fulfil your Zakat through Tabung Amanah Zakat UTP (TAZU); reconnect via the UTP Alumni Portal; and manage your privacy, data and AI preferences through the Trust & Compliance Centre.",
+  keywords: [
+    "UTP",
+    "Universiti Teknologi PETRONAS",
+    "Yayasan UTP",
+    "YUTP",
+    "digital giving",
+    "contribution platform",
+    "donation",
+    "Zakat",
+    "TAZU",
+    "Tabung Amanah Zakat UTP",
+    "alumni portal",
+    "Trust & Compliance Centre",
+    "privacy",
+    "cookies",
+    "PDPA Act 709",
+    "tax-deductible receipt",
+    "Energising Futures",
+    "changemakers",
+  ],
   authors: [{ name: "Kamarularifin Azman" }],
   icons: {
     icon: "/logo.svg",
   },
   openGraph: {
     title: "UTPCARES360 - Digital Giving Platform",
-    description: "Modern Next.js Built with TypeScript, Tailwind CSS, and shadcn/ui.",
+    description:
+      "Universiti Teknologi PETRONAS (UTP) digital giving platform — contribute to Yayasan UTP (YUTP), fulfil your Zakat through TAZU, reconnect via the Alumni Portal, and manage your privacy through the Trust & Compliance Centre.",
     url: "https://utpcares360.com",
     siteName: "UTPCARES360",
     type: "website",
@@ -31,7 +52,7 @@ export const metadata: Metadata = {
   twitter: {
     card: "summary_large_image",
     title: "UTPCARES360",
-    description: "Digital Giving Platform",
+    description: "Digital Giving Platform — UTP contributions, Zakat (TAZU), Alumni Portal and Trust & Compliance Centre.",
   },
 };
 
