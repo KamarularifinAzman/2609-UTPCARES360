@@ -282,6 +282,13 @@ export function WFContribution() {
   // tax-deductible / taxable contribution receipt, where applicable.
   const [requestTaxReceipt, setRequestTaxReceipt] = useState(false);
 
+  // §B — Anonymous donation: a prominent checkbox in Step 1. When ticked,
+  // the donor's personal details are NOT collected — clicking "Continue"
+  // skips Step 2 (Your Info) and goes directly to Step 3 (Payment). The
+  // tax receipt option is automatically disabled (a tax receipt requires
+  // contactable donor information).
+  const [donateAnonymously, setDonateAnonymously] = useState(false);
+
   // Active campaigns for the selected category (empty array if no category selected)
   const activeCampaigns: Campaign[] = selectedCategory
     ? (CAMPAIGNS_BY_CATEGORY[selectedCategory] ?? [])
@@ -364,6 +371,41 @@ export function WFContribution() {
                 <p className="text-[10px] text-muted-foreground">GC004 — Category is optional; undesignated is the default path.</p>
               </CardHeader>
               <CardContent className="space-y-4">
+                {/* §B — Prominent "I want to donate anonymously" checkbox.
+                    When ticked, the donor's personal details are NOT collected
+                    (Step 2 is skipped) — clicking "Continue" goes directly to
+                    Step 3 (Payment). The tax receipt option is automatically
+                    disabled (a tax receipt requires contactable donor info). */}
+                <div className={`border-2 rounded-lg p-4 transition-colors ${donateAnonymously ? 'border-emerald-400 bg-emerald-50/40' : 'border-amber-300 bg-amber-50/30'}`}>
+                  <div className="flex items-start gap-3">
+                    <input
+                      type="checkbox"
+                      id="donate-anonymously"
+                      checked={donateAnonymously}
+                      onChange={e => {
+                        setDonateAnonymously(e.target.checked);
+                        if (e.target.checked) {
+                          // Disable the tax receipt option — anonymous donations
+                          // cannot receive a tax receipt (no contactable donor info).
+                          setRequestTaxReceipt(false);
+                        }
+                      }}
+                      className="w-5 h-5 mt-0.5 accent-emerald-600 flex-shrink-0"
+                    />
+                    <div className="flex-1">
+                      <label htmlFor="donate-anonymously" className="text-sm font-semibold cursor-pointer text-foreground">
+                        I want to donate anonymously
+                      </label>
+                      <p className="text-[10px] text-muted-foreground mt-1 leading-relaxed">
+                        Your personal details will <strong>not</strong> be collected. You will skip the &quot;Your Info&quot; step
+                        and go directly to the payment gateway. Your contribution will be recorded as &quot;Anonymous&quot; on
+                        public recognition. <strong>Note:</strong> an anonymous donation cannot receive an income tax-deductible
+                        receipt (a receipt requires contactable donor information).
+                      </p>
+                    </div>
+                  </div>
+                </div>
+
                 {/* Primary CTA — Appendix A default */}
                 <div className="border-2 border-emerald-400 rounded-lg p-4 bg-emerald-50/50 cursor-pointer">
                   <div className="flex items-center gap-3">
@@ -527,10 +569,29 @@ export function WFContribution() {
                   <div className="flex justify-between"><span className="text-muted-foreground">Amount</span><span>RM 500.00</span></div>
                   <div className="flex justify-between"><span className="text-muted-foreground">Frequency</span><span>One-Time</span></div>
                   <div className="flex justify-between"><span className="text-muted-foreground">Processing Fee</span><span>RM 3.50</span></div>
+                  {/* §B — Show anonymous mode in summary */}
+                  {donateAnonymously && (
+                    <div className="flex justify-between">
+                      <span className="text-muted-foreground">Donor mode</span>
+                      <span className="text-emerald-700 font-medium">Anonymous</span>
+                    </div>
+                  )}
                   <Separator />
                   <div className="flex justify-between font-semibold"><span>Total</span><span>RM 503.50</span></div>
                 </div>
-                <Button className="w-full bg-emerald-600 hover:bg-emerald-700 text-white" onClick={() => setStep(2)}>Continue</Button>
+                {/* §B — When "I want to donate anonymously" is ticked, Continue
+                    skips Step 2 (Your Info) and goes directly to Step 3 (Payment). */}
+                <Button
+                  className="w-full bg-emerald-600 hover:bg-emerald-700 text-white"
+                  onClick={() => setStep(donateAnonymously ? 3 : 2)}
+                >
+                  {donateAnonymously ? 'Continue to Payment →' : 'Continue'}
+                </Button>
+                {donateAnonymously && (
+                  <p className="text-[9px] text-emerald-700 text-center leading-relaxed">
+                    Anonymous mode — your info step will be skipped.
+                  </p>
+                )}
               </CardContent>
             </Card>
             <Card className="border-dashed">
@@ -702,7 +763,9 @@ export function WFContribution() {
                   <p><strong>GC003 — No CAPTCHA:</strong> The payment gateway provides its own fraud prevention. No additional CAPTCHA is imposed on the donor.</p>
                 </div>
                 <div className="flex gap-2">
-                  <Button variant="outline" className="flex-1" onClick={() => setStep(2)}>← Back</Button>
+                  {/* §B — In anonymous mode, Back goes to Step 1 (not Step 2,
+                      which is skipped). */}
+                  <Button variant="outline" className="flex-1" onClick={() => setStep(donateAnonymously ? 1 : 2)}>← Back</Button>
                   <Button className="flex-1 bg-emerald-600 hover:bg-emerald-700 text-white text-sm" onClick={() => setStep(4)}>Pay RM 503.50</Button>
                 </div>
               </CardContent>
@@ -715,7 +778,7 @@ export function WFContribution() {
                 <Separator />
                 <div className="space-y-2 text-[11px]">
                   <div className="flex justify-between"><span className="text-muted-foreground">Ref</span><code className="text-[9px]">SES-2026-00912-A3F7</code></div>
-                  <div className="flex justify-between"><span className="text-muted-foreground">Donor</span><span>Ahmad bin Ismail</span></div>
+                  <div className="flex justify-between"><span className="text-muted-foreground">Donor</span><span>{donateAnonymously ? 'Anonymous' : 'Ahmad bin Ismail'}</span></div>
                   <div className="flex justify-between"><span className="text-muted-foreground">Gift</span><span>RM 500.00</span></div>
                   <div className="flex justify-between"><span className="text-muted-foreground">Fee Coverage</span><span>RM 3.50</span></div>
                   <Separator />
@@ -733,8 +796,8 @@ export function WFContribution() {
           <Card className="border-emerald-200 bg-emerald-50/30">
             <CardContent className="p-8 text-center">
               <div className="w-16 h-16 bg-emerald-100 rounded-full mx-auto mb-4 flex items-center justify-center text-2xl">✓</div>
-              <h3 className="text-lg font-bold text-foreground">Thank You, Ahmad!</h3>
-              <p className="text-sm text-muted-foreground mt-2">Your contribution of <strong>RM 500.00</strong> to &quot;{selectedCampaign ?? 'Give Wherever Most Needed'}&quot; has been received.</p>
+              <h3 className="text-lg font-bold text-foreground">Thank You{donateAnonymously ? '!' : ', Ahmad!'}</h3>
+              <p className="text-sm text-muted-foreground mt-2">Your contribution of <strong>RM 500.00</strong> to &quot;{selectedCampaign ?? 'Give Wherever Most Needed'}&quot; has been received{donateAnonymously ? ' as an anonymous donor.' : '.'}</p>
               <div className="mt-4 p-3 bg-white border rounded-lg text-left space-y-2 text-[11px]">
                 <div className="flex justify-between"><span className="text-muted-foreground">Transaction ID</span><code className="font-mono">TXN-2026-00912</code></div>
                 <div className="flex justify-between"><span className="text-muted-foreground">Receipt No.</span><code className="font-mono">RCP-2026-00912</code></div>

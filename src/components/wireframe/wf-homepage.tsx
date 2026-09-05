@@ -769,48 +769,115 @@ export function WFHomepage() {
       </Card>
 
       {/* ============================================================ */}
-      {/* FOOTER                                                      */}
-      {/* §A.3 — Privacy link removed; Cookie Settings now uses a     */}
-      {/*         fingerprint icon (was cookie icon). PDPA Notice and  */}
-      {/*         Data Residency still open the Trust & Compliance     */}
-      {/*         Centre.                                              */}
+      {/* FOOTER — 3-column layout (matches UTP site style + shared module).
+          LEFT: UTP logo + contact info | MIDDLE: Quick Links |
+          RIGHT: Connect with UTP (social icons). Bottom bar: copyright
+          with sup tags + Privacy, Data & AI + Cookie Settings. */}
       {/* ============================================================ */}
-      <div className="border rounded-lg p-4 bg-muted/20">
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-          {[{ h: 'Give', items: ['Give Now', 'Campaigns', 'Zakat (TAZU)', 'SDG Activities'] },
-            { h: 'About', items: ['Yayasan UTP', 'Our Impact', 'Annual Report', 'Governance'] },
-            { h: 'Alumni', items: ['Alumni Portal', 'Events', 'Directory', 'Career Board'] },
-            { h: 'Trust', items: ['Cookie Settings', 'PDPA Notice', 'Data Residency'] }].map(s => (
-            <div key={s.h}>
-              <div className="text-[10px] font-semibold text-foreground mb-1">{s.h}</div>
-              <div className="space-y-0.5">
-                {s.items.map((item: string) => (
-                  <div
-                    key={item}
-                    className="text-[9px] text-muted-foreground cursor-pointer hover:text-foreground"
-                    onClick={
-                      item === 'Cookie Settings' ? openCookie :
-                      item === 'PDPA Notice' ? openTrustCompliance :
-                      item === 'Data Residency' ? openTrustCompliance :
-                      item === 'Give Now' ? () => navigateTo('contribution') :
-                      item === 'Zakat (TAZU)' ? () => navigateTo('tazu') :
-                      undefined
-                    }
-                  >
-                    {item}
-                  </div>
-                ))}
+      <div className="border rounded-lg bg-muted/20 overflow-hidden">
+        {/* Top 3-column section: brand/contact | quick links | social */}
+        <div className="grid md:grid-cols-3 gap-6 p-5">
+          {/* LEFT — UTP logo + contact info */}
+          <div className="space-y-3">
+            <div className="flex items-center gap-2">
+              <img
+                src="/logo.svg"
+                alt="UTP"
+                className="h-7 w-auto"
+                onError={(e) => { (e.target as HTMLImageElement).style.display = 'none'; (e.target as HTMLImageElement).nextElementSibling?.classList.remove('hidden'); }}
+              />
+              <span className="w-16 h-7 bg-muted rounded flex items-center justify-center text-[9px] text-muted-foreground font-medium hidden">UTP Logo</span>
+            </div>
+            <div className="space-y-1.5 text-[10px] text-muted-foreground">
+              <div className="flex items-center gap-2">
+                <svg className="w-3.5 h-3.5 flex-shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z" /></svg>
+                <span>1-300-22-8887</span>
+              </div>
+              <div className="flex items-start gap-2">
+                <svg className="w-3.5 h-3.5 flex-shrink-0 mt-0.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z" /><circle cx="12" cy="10" r="3" /></svg>
+                <span>Bandar Seri Iskandar, 32610, Perak, Malaysia</span>
               </div>
             </div>
-          ))}
+          </div>
+
+          {/* MIDDLE — Quick Links (2 sub-columns of nav) */}
+          <div>
+            <div className="text-[10px] font-semibold text-foreground uppercase tracking-wider mb-2">Quick Links</div>
+            <div className="grid grid-cols-2 gap-x-4 gap-y-1.5">
+              {[{ h: 'Give', items: ['Give Now', 'Campaigns', 'Zakat (TAZU)', 'SDG Activities'] },
+                { h: 'About', items: ['Yayasan UTP', 'Our Impact', 'Annual Report', 'Governance'] },
+                { h: 'Alumni', items: ['Alumni Portal', 'Events', 'Directory', 'Career Board'] },
+                { h: 'Trust', items: ['Cookie Settings', 'PDPA Notice', 'Data Residency'] }].map(s => (
+                <div key={s.h}>
+                  <div className="text-[9px] font-semibold text-foreground mb-1">{s.h}</div>
+                  <div className="space-y-0.5">
+                    {s.items.map((item: string) => (
+                      <div
+                        key={item}
+                        className="text-[9px] text-muted-foreground cursor-pointer hover:text-foreground"
+                        onClick={
+                          item === 'Cookie Settings' ? openCookie :
+                          item === 'PDPA Notice' ? openTrustCompliance :
+                          item === 'Data Residency' ? openTrustCompliance :
+                          item === 'Give Now' ? () => navigateTo('contribution') :
+                          item === 'Zakat (TAZU)' ? () => navigateTo('tazu') :
+                          item === 'Alumni Portal' ? () => navigateTo('alumni') :
+                          undefined
+                        }
+                      >
+                        {item}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          {/* RIGHT — Connect with UTP — 6 social icons (circular) */}
+          <div>
+            <div className="text-[10px] font-semibold text-foreground uppercase tracking-wider mb-2">Connect with UTP</div>
+            <div className="flex flex-wrap gap-2">
+              {/* Facebook */}
+              <a href="#" onClick={(e) => { e.preventDefault(); alert('Wireframe: Facebook'); }} aria-label="Facebook" title="Facebook" className="w-8 h-8 rounded-full border border-muted-foreground/30 flex items-center justify-center text-muted-foreground hover:bg-muted/50 hover:text-foreground">
+                <svg className="w-4 h-4" viewBox="0 0 24 24" fill="currentColor"><path d="M24 12.07C24 5.41 18.63 0 12 0S0 5.41 0 12.07c0 6.02 4.39 11.01 10.13 11.93v-8.44H7.08v-3.49h3.05V9.41c0-3.02 1.79-4.69 4.53-4.69 1.31 0 2.68.24 2.68.24v2.97h-1.51c-1.49 0-1.96.93-1.96 1.89v2.26h3.33l-.53 3.49h-2.8v8.44C19.61 23.08 24 18.09 24 12.07z" /></svg>
+              </a>
+              {/* Instagram */}
+              <a href="#" onClick={(e) => { e.preventDefault(); alert('Wireframe: Instagram'); }} aria-label="Instagram" title="Instagram" className="w-8 h-8 rounded-full border border-muted-foreground/30 flex items-center justify-center text-muted-foreground hover:bg-muted/50 hover:text-foreground">
+                <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="2" y="2" width="20" height="20" rx="5" ry="5" /><path d="M16 11.37A4 4 0 1 1 12.63 8 4 4 0 0 1 16 11.37z" /><line x1="17.5" y1="6.5" x2="17.51" y2="6.5" /></svg>
+              </a>
+              {/* X (Twitter) */}
+              <a href="#" onClick={(e) => { e.preventDefault(); alert('Wireframe: X'); }} aria-label="X (Twitter)" title="X (Twitter)" className="w-8 h-8 rounded-full border border-muted-foreground/30 flex items-center justify-center text-muted-foreground hover:bg-muted/50 hover:text-foreground">
+                <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="currentColor"><path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z" /></svg>
+              </a>
+              {/* YouTube */}
+              <a href="#" onClick={(e) => { e.preventDefault(); alert('Wireframe: YouTube'); }} aria-label="YouTube" title="YouTube" className="w-8 h-8 rounded-full border border-muted-foreground/30 flex items-center justify-center text-muted-foreground hover:bg-muted/50 hover:text-foreground">
+                <svg className="w-4 h-4" viewBox="0 0 24 24" fill="currentColor"><path d="M23.5 6.19a3 3 0 0 0-2.12-2.13C19.5 3.56 12 3.56 12 3.56s-7.5 0-9.38.5A3 3 0 0 0 .5 6.19 31.4 31.4 0 0 0 0 12.06a31.4 31.4 0 0 0 .5 5.88 3 3 0 0 0 2.12 2.13c1.88.5 9.38.5 9.38.5s7.5 0 9.38-.5a3 3 0 0 0 2.12-2.13 31.4 31.4 0 0 0 .5-5.88 31.4 31.4 0 0 0-.5-5.87zM9.55 15.56V8.5l6.27 3.53z" /></svg>
+              </a>
+              {/* TikTok */}
+              <a href="#" onClick={(e) => { e.preventDefault(); alert('Wireframe: TikTok'); }} aria-label="TikTok" title="TikTok" className="w-8 h-8 rounded-full border border-muted-foreground/30 flex items-center justify-center text-muted-foreground hover:bg-muted/50 hover:text-foreground">
+                <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="currentColor"><path d="M19.59 6.69a4.83 4.83 0 0 1-3.77-4.25V2h-3.94v15.67a2.96 2.96 0 0 1-5.46 1.36 2.96 2.96 0 0 1 2.18-4.4V11.6a6.83 6.83 0 0 0-1.32 13.53 6.83 6.83 0 0 0 6.83-6.83V8.69a8.78 8.78 0 0 0 5.48 1.89V6.69z" /></svg>
+              </a>
+              {/* LinkedIn */}
+              <a href="#" onClick={(e) => { e.preventDefault(); alert('Wireframe: LinkedIn'); }} aria-label="LinkedIn" title="LinkedIn" className="w-8 h-8 rounded-full border border-muted-foreground/30 flex items-center justify-center text-muted-foreground hover:bg-muted/50 hover:text-foreground">
+                <svg className="w-4 h-4" viewBox="0 0 24 24" fill="currentColor"><path d="M20.45 20.45h-3.56v-5.57c0-1.33-.03-3.04-1.85-3.04-1.85 0-2.13 1.44-2.13 2.94v5.67H9.35V9h3.41v1.56h.05c.48-.9 1.64-1.85 3.37-1.85 3.6 0 4.27 2.37 4.27 5.46v6.28zM5.34 7.43a2.06 2.06 0 1 1 0-4.12 2.06 2.06 0 0 1 0 4.12zM7.12 20.45H3.56V9h3.56v11.45zM22.22 0H1.78C.79 0 0 .77 0 1.73v20.54C0 23.23.79 24 1.78 24h20.44c.99 0 1.78-.77 1.78-1.73V1.73C24 .77 23.21 0 22.22 0z" /></svg>
+              </a>
+            </div>
+          </div>
         </div>
-        <div className="mt-3 pt-3 border-t flex items-center justify-between flex-wrap gap-2">
-          <span className="text-[9px] text-muted-foreground">{'\u00a9'} 2026 Institute of Technology PETRONAS Sdn. Bhd. (ITPSB)
-    <sup className="ml-0.5">[Company No: 199501023672 (352875 U)]</sup>
-    , also known as Universiti Teknologi PETRONAS (UTP) <sup className="ml-0.5"> MOHE DU003(A)</sup></span>
+
+        {/* Bottom bar — copyright with sup tags + Privacy, Data & AI + Cookie Settings */}
+        <div className="px-5 py-3 border-t flex items-center justify-between flex-wrap gap-2">
+          <span className="text-[9px] text-muted-foreground leading-relaxed">
+            {'\u00a9'} 2026 Institute of Technology PETRONAS Sdn. Bhd. (ITPSB)
+            <sup className="ml-0.5">[Company No: 199501023672 (352875 U)]</sup>
+            ,<br className="sm:hidden" />
+            <span className="hidden sm:inline"> </span>
+            Universiti Teknologi PETRONAS (UTP)
+            <sup className="ml-0.5">MOHE DU003(A)</sup>
+          </span>
           <div className="flex items-center gap-3">
-            {/* §D — Shield logo + "Privacy, Data & AI" link → opens TCC modal.
-                  Added to the homepage footer to match all front-end pages. */}
+            {/* §D — Shield logo + "Privacy, Data & AI" link → opens TCC modal */}
             <button
               onClick={openTrustCompliance}
               className="flex items-center gap-1.5 text-[9px] text-blue-600 hover:text-blue-800 cursor-pointer"
