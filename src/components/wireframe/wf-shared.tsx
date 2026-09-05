@@ -1267,84 +1267,103 @@ export function SharedSiteFooter() {
           </div>
         </div>
 
-        {/* Bottom bar — new copyright text + Disclaimer + Whistleblowing +
-            Privacy, Data & AI + Cookie Settings. The "© Universiti Teknologi
-            PETRONAS 2026" link opens the UTP company/CAPE/contact/registrar
-            info modal. */}
+        {/* Bottom bar — standardized, seamless footer links.
+            Single copyright line (clickable, opens Company Information modal)
+            containing the full registered company info. Below it, a single
+            row of standardized footer links separated by middle dots, each
+            with a small leading icon for visual consistency:
+              Company Information · Disclaimer · Whistleblowing ·
+              Privacy, Data & AI · Cookie Settings */}
         <div className="px-5 py-3 border-t space-y-2">
-          {/* §D — Copyright line (clickable © link → modal with UTP company info) */}
-          <div className="flex items-center justify-between flex-wrap gap-2">
-            <span className="text-[9px] text-muted-foreground leading-relaxed">
-              {'\u00a9'}{' '}
-              <button
-                onClick={() => setCopyrightModalOpen(true)}
-                className="text-blue-600 hover:text-blue-800 cursor-pointer underline"
-                aria-label="Universiti Teknologi PETRONAS company information"
-                title="Universiti Teknologi PETRONAS company information"
-              >
-                Universiti Teknologi PETRONAS
-              </button>{' '}
-              2026
-            </span>
-            <div className="flex items-center gap-3 flex-wrap">
-              {/* §D — Disclaimer link → opens disclaimer modal */}
-              <button
-                onClick={() => setDisclaimerModalOpen(true)}
-                className="text-[9px] text-blue-600 hover:text-blue-800 cursor-pointer"
-                aria-label="Disclaimer"
-                title="Disclaimer"
-              >
-                Disclaimer
-              </button>
-              <span className="text-muted-foreground/30">|</span>
-              {/* §D — Whistleblowing link → opens whistleblowing modal */}
-              <button
-                onClick={() => setWhistleblowingModalOpen(true)}
-                className="text-[9px] text-blue-600 hover:text-blue-800 cursor-pointer"
-                aria-label="Whistleblowing"
-                title="Whistleblowing"
-              >
-                Whistleblowing
-              </button>
-              <span className="text-muted-foreground/30">|</span>
-              {/* §D — Shield logo + "Privacy, Data & AI" link → opens TCC modal */}
-              <button
-                onClick={() => setTccView('privacy')}
-                className="flex items-center gap-1.5 text-[9px] text-blue-600 hover:text-blue-800 cursor-pointer"
-                aria-label="Privacy, Data & AI — Trust & Compliance Centre"
-                title="Privacy, Data & AI — Trust & Compliance Centre"
-              >
-                {/* Shield icon */}
-                <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                  <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
-                </svg>
-                <span className="hidden sm:inline">Privacy, Data &amp; AI</span>
-                <span className="sm:hidden">Privacy</span>
-              </button>
-              <span className="text-muted-foreground/30">|</span>
-              {/* §D — Cookie icon → opens TCC at the Cookies tab */}
-              <button
-                onClick={() => setTccView('cookies')}
-                className="flex items-center gap-1.5 text-[9px] text-blue-600 hover:text-blue-800 cursor-pointer"
-                aria-label="Cookie Settings"
-                title="Cookie Settings"
-              >
-                <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                  <path d="M21 12a9 9 0 1 1-9-9c1.66 0 3 1.34 3 3v1.5a1.5 1.5 0 0 0 1.5 1.5H18a3 3 0 0 1 3 3z" />
-                  <circle cx="9" cy="10" r="0.5" fill="currentColor" />
-                  <circle cx="14" cy="14" r="0.5" fill="currentColor" />
-                  <circle cx="9" cy="15" r="0.5" fill="currentColor" />
-                </svg>
-                <span className="hidden sm:inline">Cookie Settings</span>
-              </button>
-            </div>
-          </div>
-          {/* §D — Secondary legal line with full registered company info */}
-          <p className="text-[8px] text-muted-foreground/70 leading-relaxed">
-            UNIVERSITI TEKNOLOGI PETRONAS &middot; INSTITUTE OF TECHNOLOGY PETRONAS SDN. BHD.
+          {/* §D — Copyright line (clickable © link → Company Information modal).
+              The entire line is the clickable link so users can click anywhere
+              on the company name to open the modal. */}
+          <button
+            onClick={() => setCopyrightModalOpen(true)}
+            className="block w-full text-left text-[9px] text-muted-foreground leading-relaxed hover:text-foreground transition-colors cursor-pointer"
+            aria-label="Company Information — Universiti Teknologi PETRONAS"
+            title="Company Information — Universiti Teknologi PETRONAS"
+          >
+            {'\u00a9'} 2026 UNIVERSITI TEKNOLOGI PETRONAS &middot; INSTITUTE OF TECHNOLOGY PETRONAS SDN. BHD.
             <sup className="ml-0.5">[199501023672(352875-U)]</sup>
-            {' '}&middot; Wholly owned subsidiary of PETRONAS &middot; 32610 Seri Iskandar, Perak Darul Ridzuan, Malaysia
-          </p>
+            {' '}&middot; Wholly owned subsidiary of PETRONAS
+          </button>
+
+          {/* §D — Standardized footer links row — all 5 links use the same
+              styling (small icon + label, blue hover) and are separated by
+              middle dots for a seamless look. */}
+          <div className="flex items-center gap-2 flex-wrap text-[9px]">
+            {/* Company Information (building/info icon) */}
+            <button
+              onClick={() => setCopyrightModalOpen(true)}
+              className="flex items-center gap-1 text-muted-foreground hover:text-blue-600 cursor-pointer transition-colors"
+              aria-label="Company Information"
+              title="Company Information"
+            >
+              <svg className="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M3 21h18M5 21V7l8-4v18M19 21V11l-6-4" />
+              </svg>
+              <span>Company Information</span>
+            </button>
+            <span className="text-muted-foreground/30">&middot;</span>
+            {/* Disclaimer (info-circle icon) */}
+            <button
+              onClick={() => setDisclaimerModalOpen(true)}
+              className="flex items-center gap-1 text-muted-foreground hover:text-blue-600 cursor-pointer transition-colors"
+              aria-label="Disclaimer"
+              title="Disclaimer"
+            >
+              <svg className="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                <circle cx="12" cy="12" r="10" />
+                <line x1="12" y1="16" x2="12" y2="12" />
+                <line x1="12" y1="8" x2="12.01" y2="8" />
+              </svg>
+              <span>Disclaimer</span>
+            </button>
+            <span className="text-muted-foreground/30">&middot;</span>
+            {/* Whistleblowing (flag/whistle icon) */}
+            <button
+              onClick={() => setWhistleblowingModalOpen(true)}
+              className="flex items-center gap-1 text-muted-foreground hover:text-blue-600 cursor-pointer transition-colors"
+              aria-label="Whistleblowing"
+              title="Whistleblowing"
+            >
+              <svg className="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z" />
+                <line x1="4" y1="22" x2="4" y2="15" />
+              </svg>
+              <span>Whistleblowing</span>
+            </button>
+            <span className="text-muted-foreground/30">&middot;</span>
+            {/* Privacy, Data & AI (shield icon) */}
+            <button
+              onClick={() => setTccView('privacy')}
+              className="flex items-center gap-1 text-muted-foreground hover:text-blue-600 cursor-pointer transition-colors"
+              aria-label="Privacy, Data & AI — Trust & Compliance Centre"
+              title="Privacy, Data & AI — Trust & Compliance Centre"
+            >
+              <svg className="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
+              </svg>
+              <span>Privacy, Data &amp; AI</span>
+            </button>
+            <span className="text-muted-foreground/30">&middot;</span>
+            {/* Cookie Settings (cookie icon) */}
+            <button
+              onClick={() => setTccView('cookies')}
+              className="flex items-center gap-1 text-muted-foreground hover:text-blue-600 cursor-pointer transition-colors"
+              aria-label="Cookie Settings"
+              title="Cookie Settings"
+            >
+              <svg className="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M21 12a9 9 0 1 1-9-9c1.66 0 3 1.34 3 3v1.5a1.5 1.5 0 0 0 1.5 1.5H18a3 3 0 0 1 3 3z" />
+                <circle cx="9" cy="10" r="0.5" fill="currentColor" />
+                <circle cx="14" cy="14" r="0.5" fill="currentColor" />
+                <circle cx="9" cy="15" r="0.5" fill="currentColor" />
+              </svg>
+              <span>Cookie Settings</span>
+            </button>
+          </div>
         </div>
       </div>
 
@@ -1398,12 +1417,12 @@ export function FooterInfoModal({ onClose }: { onClose: () => void }) {
       onClick={onClose}
     >
       <div
-        className="bg-white rounded-xl shadow-2xl w-full max-w-2xl max-h-[88vh] flex flex-col"
+        className="bg-white rounded-xl shadow-2xl w-full max-w-3xl max-h-[90vh] flex flex-col"
         onClick={e => e.stopPropagation()}
       >
         {/* Header */}
         <div className="p-5 pb-3 flex items-center justify-between border-b">
-          <h3 className="text-sm font-bold">Universiti Teknologi PETRONAS — Company Information</h3>
+          <h3 className="text-sm font-bold">Company Information</h3>
           <button onClick={onClose} className="text-muted-foreground hover:text-foreground text-sm p-1" aria-label="Close">{'\u2715'}</button>
         </div>
 
@@ -1469,10 +1488,162 @@ export function FooterInfoModal({ onClose }: { onClose: () => void }) {
             </div>
           </div>
 
-          {/* President */}
+          {/* Leadership — President and Provost */}
+          <div className="grid md:grid-cols-2 gap-3">
+            <div>
+              <h4 className="text-xs font-semibold text-foreground mb-1">President</h4>
+              <p className="text-muted-foreground">Ir. Mohamed Firouz Asnan</p>
+            </div>
+            <div>
+              <h4 className="text-xs font-semibold text-foreground mb-1">Provost</h4>
+              <p className="text-muted-foreground">Prof. Dr. Benjamin Colin Cosh</p>
+            </div>
+          </div>
+
+          {/* §D — A Member of Alliance of Government-Linked Universities.
+              Logo placeholder for the Alliance, then 4 university logos
+              with their names (UTP, MMU, UNITEN, UNIKL). */}
           <div>
-            <h4 className="text-xs font-semibold text-foreground mb-1">President</h4>
-            <p className="text-muted-foreground">Ir. Mohamed Firouz Asnan</p>
+            <h4 className="text-xs font-semibold text-foreground mb-2">A Member of Alliance of Government-Linked Universities</h4>
+            {/* Alliance logo placeholder */}
+            <div className="flex items-center justify-center p-3 mb-3 border rounded-lg bg-muted/20">
+              <div className="flex flex-col items-center gap-1">
+                <div className="w-16 h-16 rounded-full bg-muted flex items-center justify-center">
+                  <svg className="w-8 h-8 text-muted-foreground/50" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+                    <circle cx="12" cy="12" r="10" />
+                    <path d="M2 12h20" />
+                    <path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z" />
+                  </svg>
+                </div>
+                <div className="text-[9px] text-muted-foreground text-center font-medium">Alliance of Government-Linked Universities</div>
+              </div>
+            </div>
+            {/* 4 member university logos with names */}
+            <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+              {[
+                { code: 'UTP', name: 'Universiti Teknologi PETRONAS' },
+                { code: 'MMU', name: 'Multimedia University' },
+                { code: 'UNITEN', name: 'Universiti Tenaga Nasional' },
+                { code: 'UNIKL', name: 'Universiti Kuala Lumpur' },
+              ].map(uni => (
+                <div key={uni.code} className="flex flex-col items-center text-center gap-1.5 p-2 border rounded-lg bg-white">
+                  {/* University logo placeholder */}
+                  <div className="w-14 h-14 rounded-md bg-muted flex items-center justify-center">
+                    <span className="text-[10px] font-bold text-muted-foreground">{uni.code}</span>
+                  </div>
+                  <div className="text-[9px] text-muted-foreground leading-tight">{uni.name}</div>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          {/* §D — Accreditation & Recognition.
+              4 categories of accreditation bodies that recognise UTP. */}
+          <div>
+            <h4 className="text-xs font-semibold text-foreground mb-2">Accreditation &amp; Recognition</h4>
+            <div className="space-y-3">
+              {/* 1. National Academic & Professional Licensing Bodies */}
+              <div className="border rounded-lg p-3 bg-muted/10">
+                <div className="text-[10px] font-semibold text-foreground mb-1.5">
+                  1. National Academic &amp; Professional Licensing Bodies
+                </div>
+                <p className="text-[10px] text-muted-foreground mb-2 leading-relaxed">
+                  These bodies provide institutional status, programmatic approval, and individual graduate registration pathways:
+                </p>
+                <ul className="space-y-1.5 text-[10px] text-muted-foreground">
+                  <li>
+                    <strong>Ministry of Higher Education (MOHE) Malaysia:</strong> Granted UTP official Self-Accreditation Status, empowering the university to internally validate its own non-professional programs.
+                  </li>
+                  <li>
+                    <strong>Malaysian Qualifications Agency (MQA):</strong> Oversees the final listing of all UTP undergraduate and postgraduate degrees on the Malaysian Qualifications Register (MQR).
+                  </li>
+                  <li>
+                    <strong>Board of Engineers Malaysia (BEM):</strong> Recognizes all UTP core engineering degrees through the Engineering Accreditation Council (EAC). UTP holds a direct MoU with BEM for automated graduate e-bulk registrations.
+                  </li>
+                  <li>
+                    <strong>Malaysia Board of Technologists (MBOT):</strong> Evaluates and accredits technology, computing, and applied science degrees for graduate technologist certifications.
+                  </li>
+                  <li>
+                    <strong>SETARA:</strong> An evaluation process administered by the Ministry of Higher Education (KPT) to verify institutional data and assess the quality, performance, and standards of higher education institutions in Malaysia.
+                  </li>
+                </ul>
+              </div>
+
+              {/* 2. International Professional & Academic Bodies */}
+              <div className="border rounded-lg p-3 bg-muted/10">
+                <div className="text-[10px] font-semibold text-foreground mb-1.5">
+                  2. International Professional &amp; Academic Bodies
+                </div>
+                <p className="text-[10px] text-muted-foreground mb-2 leading-relaxed">
+                  These elite global institutions independently benchmark and certify UTP&apos;s specialized programs:
+                </p>
+                <ul className="space-y-1.5 text-[10px] text-muted-foreground">
+                  <li>
+                    <strong>The Geological Society of London:</strong> Internationally accredits UTP&apos;s Bachelor of Science (Hons) in Petroleum Geoscience. (UTP was the first university in Southeast Asia to achieve this.)
+                  </li>
+                  <li>
+                    <strong>Royal Society of Chemistry (RSC):</strong> Internationally accredits the Bachelor of Science (Hons) in Applied Chemistry program.
+                  </li>
+                  <li>
+                    <strong>Institute of Asset Management (IAM):</strong> Provides academic program endorsement for UTP asset-related engineering management modules.
+                  </li>
+                </ul>
+              </div>
+
+              {/* 3. Laboratory, Quality Management & Safety Standards */}
+              <div className="border rounded-lg p-3 bg-muted/10">
+                <div className="text-[10px] font-semibold text-foreground mb-1.5">
+                  3. Laboratory, Quality Management &amp; Safety Standards
+                </div>
+                <p className="text-[10px] text-muted-foreground mb-2 leading-relaxed">
+                  These bodies assess UTP&apos;s extensive operational infrastructure, commercial labs, and campus safety standards:
+                </p>
+                <ul className="space-y-1.5 text-[10px] text-muted-foreground">
+                  <li>
+                    <strong>Department of Standards Malaysia (Standards Malaysia):</strong> Awards official accreditation to UTP&apos;s central laboratory facilities under ISO/IEC 17025 (Testing and Calibration Competence) and ISO/IEC 17043 (MyPTP Proficiency Testing Provider Scheme).
+                  </li>
+                  <li>
+                    <strong>SIRIM QAS International:</strong> The primary third-party registrar verifying UTP&apos;s conformity to global corporate standards, notably ISO 9001:2015 (Quality Management Systems).
+                  </li>
+                  <li>
+                    <strong>Malaysian Productivity Corporation (MPC):</strong> Evaluates UTP&apos;s laboratory workspaces, awarding them the maximum 5-Star Quality Environment (QE 5.0 / 5S) workplace certification.
+                  </li>
+                </ul>
+              </div>
+
+              {/* 4. Internal Governance Authority */}
+              <div className="border rounded-lg p-3 bg-muted/10">
+                <div className="text-[10px] font-semibold text-foreground mb-1.5">
+                  4. Internal Governance Authority
+                </div>
+                <ul className="space-y-1.5 text-[10px] text-muted-foreground">
+                  <li>
+                    <strong>UTP Accreditation Council (UTPAC):</strong> An independent internal board composed of senior academics and external industry experts. Operating under the authority of MOHE&apos;s self-accreditation structure, UTPAC acts as the definitive certification entity for UTP&apos;s postgraduate and non-professional degree pathways.
+                  </li>
+                </ul>
+              </div>
+
+              {/* 5. Fundraising and Zakat Governance */}
+              <div className="border rounded-lg p-3 bg-muted/10">
+                <div className="text-[10px] font-semibold text-foreground mb-1.5">
+                  5. Fundraising and Zakat Governance
+                  </div>
+                  <p className="text-[10px] text-muted-foreground mb-2 leading-relaxed">
+                    These authorities provide oversight and assurance for institutional fundraising, zakat administration, financial governance, and the distribution of wakalah funds:
+                  </p>
+                  <ul className="space-y-1.5 text-[10px] text-muted-foreground">
+    <li>
+      <strong>Jabatan Audit Negara (JAN) Perak:</strong> Provides audit oversight and assurance in relation to UTP&apos;s financial governance and the proper management and accountability of institutional funds.
+    </li>
+    <li>
+      <strong>Majlis Agama Islam dan &apos;Adat Melayu Perak (MAIPk):</strong> Provides the relevant religious and statutory oversight for zakat administration in Perak, including the governance and accountability requirements associated with the distribution of wakalah funds.
+    </li>
+    <li>
+      <strong>Prosedur Agihan Wakalah:</strong> The distribution of wakalah funds is governed by the applicable procedures and requirements established by the relevant Islamic religious authority, ensuring that zakat funds are distributed to eligible asnaf and for approved purposes in accordance with Shariah and regulatory requirements.
+    </li>
+  </ul>
+</div>
+            </div>
           </div>
         </div>
 

@@ -877,85 +877,103 @@ export function WFHomepage() {
           </div>
         </div>
 
-        {/* Bottom bar — new copyright text + Disclaimer + Whistleblowing +
-            Privacy, Data & AI + Cookie Settings. The "© Universiti Teknologi
-            PETRONAS 2026" link opens the UTP company/CAPE/contact/registrar
-            info modal. */}
+        {/* Bottom bar — standardized, seamless footer links.
+            Single copyright line (clickable, opens Company Information modal)
+            containing the full registered company info. Below it, a single
+            row of standardized footer links separated by middle dots, each
+            with a small leading icon for visual consistency:
+              Company Information · Disclaimer · Whistleblowing ·
+              Privacy, Data & AI · Cookie Settings */}
         <div className="px-5 py-3 border-t space-y-2">
-          {/* §D — Copyright line (clickable © link → modal with UTP company info) */}
-          <div className="flex items-center justify-between flex-wrap gap-2">
-            <span className="text-[9px] text-muted-foreground leading-relaxed">
-              {'\u00a9'}{' '}
-              <button
-                onClick={() => setCopyrightModalOpen(true)}
-                className="text-blue-600 hover:text-blue-800 cursor-pointer underline"
-                aria-label="Universiti Teknologi PETRONAS company information"
-                title="Universiti Teknologi PETRONAS company information"
-              >
-                Universiti Teknologi PETRONAS
-              </button>{' '}
-              2026
-            </span>
-            <div className="flex items-center gap-3 flex-wrap">
-              {/* §D — Disclaimer link → opens disclaimer modal */}
-              <button
-                onClick={() => setDisclaimerModalOpen(true)}
-                className="text-[9px] text-blue-600 hover:text-blue-800 cursor-pointer"
-                aria-label="Disclaimer"
-                title="Disclaimer"
-              >
-                Disclaimer
-              </button>
-              <span className="text-muted-foreground/30">|</span>
-              {/* §D — Whistleblowing link → opens whistleblowing modal */}
-              <button
-                onClick={() => setWhistleblowingModalOpen(true)}
-                className="text-[9px] text-blue-600 hover:text-blue-800 cursor-pointer"
-                aria-label="Whistleblowing"
-                title="Whistleblowing"
-              >
-                Whistleblowing
-              </button>
-              <span className="text-muted-foreground/30">|</span>
-              {/* §D — Shield logo + "Privacy, Data & AI" link → opens TCC modal */}
-              <button
-                onClick={openTrustCompliance}
-                className="flex items-center gap-1.5 text-[9px] text-blue-600 hover:text-blue-800 cursor-pointer"
-                aria-label="Privacy, Data & AI — Trust & Compliance Centre"
-                title="Privacy, Data & AI — Trust & Compliance Centre"
-              >
-                {/* Shield icon */}
-                <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                  <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
-                </svg>
-                <span className="hidden sm:inline">Privacy, Data &amp; AI</span>
-                <span className="sm:hidden">Privacy</span>
-              </button>
-              <span className="text-muted-foreground/30">|</span>
-              {/* §A.3 — Cookie Settings reverted to the cookie icon (was fingerprint icon). */}
-              <button
-                onClick={openCookie}
-                className="flex items-center gap-1.5 text-[9px] text-blue-600 hover:text-blue-800 cursor-pointer"
-                aria-label="Cookie Settings"
-                title="Cookie Settings"
-              >
-                {/* Cookie icon */}
-                <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                  <path d="M21 12a9 9 0 1 1-9-9c1.66 0 3 1.34 3 3v1.5a1.5 1.5 0 0 0 1.5 1.5H18a3 3 0 0 1 3 3z" />
-                  <circle cx="9" cy="10" r="0.5" fill="currentColor" />
-                  <circle cx="14" cy="14" r="0.5" fill="currentColor" />
-                  <circle cx="9" cy="15" r="0.5" fill="currentColor" />
-                </svg>
-                <span className="hidden sm:inline">Cookie Settings</span>
-              </button>
-            </div>
-          </div>
-          {/* §D — Secondary legal line with full registered company info */}
-          <p className="text-[8px] text-muted-foreground/70 leading-relaxed">
-            UNIVERSITI TEKNOLOGI PETRONAS &middot; INSTITUTE OF TECHNOLOGY PETRONAS SDN. BHD.
+          {/* §D — Copyright line (clickable © link → Company Information modal).
+              The entire line is the clickable link so users can click anywhere
+              on the company name to open the modal. */}
+          <button
+            onClick={() => setCopyrightModalOpen(true)}
+            className="block w-full text-left text-[9px] text-muted-foreground leading-relaxed hover:text-foreground transition-colors cursor-pointer"
+            aria-label="Company Information — Universiti Teknologi PETRONAS"
+            title="Company Information — Universiti Teknologi PETRONAS"
+          >
+            {'\u00a9'} 2026 UNIVERSITI TEKNOLOGI PETRONAS &middot; INSTITUTE OF TECHNOLOGY PETRONAS SDN. BHD.
             <sup className="ml-0.5">[199501023672(352875-U)]</sup>
-            {' '}&middot; Wholly owned subsidiary of PETRONAS &middot; 32610 Seri Iskandar, Perak Darul Ridzuan, Malaysia
-          </p>
+            {' '}&middot; Wholly owned subsidiary of PETRONAS
+          </button>
+
+          {/* §D — Standardized footer links row — all 5 links use the same
+              styling (small icon + label, blue hover) and are separated by
+              middle dots for a seamless look. */}
+          <div className="flex items-center gap-2 flex-wrap text-[9px]">
+            {/* Company Information (building/info icon) */}
+            <button
+              onClick={() => setCopyrightModalOpen(true)}
+              className="flex items-center gap-1 text-muted-foreground hover:text-blue-600 cursor-pointer transition-colors"
+              aria-label="Company Information"
+              title="Company Information"
+            >
+              <svg className="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M3 21h18M5 21V7l8-4v18M19 21V11l-6-4" />
+              </svg>
+              <span>Company Information</span>
+            </button>
+            <span className="text-muted-foreground/30">&middot;</span>
+            {/* Disclaimer (info-circle icon) */}
+            <button
+              onClick={() => setDisclaimerModalOpen(true)}
+              className="flex items-center gap-1 text-muted-foreground hover:text-blue-600 cursor-pointer transition-colors"
+              aria-label="Disclaimer"
+              title="Disclaimer"
+            >
+              <svg className="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                <circle cx="12" cy="12" r="10" />
+                <line x1="12" y1="16" x2="12" y2="12" />
+                <line x1="12" y1="8" x2="12.01" y2="8" />
+              </svg>
+              <span>Disclaimer</span>
+            </button>
+            <span className="text-muted-foreground/30">&middot;</span>
+            {/* Whistleblowing (flag/whistle icon) */}
+            <button
+              onClick={() => setWhistleblowingModalOpen(true)}
+              className="flex items-center gap-1 text-muted-foreground hover:text-blue-600 cursor-pointer transition-colors"
+              aria-label="Whistleblowing"
+              title="Whistleblowing"
+            >
+              <svg className="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z" />
+                <line x1="4" y1="22" x2="4" y2="15" />
+              </svg>
+              <span>Whistleblowing</span>
+            </button>
+            <span className="text-muted-foreground/30">&middot;</span>
+            {/* Privacy, Data & AI (shield icon) */}
+            <button
+              onClick={openTrustCompliance}
+              className="flex items-center gap-1 text-muted-foreground hover:text-blue-600 cursor-pointer transition-colors"
+              aria-label="Privacy, Data & AI — Trust & Compliance Centre"
+              title="Privacy, Data & AI — Trust & Compliance Centre"
+            >
+              <svg className="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
+              </svg>
+              <span>Privacy, Data &amp; AI</span>
+            </button>
+            <span className="text-muted-foreground/30">&middot;</span>
+            {/* Cookie Settings (cookie icon) */}
+            <button
+              onClick={openCookie}
+              className="flex items-center gap-1 text-muted-foreground hover:text-blue-600 cursor-pointer transition-colors"
+              aria-label="Cookie Settings"
+              title="Cookie Settings"
+            >
+              <svg className="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M21 12a9 9 0 1 1-9-9c1.66 0 3 1.34 3 3v1.5a1.5 1.5 0 0 0 1.5 1.5H18a3 3 0 0 1 3 3z" />
+                <circle cx="9" cy="10" r="0.5" fill="currentColor" />
+                <circle cx="14" cy="14" r="0.5" fill="currentColor" />
+                <circle cx="9" cy="15" r="0.5" fill="currentColor" />
+              </svg>
+              <span>Cookie Settings</span>
+            </button>
+          </div>
         </div>
       </div>
 
