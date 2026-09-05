@@ -1,0 +1,1256 @@
+'use client';
+
+import { useState } from 'react';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { useNav } from '@/app/page';
+
+/*
+ * wf-shared.tsx — shared components used across all front-end wireframe pages.
+ *
+ * Contains:
+ *   - Cookie / technology data (cookieCategoryDetails, cookieServices)
+ *   - TrustComplianceCentre modal component
+ *   - SharedSiteNav component (public site navigation banner)
+ *   - SharedSiteFooter component (with shield + "Privacy Data & AI" link and
+ *     cookie icon — both open the TCC modal)
+ *
+ * The footer embeds its own TCC state, so each front-end page that uses
+ * <SharedSiteFooter /> automatically gets the Trust & Compliance Centre
+ * modal popup when users click the shield + "Privacy Data & AI" link or
+ * the cookie icon.
+ */
+
+// Shared set of languages — matches the homepage.
+const LANGUAGES = [
+  { code: 'bm', label: 'Bahasa Melayu' },
+  { code: 'en', label: 'English' },
+  { code: 'zh', label: '中文 (Chinese)' },
+  { code: 'ar', label: 'العربية (Arabic)' },
+  { code: 'ta', label: 'தமிழ் (Indian/Tamil)' },
+];
+
+// Cookie / Technology detail table data (per category). Realistic dummy data for wireframe.
+// Each entry has: name, domain, description, expiration, service (link to cookieServices entry).
+type CookieRow = {
+  name: string;
+  domain: string;
+  description: string;
+  expiration: string;
+  // Optional link to a service in cookieServices. When present, an (i) icon is shown
+  // next to the cookie row — clicking it opens the full service detail view
+  // (Description, Processing Company, DPO, Data Purposes, Technologies, Data Collected,
+  // Legal Basis, Location, Retention, Recipients, Privacy Policy + Cookie Policy links).
+  service?: string;
+};
+
+type CookieCategoryDetail = {
+  key: string;
+  label: string;
+  alwaysActive: boolean;
+  description: string;
+  cookies: CookieRow[];
+};
+
+const cookieCategoryDetails: CookieCategoryDetail[] = [
+  {
+    key: 'Essential',
+    label: 'Strictly Necessary / Essential Technologies',
+    alwaysActive: true,
+    description:
+      'Required to support core website functionality, security, accessibility, session management and the storage of user privacy preferences. Always active — these cannot be disabled.',
+    cookies: [
+      { name: 'uc_session', domain: 'utpcares360.com', description: 'Stores the Usercentrics consent session identifier and consent state.', expiration: 'Session', service: 'Usercentrics Consent Management Platform' },
+      { name: 'uc_settings', domain: 'utpcares360.com', description: 'Stores the user\'s cookie consent preferences across visits.', expiration: '12 months', service: 'Usercentrics Consent Management Platform' },
+      { name: 'cf_clearance', domain: '.cloudflare.com', description: 'Cloudflare bot protection and security challenge clearance token.', expiration: '30 days' },
+      { name: 'PHPSESSID', domain: 'utpcares360.com', description: 'Server-side session identifier used to maintain user session state.', expiration: 'Session' },
+      { name: 'cookie_consent', domain: 'utpcares360.com', description: 'Records the user\'s cookie consent decision (accept/reject/partial).', expiration: '6 months', service: 'Usercentrics Consent Management Platform' },
+    ],
+  },
+  {
+    key: 'Functional',
+    label: 'Functional Technologies',
+    alwaysActive: false,
+    description:
+      'Enable special functions on the website such as playing embedded YouTube videos and using contact forms. Only active when consent is provided.',
+    cookies: [
+      { name: 'PREF', domain: '.youtube.com', description: 'Stores user preferences for embedded YouTube video player (volume, quality).', expiration: '2 years', service: 'YouTube Video' },
+      { name: 'VISITOR_INFO1_LIVE', domain: '.youtube.com', description: 'YouTube session token used to track embedded video player state.', expiration: '180 days', service: 'YouTube Video' },
+      { name: 'YSC', domain: '.youtube.com', description: 'YouTube session cookie — set when an embedded video player is loaded.', expiration: 'Session', service: 'YouTube Video' },
+      { name: 'recaptcha_token', domain: '.google.com', description: 'reCAPTCHA anti-bot token used to secure form submissions.', expiration: '180 days', service: 'reCAPTCHA' },
+    ],
+  },
+  {
+    key: 'Analytics',
+    label: 'Analytics Technologies (Optional)',
+    alwaysActive: false,
+    description:
+      'Used to understand aggregated website usage, performance and reliability in order to improve the user experience and digital services. Optional — disabled by default.',
+    cookies: [
+      { name: '_ga', domain: '.utpcares360.com', description: 'Google Analytics — primary visitor identifier (pseudonymised).', expiration: '13 months', service: 'Google Analytics' },
+      { name: '_ga_<container-id>', domain: '.utpcares360.com', description: 'Google Analytics 4 — session state maintenance.', expiration: '13 months', service: 'Google Analytics' },
+      { name: '_gid', domain: '.utpcares360.com', description: 'Google Analytics — daily visitor identifier (pseudonymised).', expiration: '24 hours', service: 'Google Analytics' },
+      { name: 'clarity', domain: '.clarity.ms', description: 'Microsoft Clarity — session identifier for heatmap and recording analysis.', expiration: '13 months', service: 'Microsoft Clarity' },
+      { name: 'CLID', domain: '.clarity.ms', description: 'Microsoft Clarity — first-party identifier for returning visitors.', expiration: '13 months', service: 'Microsoft Clarity' },
+      { name: 'ai_session', domain: 'utpcares360.com', description: 'Azure Application Insights — session telemetry identifier.', expiration: '30 minutes' },
+      { name: 'ai_user', domain: 'utpcares360.com', description: 'Azure Application Insights — anonymous user identifier.', expiration: '365 days' },
+    ],
+  },
+  {
+    key: 'Marketing',
+    label: 'Marketing Technologies',
+    alwaysActive: false,
+    description:
+      'Used to measure the effectiveness of job-advertising campaigns and attribute visits to specific job-ad mediation channels. Disabled by default.',
+    cookies: [
+      { name: 'appcast_xcelerates_pixel', domain: '.stepstone.de', description: 'AppCast Xcelerates (Stepstone) image pixel — determines whether you reached our website via a job advertisement mediated by AppCast Xcelerates, for Stepstone billing purposes.', expiration: 'Session', service: 'AppCast Xcelerates (Stepstone)' },
+    ],
+  },
+];
+
+// Full-service descriptions (for the "Services" tab inside Cookie Settings)
+const cookieServices = [
+  {
+    name: 'Usercentrics Consent Management Platform', category: 'Essential', locked: true,
+    description: 'This service is a consent management platform. Usercentrics GmbH acts as a processor for consent management on websites/apps.',
+    company: 'Usercentrics GmbH, Sendlinger Str. 7, 80331 Munich, Germany',
+    dpo: 'datenschutz@usercentrics.com',
+    purposes: ['Compliance with legal obligations', 'Consent storage'],
+    technologies: ['Local storage', 'Pixel'],
+    dataCollected: ['Opt-in and opt-out data', 'Referrer URL', 'User agent', 'User settings', 'Consent ID', 'Time of consent', 'Consent type', 'Template version', 'Banner language'],
+    legalBasis: 'Art. 6 para. 1 s. 1 lit. c GDPR; Art. 6 para. 1 s. 1 lit. a GDPR',
+    retention: 'Consent data is stored for the duration required to demonstrate lawful consent. Data is automatically deleted after 24 months of inactivity.',
+    location: 'European Union',
+    recipients: 'Usercentrics GmbH',
+  },
+  {
+    name: 'reCAPTCHA', category: 'Functional', locked: false,
+    description: 'reCAPTCHA is a security service that protects websites from spam and abuse. It uses an advanced risk analysis engine and adaptive challenges.',
+    company: 'Google Ireland Limited, Gordon House, Barrow Street, Dublin 4, Ireland',
+    dpo: 'data-protection@google.com',
+    purposes: ['Spam protection', 'Bot detection', 'Form security'],
+    technologies: ['Cookie', 'Pixel', 'JavaScript'],
+    dataCollected: ['IP address', 'Browser type', 'Referrer URL', 'Mouse movements', 'Time spent on page', 'User interactions'],
+    legalBasis: 'Art. 6 para. 1 s. 1 lit. f GDPR; \u00a7 25 para. 1 s. 1 TTDSG',
+    retention: 'Data is automatically deleted after a short period. IP address is anonymised after 9 months.',
+    location: 'USA (with EU-US DPF)',
+    recipients: 'Google LLC',
+  },
+  {
+    name: 'YouTube Video', category: 'Functional', locked: false,
+    description: 'YouTube is a video hosting platform used to embed video content on this website. Videos are only loaded after explicit consent.',
+    company: 'Google Ireland Limited, Gordon House, Barrow Street, Dublin 4, Ireland',
+    dpo: 'data-protection@google.com',
+    purposes: ['Video playback', 'Content delivery'],
+    technologies: ['Cookie', 'Pixel', 'JavaScript', 'Local storage'],
+    dataCollected: ['IP address', 'Browser information', 'Referrer URL', 'Device information', 'Viewing behaviour', 'Interaction with video player'],
+    legalBasis: 'Art. 6 para. 1 s. 1 lit. a GDPR; \u00a7 25 para. 1 s. 1 TTDSG',
+    retention: 'Data is processed for the duration of the video interaction. Cookies are deleted after session or after consent is withdrawn.',
+    location: 'USA (with EU-US DPF)',
+    recipients: 'Google LLC',
+  },
+  {
+    name: 'Google Analytics', category: 'Analytics', locked: false,
+    description: 'Google Analytics is a web analytics service that measures website traffic and user behaviour. Requires Google Tag Manager to function.',
+    company: 'Google Ireland Limited, Gordon House, Barrow Street, Dublin 4, Ireland',
+    dpo: 'data-protection@google.com',
+    purposes: ['Website usage analysis', 'Performance measurement', 'User journey tracking'],
+    technologies: ['Cookie', 'Pixel', 'JavaScript'],
+    dataCollected: ['IP address (anonymised)', 'Browser type', 'Operating system', 'Referrer URL', 'Pages visited', 'Time on page', 'Device type', 'Screen resolution'],
+    legalBasis: 'Art. 6 para. 1 s. 1 lit. a GDPR; \u00a7 25 para. 1 s. 1 TTDSG',
+    retention: 'Data is retained for 14 months. IP address is anonymised after collection.',
+    location: 'USA (with EU-US DPF)',
+    recipients: 'Google LLC',
+  },
+  {
+    name: 'Google Tag Manager', category: 'Analytics', locked: false,
+    description: 'Google Tag Manager is a tag management system that allows deployment and management of analytics and measurement tags.',
+    company: 'Google Ireland Limited, Gordon House, Barrow Street, Dublin 4, Ireland',
+    dpo: 'data-protection@google.com',
+    purposes: ['Tag management', 'Tracking deployment'],
+    technologies: ['Cookie', 'JavaScript', 'Local storage'],
+    dataCollected: ['Cookie IDs', 'Page views', 'Click events', 'Form submissions'],
+    legalBasis: 'Art. 6 para. 1 s. 1 lit. a GDPR; \u00a7 25 para. 1 s. 1 TTDSG',
+    retention: 'Data is retained for the duration required to manage tags. Maximum 13 months.',
+    location: 'USA (with EU-US DPF)',
+    recipients: 'Google LLC',
+  },
+  {
+    name: 'Microsoft Clarity', category: 'Analytics', locked: false,
+    description: 'Microsoft Clarity is a user behaviour analytics tool that provides heatmaps, session recordings, and insights into how users interact with the website.',
+    company: 'Microsoft Corporation, One Microsoft Way, Redmond, WA 98052, USA',
+    dpo: 'dpo@microsoft.com',
+    purposes: ['User behaviour analysis', 'Heatmap generation', 'Session recording'],
+    technologies: ['Cookie', 'Pixel', 'JavaScript'],
+    dataCollected: ['IP address (anonymised)', 'Browser type', 'Device type', 'Screen resolution', 'Mouse movements', 'Click patterns', 'Scroll behaviour', 'Session recordings (no PII)'],
+    legalBasis: 'Art. 6 para. 1 s. 1 lit. a GDPR; \u00a7 25 para. 1 s. 1 TTDSG',
+    retention: 'Data is retained for 30 days for session recordings. Aggregate data retained for 13 months.',
+    location: 'USA (with EU-US DPF)',
+    recipients: 'Microsoft Corporation',
+  },
+  {
+    name: 'AppCast Xcelerates (Stepstone)', category: 'Marketing', locked: false,
+    description: 'This image pixel can be used to determine whether you have reached our website via a job advertisement mediated by AppCast Xcelerates (Stepstone). This serves the billing according to our mediation service provider Stepstone Deutschland GmbH.',
+    company: 'Stepstone Deutschland GmbH, Völklinger Straße 1, 40219 Düsseldorf',
+    dpo: 'datenschutz@stepstone.de',
+    purposes: ['Determine whether a visitor comes to our website via a job advertisement placed by Appcast (Stepstone) (for billing purposes)'],
+    technologies: ['Image pixel (conversion pixel)'],
+    dataCollected: ['IP address', 'Referrer URL', 'Browser information', 'Date and time of visit'],
+    legalBasis: 'Art. 6 para. 1 s. 1 lit. a GDPR; \u00a7 25 para. 1 s. 1 TTDSG',
+    retention: 'The personal reference to the data (IP address) is removed immediately after Stepstone collects it by hashing the last octet of the IP address (anonymization).',
+    location: 'European Union',
+    recipients: 'Stepstone Deutschland GmbH; The Stepstone Group GmbH',
+    privacyPolicy: 'https://www.stepstone.de/e-recruiting/en/rechtliches/privacy-policy-for-candidates/',
+    cookiePolicy: 'https://www.stepstone.de/e-recruiting/en/rechtliches/legal/cookie-policy/',
+  },
+];
+
+type CookieView = null; // standalone cookie modal removed; cookie settings now open the TCC
+type PrivacyView = 'summary' | 'full' | null;
+type TCCView = 'privacy' | 'data' | 'ai' | 'security' | 'cookies' | 'rights' | null;
+
+
+function TrustComplianceCentre({
+  initialTab,
+  onClose,
+  onOpenPrivacySummary,
+  onOpenCookieSettings,
+  cookieCategoryDetails,
+  cookieServices,
+}: {
+  initialTab: TCCView;
+  onClose: () => void;
+  onOpenPrivacySummary: () => void;
+  onOpenCookieSettings: () => void;
+  cookieCategoryDetails: CookieCategoryDetail[];
+  // Cookie services list — used by the (i) icon on each cookie row to open the
+  // full service detail view (Description, Processing Company, DPO, Data Purposes,
+  // Technologies, Data Collected, Legal Basis, Location, Retention, Recipients,
+  // Privacy Policy + Cookie Policy links).
+  // We use `any[]` here to keep the prop signature simple without exporting a
+  // separate service type.
+  cookieServices: any[];
+}) {
+  const [tab, setTab] = useState<TCCView>(initialTab);
+  const [expandedCookieCat, setExpandedCookieCat] = useState<string | null>('Essential');
+
+  // (i) icon state — selected service name for the detail modal.
+  const [selectedServiceName, setSelectedServiceName] = useState<string | null>(null);
+  const detailService = selectedServiceName
+    ? cookieServices.find(s => s.name === selectedServiceName)
+    : null;
+
+  // Language selector state — same set of languages as the homepage language picker.
+  // (BM = Bahasa Melayu, ENG = English, ZH = Chinese, AR = Arabic, TA = Indian/Tamil)
+  const tccLangs = [
+    { code: 'bm', label: 'Bahasa Melayu' },
+    { code: 'en', label: 'English' },
+    { code: 'zh', label: '中文 (Chinese)' },
+    { code: 'ar', label: 'العربية (Arabic)' },
+    { code: 'ta', label: 'தமிழ் (Indian/Tamil)' },
+  ];
+  const [tccLangOpen, setTccLangOpen] = useState(false);
+  const [tccLang, setTccLang] = useState(tccLangs.find(l => l.code === 'en')!);
+
+  // §A.1 — Language pulse: globe-only icon, on selection shows the language
+  // code (e.g. "EN") for ~5 seconds with a 5-pulse animation, then reverts
+  // to the globe icon. Mirrors the homepage language selector behavior.
+  const [tccLangDisplayCode, setTccLangDisplayCode] = useState<string | null>(null);
+  const startTccLangDisplay = (code: string) => {
+    setTccLangDisplayCode(code.toUpperCase());
+    setTimeout(() => setTccLangDisplayCode(null), 5000);
+  };
+
+  const tabs: { id: TCCView; label: string }[] = [
+    { id: 'privacy', label: 'Privacy' },
+    { id: 'data', label: 'Data' },
+    { id: 'ai', label: 'AI' },
+    { id: 'security', label: 'Security' },
+    { id: 'cookies', label: 'Cookies' },
+    { id: 'rights', label: 'Your Rights' },
+  ];
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm p-4" onClick={onClose}>
+      <div className="bg-white rounded-xl shadow-2xl w-full max-w-4xl max-h-[90vh] flex flex-col relative" onClick={e => e.stopPropagation()}>
+        {/* Header — TCC modal title on the left, language selector + × close on the right */}
+        <div className="p-5 pb-3 flex items-center justify-between border-b">
+          <div className="flex items-center gap-3 min-w-0 flex-1">
+            <div className="w-10 h-10 bg-gradient-to-br from-blue-500 to-blue-700 rounded-lg flex items-center justify-center text-white flex-shrink-0">
+              <svg className="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" /></svg>
+            </div>
+            <div className="min-w-0">
+              <h3 className="text-base font-bold truncate">Trust &amp; Compliance Centre</h3>
+              <p className="text-[10px] text-muted-foreground truncate">Trust &amp; Compliance — Understand how we handle your privacy, data and AI.</p>
+            </div>
+          </div>
+
+          {/* Right side: world-icon language selector (globe-only, with 5-pulse on selection) + × close */}
+          <div className="flex items-center gap-2 flex-shrink-0">
+            {/* Language selector — globe icon only with 5-pulse language-code display on selection */}
+            <div className="relative">
+              <button
+                onClick={() => setTccLangOpen(!tccLangOpen)}
+                className="flex items-center justify-center w-7 h-7 rounded-md border hover:bg-muted/50 text-muted-foreground"
+                aria-label="Change language"
+                title={`Language: ${tccLang.label}`}
+              >
+                {tccLangDisplayCode ? (
+                  <span className="text-[10px] font-bold text-blue-600 animate-pulse">{tccLangDisplayCode}</span>
+                ) : (
+                  <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                    <circle cx="12" cy="12" r="10" />
+                    <path d="M2 12h20" />
+                    <path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z" />
+                  </svg>
+                )}
+              </button>
+              {tccLangOpen && (
+                <div className="absolute right-0 top-full mt-1 w-52 bg-white border rounded-lg shadow-lg z-50 py-1">
+                  {tccLangs.map(lang => (
+                    <button
+                      key={lang.code}
+                      onClick={() => {
+                        setTccLang(lang);
+                        setTccLangOpen(false);
+                        // Trigger the 5-pulse language code display
+                        startTccLangDisplay(lang.code);
+                      }}
+                      className={`w-full text-left px-3 py-2 text-[11px] hover:bg-muted/50 flex items-center justify-between ${tccLang.code === lang.code ? 'font-semibold text-foreground' : 'text-muted-foreground'}`}
+                    >
+                      <span>{lang.label}</span>
+                      {tccLang.code === lang.code && <span className="text-blue-600">{'\u2713'}</span>}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+            {/* × close button */}
+            <button onClick={onClose} className="text-muted-foreground hover:text-foreground text-sm p-1" aria-label="Close">{'\u2715'}</button>
+          </div>
+        </div>
+
+        {/* Tabs */}
+        <div className="px-5 pt-3 border-b">
+          <div className="flex gap-1 overflow-x-auto">
+            {tabs.map(t => (
+              <button
+                key={t.id}
+                onClick={() => setTab(t.id)}
+                className={`px-4 py-2 text-[11px] border-b-2 transition-colors whitespace-nowrap ${
+                  tab === t.id
+                    ? 'border-blue-600 text-blue-600 font-semibold'
+                    : 'border-transparent text-muted-foreground hover:text-foreground'
+                }`}
+              >
+                {t.label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {/* Content */}
+        <div className="flex-1 overflow-y-auto p-5 space-y-3 text-[10px] leading-relaxed">
+
+          {/* ===== TAB 1 — PRIVACY (full content from the Privacy Policy spec) ===== */}
+          {tab === 'privacy' && (
+            <div className="space-y-4">
+              <div>
+                <h4 className="text-sm font-semibold text-foreground">How we collect, use and protect personal information</h4>
+                <p className="text-muted-foreground mt-1">
+                  The website is designed to operate with minimal personal data collection, while providing appropriate
+                  transparency and control over information relating to users. The full Privacy Policy content is shown below.
+                </p>
+              </div>
+
+              {/* Privacy Policy Statement — Introduction */}
+              <div className="border rounded-lg p-3 bg-muted/10">
+                <h5 className="text-[11px] font-semibold text-foreground mb-1">Privacy Policy Statement — Introduction</h5>
+                <p className="text-[10px] text-muted-foreground leading-relaxed">
+                  This Privacy Policy explains how personal information is collected, used, protected and managed when
+                  you access and interact with this website and its digital services. The website is designed to operate
+                  with minimal personal data collection, while providing appropriate transparency and control over
+                  information relating to users.
+                </p>
+              </div>
+
+              {/* 1. Information We Collect */}
+              <div className="border rounded-lg p-3">
+                <h5 className="text-[11px] font-semibold text-foreground mb-1">1. Information We Collect</h5>
+                <p className="text-[10px] text-muted-foreground mb-2 leading-relaxed">
+                  Depending on how you interact with the website, information may include:
+                </p>
+                <ul className="text-[10px] text-muted-foreground space-y-1.5 list-disc pl-5">
+                  <li>
+                    <strong>Analytics Information</strong> — Aggregated or pseudonymised information such as page views,
+                    session duration, browser or device information and approximate location at city or country level,
+                    where consent has been provided for analytics technologies.
+                  </li>
+                  <li>
+                    <strong>Contact Information</strong> — Personal information voluntarily provided through direct
+                    communication or other contact channels, including email address and message content.
+                  </li>
+                  <li>
+                    <strong>Cookie and Preference Information</strong> — Records relating to cookie and consent
+                    preferences, including selections made through the consent management platform.
+                  </li>
+                </ul>
+              </div>
+
+              {/* 2. Cookies and Similar Technologies */}
+              <div className="border rounded-lg p-3">
+                <h5 className="text-[11px] font-semibold text-foreground mb-1">2. Cookies and Similar Technologies</h5>
+                <p className="text-[10px] text-muted-foreground mb-2 leading-relaxed">
+                  Cookies and similar technologies may be used to support essential website functionality and, where
+                  consent is provided, to understand website performance and usage. Users retain control over optional
+                  cookie preferences and may update their selections at any time. The website may use the following
+                  categories:
+                </p>
+                <ul className="text-[10px] text-muted-foreground space-y-1.5 list-disc pl-5">
+                  <li>
+                    <strong>Necessary / Essential Technologies – Always Active</strong> — Required to support core
+                    website functionality, security, accessibility, session management and the storage of user privacy
+                    preferences.
+                  </li>
+                  <li>
+                    <strong>Analytics Technologies – Optional</strong> — Used to understand aggregated website usage,
+                    performance and reliability in order to improve the user experience and digital services.
+                  </li>
+                  <li>
+                    <strong>Marketing Technologies</strong> — Not currently used unless specifically identified and made
+                    available for user consent.
+                  </li>
+                </ul>
+              </div>
+
+              {/* 3. Data Sharing */}
+              <div className="border rounded-lg p-3">
+                <h5 className="text-[11px] font-semibold text-foreground mb-1">3. Data Sharing</h5>
+                <p className="text-[10px] text-muted-foreground mb-2 leading-relaxed">
+                  Personal information is not sold, traded or rented to third parties. Where analytics or other optional
+                  technologies are enabled, relevant information may be processed by authorised third-party service
+                  providers for purposes such as:
+                </p>
+                <ul className="text-[10px] text-muted-foreground space-y-1 list-disc pl-5">
+                  <li>Website performance monitoring.</li>
+                  <li>Reliability and availability improvement.</li>
+                  <li>Security monitoring.</li>
+                  <li>Usage analysis.</li>
+                  <li>Service optimisation.</li>
+                </ul>
+                <p className="text-[10px] text-muted-foreground mt-2 leading-relaxed">
+                  Where applicable, service providers may include cloud or technology providers such as
+                  <strong> Microsoft Azure Application Insights</strong>.
+                </p>
+              </div>
+
+              {/* 4. Your Data Protection Rights */}
+              <div className="border rounded-lg p-3">
+                <h5 className="text-[11px] font-semibold text-foreground mb-1">4. Your Data Protection Rights</h5>
+                <p className="text-[10px] text-muted-foreground mb-2 leading-relaxed">
+                  Subject to applicable laws, data retention obligations and organisational requirements, users may
+                  have the right to:
+                </p>
+                <ul className="text-[10px] text-muted-foreground space-y-1 list-disc pl-5">
+                  <li>Request access to personal information relating to them.</li>
+                  <li>Request correction of inaccurate or incomplete information.</li>
+                  <li>Request deletion of personal information.</li>
+                  <li>Withdraw consent for optional cookies or analytics technologies.</li>
+                  <li>Object to or restrict certain processing activities.</li>
+                  <li>Request further information regarding how their data is processed.</li>
+                </ul>
+              </div>
+
+              {/* 5. Data Security */}
+              <div className="border rounded-lg p-3">
+                <h5 className="text-[11px] font-semibold text-foreground mb-1">5. Data Security</h5>
+                <p className="text-[10px] text-muted-foreground mb-2 leading-relaxed">
+                  Appropriate technical and organisational safeguards are implemented to protect personal information
+                  against unauthorised access, disclosure, alteration, loss or destruction. Measures may include:
+                </p>
+                <ul className="text-[10px] text-muted-foreground space-y-1 list-disc pl-5">
+                  <li>HTTPS encryption for information transmitted over networks.</li>
+                  <li>Access controls.</li>
+                  <li>Security monitoring.</li>
+                  <li>Appropriate technical and organisational safeguards.</li>
+                  <li>Data retention and information management controls.</li>
+                </ul>
+              </div>
+
+              {/* 6. Contact and Privacy Enquiries */}
+              <div className="border rounded-lg p-3">
+                <h5 className="text-[11px] font-semibold text-foreground mb-1">6. Contact and Privacy Enquiries</h5>
+                <p className="text-[10px] text-muted-foreground mb-2 leading-relaxed">
+                  Users may contact the relevant organisation or data privacy representative for enquiries relating to
+                  this Privacy Policy or to submit a request concerning their personal information. A placeholder
+                  contact method is included within the wireframe and can be configured through the backend.
+                </p>
+                <div className="p-2 bg-muted/30 border rounded text-[10px] text-muted-foreground">
+                  <strong>Contact (placeholder — backend-configurable):</strong> privacy@utp.edu.my
+                </div>
+              </div>
+
+              {/* 7. Updates to This Policy */}
+              <div className="border rounded-lg p-3">
+                <h5 className="text-[11px] font-semibold text-foreground mb-1">7. Updates to This Policy</h5>
+                <p className="text-[10px] text-muted-foreground leading-relaxed">
+                  This Privacy Policy may be reviewed and updated periodically to reflect changes in legal,
+                  regulatory, technical or operational requirements.
+                </p>
+                <div className="mt-2 p-2 bg-amber-50 border border-amber-200 rounded text-[10px] text-amber-800">
+                  <strong>Last Updated:</strong> [Configurable Date — managed via backend]
+                </div>
+              </div>
+
+              {/* Quick-reference summary cards + Privacy Policy links */}
+              <div className="grid md:grid-cols-2 gap-3">
+                <div className="border rounded-lg p-3 bg-blue-50/40">
+                  <div className="text-[10px] font-semibold mb-1">Privacy Policy Summary</div>
+                  <p className="text-[9px] text-muted-foreground leading-relaxed">
+                    Read the high-level Privacy Policy Statement (the summary modal that opens first when a user
+                    clicks the &quot;Privacy&quot; link).
+                  </p>
+                  <Button variant="outline" size="sm" className="text-[9px] h-7 mt-2 w-full" onClick={onOpenPrivacySummary}>
+                    View Summary →
+                  </Button>
+                </div>
+                <div className="border rounded-lg p-3 bg-blue-50/40">
+                  <div className="text-[10px] font-semibold mb-1">Privacy Policy Links</div>
+                  <p className="text-[9px] text-muted-foreground leading-relaxed">
+                    Open the full Privacy Policy in a modal/PDF-style viewer, or navigate to the dedicated
+                    Privacy Policy page.
+                  </p>
+                  <div className="flex flex-col gap-1.5 mt-2">
+                    <Button variant="outline" size="sm" className="text-[9px] h-7 w-full" onClick={onOpenPrivacySummary}>
+                      View Full Privacy Policy (Modal/PDF)
+                    </Button>
+                    <Button variant="outline" size="sm" className="text-[9px] h-7 w-full" onClick={() => alert('Wireframe: Navigate to dedicated Privacy Policy page.')}>
+                      View Privacy Policy Page →
+                    </Button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* ===== TAB 2 — DATA ===== */}
+          {tab === 'data' && (
+            <div className="space-y-4">
+              <div>
+                <h4 className="text-sm font-semibold text-foreground">How data is accessed, used, shared and controlled</h4>
+                <p className="text-muted-foreground mt-1">
+                  A high-level transparency statement covering data types, access controls, permitted uses, sharing, retention, and governance. This is a user-friendly overview rather than an overly technical legal document.
+                </p>
+              </div>
+              <div className="space-y-3">
+                <div className="border rounded-lg p-3">
+                  <div className="text-[10px] font-semibold mb-1">Types of Data Handled</div>
+                  <ul className="text-[9px] text-muted-foreground space-y-0.5 list-disc pl-4">
+                    <li><strong>Analytics data</strong> — Aggregated, pseudonymised usage metrics (page views, sessions, device info).</li>
+                    <li><strong>Contact data</strong> — Information provided voluntarily via contact channels (name, email, message).</li>
+                    <li><strong>Consent data</strong> — Cookie and consent preferences recorded via the consent management platform.</li>
+                    <li><strong>Contribution data</strong> — Donation records, campaign participation, alumni profile information (when authenticated).</li>
+                  </ul>
+                </div>
+                <div className="border rounded-lg p-3">
+                  <div className="text-[10px] font-semibold mb-1">Data Access Controls</div>
+                  <p className="text-[9px] text-muted-foreground leading-relaxed">
+                    Access to personal information is restricted to authorised personnel with a legitimate business need. Role-based access controls (RBAC) are applied, and access events are logged. Administrative access requires multi-factor authentication (MFA).
+                  </p>
+                </div>
+                <div className="border rounded-lg p-3">
+                  <div className="text-[10px] font-semibold mb-1">Permitted Uses of Data</div>
+                  <ul className="text-[9px] text-muted-foreground space-y-0.5 list-disc pl-4">
+                    <li>Operating and securing the platform</li>
+                    <li>Processing donations and issuing receipts</li>
+                    <li>Responding to user enquiries and requests</li>
+                    <li>Aggregated, anonymised reporting on platform usage</li>
+                  </ul>
+                </div>
+                <div className="border rounded-lg p-3">
+                  <div className="text-[10px] font-semibold mb-1">Data Sharing</div>
+                  <p className="text-[9px] text-muted-foreground leading-relaxed">
+                    Personal information is not sold, traded or rented. Sharing with third parties is limited to: (a) authorised service providers under data processing agreements, (b) legal compliance, (c) where the user has provided explicit consent.
+                  </p>
+                </div>
+                <div className="border rounded-lg p-3">
+                  <div className="text-[10px] font-semibold mb-1">Data Retention</div>
+                  <p className="text-[9px] text-muted-foreground leading-relaxed">
+                    Personal information is retained only for as long as necessary to fulfil the purposes described in this policy, or as required by applicable laws, regulations and organisational data retention schedules. After the retention period, data is securely deleted or anonymised.
+                  </p>
+                </div>
+                <div className="border rounded-lg p-3">
+                  <div className="text-[10px] font-semibold mb-1">Data Governance and Management</div>
+                  <p className="text-[9px] text-muted-foreground leading-relaxed">
+                    Data handling is governed by internal policies aligned to recognised frameworks (e.g., ISO 27001 controls, PDPA Malaysia). A designated data privacy representative is responsible for overseeing compliance. Regular reviews and audits are conducted.
+                  </p>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* ===== TAB 3 — AI ===== */}
+          {tab === 'ai' && (
+            <div className="space-y-4">
+              <div>
+                <h4 className="text-sm font-semibold text-foreground">How we use AI, what it does and the safeguards we apply</h4>
+                <p className="text-muted-foreground mt-1">
+                  A high-level AI transparency statement describing where AI is used, its purpose, what information it processes, the role of human oversight, safeguards, and limitations. This content is editable through the backend.
+                </p>
+              </div>
+              <div className="space-y-3">
+                <div className="border rounded-lg p-3">
+                  <div className="text-[10px] font-semibold mb-1">Where AI May Be Used</div>
+                  <ul className="text-[9px] text-muted-foreground space-y-0.5 list-disc pl-4">
+                    <li>AI Chat Assistant — answers donor and admin questions about the platform.</li>
+                    <li>Donor prospect screening — assists admins with prioritising outreach.</li>
+                    <li>Boilerplate / clause suggestion — assists CRM users with content drafts.</li>
+                    <li>Aggregated engagement pattern analysis — surfaces trends in reports.</li>
+                  </ul>
+                </div>
+                <div className="border rounded-lg p-3">
+                  <div className="text-[10px] font-semibold mb-1">Purpose of AI Functionality</div>
+                  <p className="text-[9px] text-muted-foreground leading-relaxed">
+                    AI features are designed to enhance user experience, improve operational efficiency, and provide insights — not to make autonomous decisions about individuals without human review.
+                  </p>
+                </div>
+                <div className="border rounded-lg p-3">
+                  <div className="text-[10px] font-semibold mb-1">Type of Information Processed</div>
+                  <ul className="text-[9px] text-muted-foreground space-y-0.5 list-disc pl-4">
+                    <li>Anonymous or pseudonymised interaction data (e.g., queries, page views).</li>
+                    <li>Donor and campaign metadata for prospect screening.</li>
+                    <li>Text content for boilerplate and clause suggestion.</li>
+                    <li>AI features do <strong>not</strong> process special category personal data.</li>
+                  </ul>
+                </div>
+                <div className="border rounded-lg p-3">
+                  <div className="text-[10px] font-semibold mb-1">Human Oversight</div>
+                  <p className="text-[9px] text-muted-foreground leading-relaxed">
+                    AI-generated recommendations are reviewed by authorised human operators before action is taken. AI does not autonomously finalise decisions affecting donor relationships, financial transactions, or legal commitments.
+                  </p>
+                </div>
+                <div className="border rounded-lg p-3">
+                  <div className="text-[10px] font-semibold mb-1">Safeguards and Responsible AI Principles</div>
+                  <ul className="text-[9px] text-muted-foreground space-y-0.5 list-disc pl-4">
+                    <li>Transparency — AI use is disclosed, and users can opt out of optional AI features.</li>
+                    <li>Fairness — Models are reviewed to mitigate bias in donor screening.</li>
+                    <li>Accountability — AI outputs are logged and attributable to a human reviewer.</li>
+                    <li>Privacy — AI processes only the minimum data necessary for each task.</li>
+                    <li>Security — AI services are subject to the same security safeguards as the rest of the platform.</li>
+                  </ul>
+                </div>
+                <div className="border rounded-lg p-3 bg-amber-50/50">
+                  <div className="text-[10px] font-semibold mb-1">Limitations and Important Considerations</div>
+                  <ul className="text-[9px] text-amber-800 space-y-0.5 list-disc pl-4">
+                    <li>AI outputs are advisory and may be incomplete or inaccurate.</li>
+                    <li>Users should not rely solely on AI-generated content for legal or financial decisions.</li>
+                    <li>AI features are continuously improved; behaviour may change over time.</li>
+                  </ul>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* ===== TAB 4 — SECURITY ===== */}
+          {tab === 'security' && (
+            <div className="space-y-4">
+              <div>
+                <h4 className="text-sm font-semibold text-foreground">Technical and organisational measures for security and reliability</h4>
+                <p className="text-muted-foreground mt-1">
+                  The following measures support the security and reliability of the platform. Wireframe-level content and realistic placeholder details are used where final organisational policies have not yet been confirmed.
+                </p>
+              </div>
+              <div className="grid md:grid-cols-2 gap-3">
+                <div className="border rounded-lg p-3">
+                  <div className="text-[10px] font-semibold mb-1">Encryption</div>
+                  <p className="text-[9px] text-muted-foreground leading-relaxed">
+                    HTTPS/TLS for all data in transit. Sensitive data at rest is encrypted using industry-standard algorithms (e.g., AES-256). Key management follows organisational policies.
+                  </p>
+                </div>
+                <div className="border rounded-lg p-3">
+                  <div className="text-[10px] font-semibold mb-1">Access Controls</div>
+                  <p className="text-[9px] text-muted-foreground leading-relaxed">
+                    Role-based access control (RBAC) limits administrative and backend access. Multi-factor authentication (MFA) is required for administrative logins. Privileged access events are logged.
+                  </p>
+                </div>
+                <div className="border rounded-lg p-3">
+                  <div className="text-[10px] font-semibold mb-1">Secure Transmission</div>
+                  <p className="text-[9px] text-muted-foreground leading-relaxed">
+                    All user-facing data exchanges occur over HTTPS. Payment and contribution data is processed through PCI-DSS compliant third-party payment gateways; card data is not stored on UTP infrastructure.
+                  </p>
+                </div>
+                <div className="border rounded-lg p-3">
+                  <div className="text-[10px] font-semibold mb-1">Security Monitoring</div>
+                  <p className="text-[9px] text-muted-foreground leading-relaxed">
+                    Cloud and application-level monitoring (e.g., Azure Application Insights, security information and event management) tracks availability, anomalies, and potential security events. Alerts are reviewed by the security team.
+                  </p>
+                </div>
+                <div className="border rounded-lg p-3">
+                  <div className="text-[10px] font-semibold mb-1">Incident Management</div>
+                  <p className="text-[9px] text-muted-foreground leading-relaxed">
+                    Security incidents follow a documented response process: detect, contain, investigate, remediate, and review. Affected users are notified in accordance with applicable legal requirements.
+                  </p>
+                </div>
+                <div className="border rounded-lg p-3">
+                  <div className="text-[10px] font-semibold mb-1">Data Retention and Protection</div>
+                  <p className="text-[9px] text-muted-foreground leading-relaxed">
+                    Data retention schedules align with applicable laws and organisational policies. Personal data is securely deleted or anonymised at the end of its retention period.
+                  </p>
+                </div>
+              </div>
+              <div className="p-2 bg-muted/30 rounded text-[8px] text-muted-foreground italic">
+                Note: The above measures are wireframe-level descriptions. Final organisational security policies and certifications will be confirmed and reflected through backend administration.
+              </div>
+            </div>
+          )}
+
+          {/* ===== TAB 5 — COOKIES ===== */}
+          {tab === 'cookies' && (
+            <div className="space-y-4">
+              <div>
+                <h4 className="text-sm font-semibold text-foreground">Cookie and consent management</h4>
+                <p className="text-muted-foreground mt-1">
+                  The existing cookie and consent management information has been reorganised into this section. Categories are expandable; each category reveals a detailed table of cookies and technologies. The presentation is powered by the Usercentrics Consent Management Platform.
+                </p>
+              </div>
+
+              {/* Categories with expandable cookie tables */}
+              <div className="space-y-2">
+                {cookieCategoryDetails.map(cat => {
+                  const isExpanded = expandedCookieCat === cat.key;
+                  return (
+                    <div key={cat.key} className="border rounded-lg overflow-hidden">
+                      <div
+                        className="flex items-center justify-between p-3 hover:bg-muted/30 cursor-pointer"
+                        onClick={() => setExpandedCookieCat(isExpanded ? null : cat.key)}
+                      >
+                        <div className="flex-1 min-w-0">
+                          <div className="flex items-center gap-2">
+                            <div className="text-xs font-semibold">{cat.label}</div>
+                            {cat.alwaysActive && (
+                              <Badge variant="secondary" className="text-[7px] bg-emerald-100 text-emerald-700 border-0">Always Active</Badge>
+                            )}
+                          </div>
+                          <div className="text-[9px] text-muted-foreground mt-0.5 leading-relaxed">{cat.description}</div>
+                        </div>
+                        <div className="flex items-center gap-2 ml-3 flex-shrink-0">
+                          {cat.alwaysActive ? (
+                            <div className="w-9 h-5 rounded-full relative bg-emerald-500 cursor-default">
+                              <div className="absolute right-0.5 top-0.5 w-4 h-4 bg-white rounded-full shadow" />
+                              <span className="absolute inset-0 flex items-center justify-center text-[7px] text-white">{'\u2713'}</span>
+                            </div>
+                          ) : (
+                            <div className="w-9 h-5 rounded-full relative bg-gray-200">
+                              <div className="absolute left-0.5 top-0.5 w-4 h-4 bg-white rounded-full shadow" />
+                              <span className="absolute inset-0 flex items-center justify-center text-[7px] text-gray-400">{'\u2715'}</span>
+                            </div>
+                          )}
+                          <svg className={`w-4 h-4 text-muted-foreground transition-transform ${isExpanded ? 'rotate-180' : ''}`} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M6 9l6 6 6-6" /></svg>
+                        </div>
+                      </div>
+                      {isExpanded && (
+                        <div className="border-t bg-muted/10">
+                          {cat.cookies.length === 0 ? (
+                            <div className="p-3 text-[10px] text-muted-foreground italic">
+                              No cookies or technologies currently used in this category.
+                            </div>
+                          ) : (
+                            <table className="w-full text-[9px]">
+                              <thead>
+                                <tr className="bg-muted/30 text-muted-foreground">
+                                  <th className="p-2 text-left font-medium border-r w-8">i</th>
+                                  <th className="p-2 text-left font-medium border-r">Cookie / Technology Name</th>
+                                  <th className="p-2 text-left font-medium border-r">Domain</th>
+                                  <th className="p-2 text-left font-medium border-r">Description</th>
+                                  <th className="p-2 text-left font-medium">Expiration</th>
+                                </tr>
+                              </thead>
+                              <tbody>
+                                {cat.cookies.map((c, i) => {
+                                  // The (i) icon is only shown when the cookie is linked to a
+                                  // parent service (via the optional `service` field). Clicking
+                                  // it opens the full service detail modal — Description of
+                                  // Service, Processing Company, DPO, Data Purposes,
+                                  // Technologies Used, Data Collected, Legal Basis, Location
+                                  // of Processing, Retention Period, Data Recipients, plus
+                                  // Privacy Policy and Cookie Policy links where applicable.
+                                  const hasServiceLink = !!(c.service && cookieServices.some(s => s.name === c.service));
+                                  return (
+                                    <tr key={i} className="border-b last:border-b-0 align-top">
+                                      <td className="p-2 text-center border-r">
+                                        {hasServiceLink ? (
+                                          <button
+                                            className="w-5 h-5 rounded-full border border-muted-foreground/30 flex items-center justify-center flex-shrink-0 hover:bg-muted/50"
+                                            title={`View service details for ${c.service}`}
+                                            aria-label={`View service details for ${c.service}`}
+                                            onClick={(e) => {
+                                              e.stopPropagation();
+                                              setSelectedServiceName(c.service!);
+                                            }}
+                                          >
+                                            <span className="text-[9px] text-muted-foreground font-bold">i</span>
+                                          </button>
+                                        ) : (
+                                          <span className="text-muted-foreground/30">—</span>
+                                        )}
+                                      </td>
+                                      <td className="p-2 font-mono font-medium text-foreground border-r">{c.name}</td>
+                                      <td className="p-2 text-muted-foreground border-r">{c.domain}</td>
+                                      <td className="p-2 text-muted-foreground leading-relaxed border-r">{c.description}</td>
+                                      <td className="p-2 text-muted-foreground whitespace-nowrap">{c.expiration}</td>
+                                    </tr>
+                                  );
+                                })}
+                              </tbody>
+                            </table>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+
+              <div className="flex flex-col sm:flex-row gap-2 pt-2 border-t">
+                <Button
+                  variant="outline"
+                  className="text-[10px] flex-1 h-9"
+                  onClick={onClose}
+                >
+                  Save my preferences
+                </Button>
+                <Button
+                  variant="outline"
+                  className="text-[10px] flex-1 h-9"
+                  onClick={onClose}
+                >
+                  Reject all
+                </Button>
+                <Button
+                  className="bg-blue-600 hover:bg-blue-700 text-white text-[10px] flex-1 h-9"
+                  onClick={onClose}
+                >
+                  Accept all
+                </Button>
+              </div>
+              <p className="text-[8px] text-muted-foreground text-center">
+                Consent ID: fff53acfc4ef248184d4e8746346beb543350daee80c688b270ef58dfcb098f8
+              </p>
+            </div>
+          )}
+
+          {/* ===== TAB 6 — YOUR RIGHTS ===== */}
+          {tab === 'rights' && (
+            <div className="space-y-4">
+              <div>
+                <h4 className="text-sm font-semibold text-foreground">Your data protection rights</h4>
+                <p className="text-muted-foreground mt-1">
+                  Use the form below to submit a request relating to your personal information. Select the request type and provide the relevant information.
+                </p>
+              </div>
+
+              <div className="border rounded-lg p-4 space-y-3 bg-muted/20">
+                <div>
+                  <label className="text-[10px] font-semibold mb-1.5 block">Request Type</label>
+                  <div className="grid md:grid-cols-2 gap-2">
+                    {[
+                      'Request access to my data',
+                      'Request correction or amendment of my data',
+                      'Request deletion or removal of my data',
+                      'Withdraw consent',
+                      'Submit another privacy-related enquiry',
+                    ].map((opt, i) => (
+                      <label key={i} className="flex items-center gap-2 p-2 border rounded-md hover:bg-muted/30 cursor-pointer text-[10px]">
+                        <input type="radio" name="requestType" defaultChecked={i === 0} className="w-3.5 h-3.5 accent-blue-600" />
+                        <span className="text-foreground">{opt}</span>
+                      </label>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="grid md:grid-cols-2 gap-2">
+                  <div>
+                    <label className="text-[10px] font-semibold mb-1 block">Full Name</label>
+                    <Input placeholder="Your full name" className="h-8 text-[10px]" />
+                  </div>
+                  <div>
+                    <label className="text-[10px] font-semibold mb-1 block">Email Address</label>
+                    <Input type="email" placeholder="your.email@example.com" className="h-8 text-[10px]" />
+                  </div>
+                </div>
+                <div>
+                  <label className="text-[10px] font-semibold mb-1 block">Details of Request</label>
+                  <textarea
+                    placeholder="Please provide the relevant information for your request..."
+                    className="w-full border rounded-md p-2 text-[10px] h-20 resize-none"
+                  />
+                </div>
+                <Button className="bg-blue-600 hover:bg-blue-700 text-white text-[10px] h-9 w-full sm:w-auto sm:px-6">
+                  Submit Request
+                </Button>
+              </div>
+
+              {/* Important principle (§8 — Tab 6) */}
+              <div className="p-3 bg-amber-50 border border-amber-200 rounded-lg text-[9px] text-amber-900 leading-relaxed">
+                <strong>Important:</strong> Privacy and data requests are subject to applicable verification, approval, legal requirements, organisational policies and data retention obligations. A request may not result in immediate deletion or amendment where the organisation is required or permitted to retain certain information. Requests are reviewed and assessed before action is taken.
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* ============================================================ */}
+        {/* (i) — Cookie / Service Detail Modal                          */}
+        {/* Opened when a user clicks the (i) icon on a cookie row in    */}
+        {/* the Cookies tab. Shows the full service description,         */}
+        {/* processing company, DPO, data purposes, technologies, data   */}
+        {/* collected, legal basis, location, retention, recipients,     */}
+        {/* and privacy/cookie policy links.                             */}
+        {/* ============================================================ */}
+        {detailService && (
+          <div
+            className="absolute inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm p-4"
+            onClick={() => setSelectedServiceName(null)}
+          >
+            <div
+              className="bg-white rounded-xl shadow-2xl w-full max-w-2xl max-h-[80vh] flex flex-col relative"
+              onClick={e => e.stopPropagation()}
+            >
+              {/* Header */}
+              <div className="p-5 pb-3 flex items-center justify-between border-b">
+                <div className="flex items-center gap-2 min-w-0">
+                  <button
+                    onClick={() => setSelectedServiceName(null)}
+                    className="text-muted-foreground hover:text-foreground flex-shrink-0"
+                    aria-label="Back to cookie list"
+                  >
+                    <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M19 12H5M12 19l-7-7 7-7" /></svg>
+                  </button>
+                  <h3 className="text-sm font-bold truncate">{detailService.name}</h3>
+                </div>
+                <div className="flex items-center gap-2 flex-shrink-0">
+                  <Badge
+                    variant={detailService.category === 'Essential' ? 'secondary' : 'outline'}
+                    className="text-[9px]"
+                  >
+                    {detailService.category}
+                  </Badge>
+                  <button
+                    onClick={() => setSelectedServiceName(null)}
+                    className="text-muted-foreground hover:text-foreground text-sm p-1"
+                    aria-label="Close"
+                  >
+                    {'\u2715'}
+                  </button>
+                </div>
+              </div>
+
+              {/* Body */}
+              <div className="flex-1 overflow-y-auto p-5 space-y-3">
+                <div>
+                  <div className="text-[9px] text-muted-foreground font-medium mb-1">Description of Service</div>
+                  <div className="text-[11px] text-foreground leading-relaxed">{detailService.description}</div>
+                </div>
+                <div>
+                  <div className="text-[9px] text-muted-foreground font-medium mb-1">Processing Company</div>
+                  <div className="text-[11px] text-foreground">{detailService.company}</div>
+                </div>
+                <div>
+                  <div className="text-[9px] text-muted-foreground font-medium mb-1">Data Protection Officer of Processing Company</div>
+                  <div className="text-[11px] text-foreground">
+                    <span className="text-blue-600 underline cursor-pointer">{detailService.dpo}</span>
+                  </div>
+                </div>
+                <div>
+                  <div className="text-[9px] text-muted-foreground font-medium mb-1">Data Purposes</div>
+                  <div className="flex flex-wrap gap-1.5 mt-1">
+                    {detailService.purposes.map((p: string) => (
+                      <span key={p} className="inline-flex items-center px-2.5 py-1 border rounded-full text-[9px] text-muted-foreground bg-white">{p}</span>
+                    ))}
+                  </div>
+                </div>
+                <div>
+                  <div className="text-[9px] text-muted-foreground font-medium mb-1">Technologies Used</div>
+                  <div className="flex flex-wrap gap-1.5 mt-1">
+                    {detailService.technologies.map((t: string) => (
+                      <span key={t} className="inline-flex items-center px-2.5 py-1 border rounded-full text-[9px] text-muted-foreground bg-white">{t}</span>
+                    ))}
+                  </div>
+                </div>
+                <div>
+                  <div className="text-[9px] text-muted-foreground font-medium mb-1">Data Collected</div>
+                  <div className="flex flex-wrap gap-1.5 mt-1">
+                    {detailService.dataCollected.map((d: string) => (
+                      <span key={d} className="inline-flex items-center px-2.5 py-1 border rounded-full text-[9px] text-muted-foreground bg-white">{d}</span>
+                    ))}
+                  </div>
+                </div>
+                <div>
+                  <div className="text-[9px] text-muted-foreground font-medium mb-1">Legal Basis</div>
+                  <div className="text-[11px] text-foreground">{detailService.legalBasis}</div>
+                </div>
+                <div>
+                  <div className="text-[9px] text-muted-foreground font-medium mb-1">Location of Processing</div>
+                  <div className="text-[11px] text-foreground">{detailService.location}</div>
+                </div>
+                <div>
+                  <div className="text-[9px] text-muted-foreground font-medium mb-1">Retention Period</div>
+                  <div className="text-[11px] text-foreground leading-relaxed">{detailService.retention}</div>
+                </div>
+                <div>
+                  <div className="text-[9px] text-muted-foreground font-medium mb-1">Data Recipients</div>
+                  <div className="text-[11px] text-foreground">{detailService.recipients}</div>
+                </div>
+                <div className="flex flex-col gap-1.5 pt-1">
+                  {detailService.privacyPolicy && (
+                    <a
+                      href={detailService.privacyPolicy}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="text-blue-600 hover:text-blue-800 underline text-[10px] truncate"
+                    >
+                      Click here to read the privacy policy of the data processor
+                      <span className="ml-1 text-muted-foreground no-underline">({detailService.privacyPolicy})</span>
+                    </a>
+                  )}
+                  {detailService.cookiePolicy && (
+                    <a
+                      href={detailService.cookiePolicy}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="text-blue-600 hover:text-blue-800 underline text-[10px] truncate"
+                    >
+                      Click here to read the cookie policy of the data processor
+                      <span className="ml-1 text-muted-foreground no-underline">({detailService.cookiePolicy})</span>
+                    </a>
+                  )}
+                </div>
+              </div>
+
+              {/* Footer */}
+              <div className="p-5 pt-3 border-t">
+                <Button
+                  variant="outline"
+                  className="w-full h-9 text-[10px]"
+                  onClick={() => setSelectedServiceName(null)}
+                >
+                  {'\u2190'} Back
+                </Button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Footer */}
+        <div className="p-4 pt-3 border-t flex items-center justify-between text-[9px] text-muted-foreground">
+          <span>Trust &amp; Compliance Centre · Last Updated: [Configurable Date — managed via backend]</span>
+          <Button variant="outline" size="sm" className="text-[10px] h-7" onClick={onClose}>Close</Button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+
+/* ============================================================ */
+/* SharedSiteNav — public site navigation banner.               */
+/* Used across all front-end wireframe pages so they share the  */
+/* same navigation as the landing page. Selection is maintained  */
+/* (the current screen is highlighted).                          */
+/* ============================================================ */
+export function SharedSiteNav({ activeScreen }: { activeScreen: string }) {
+  const { navigateTo } = useNav();
+  const [langOpen, setLangOpen] = useState(false);
+  const [selectedLang, setSelectedLang] = useState(LANGUAGES.find(l => l.code === 'en')!);
+  // Globe-only language toggle with 5-second language-code display (matches homepage §A.1)
+  const [langDisplayCode, setLangDisplayCode] = useState<string | null>(null);
+  const startLangDisplay = (code: string) => {
+    setLangDisplayCode(code.toUpperCase());
+    setTimeout(() => setLangDisplayCode(null), 5000);
+  };
+
+  return (
+    <div className="border rounded-lg p-3 bg-muted/30">
+      <div className="flex items-center justify-between gap-4">
+        <div className="flex items-center gap-4 min-w-0">
+          <img
+            src="/logo.svg"
+            alt="UTP"
+            className="h-6 w-auto flex-shrink-0"
+            onError={(e) => { (e.target as HTMLImageElement).style.display = 'none'; (e.target as HTMLImageElement).nextElementSibling?.classList.remove('hidden'); }}
+          />
+          <span className="w-20 h-6 bg-muted rounded flex items-center justify-center text-[10px] text-muted-foreground font-medium hidden">UTP Logo</span>
+          <div className="hidden md:flex items-center gap-4">
+            {['Education', 'About UTP', 'Partnership', 'Sustainability', 'Alumni'].map(item => {
+              const target = item === 'Alumni' ? 'alumni' : 'homepage';
+              const isActive = (item === 'Alumni' && activeScreen === 'alumni') ||
+                               (item !== 'Alumni' && activeScreen === 'homepage');
+              return (
+                <span
+                  key={item}
+                  onClick={() => navigateTo(target)}
+                  className={`text-xs cursor-pointer ${isActive ? 'text-emerald-600 font-medium' : 'text-muted-foreground hover:text-foreground'}`}
+                >{item}</span>
+              );
+            })}
+          </div>
+        </div>
+        <div className="flex items-center gap-2 sm:gap-3 flex-shrink-0">
+          <Button
+            size="sm"
+            className={`text-[10px] h-7 ${activeScreen === 'contribution' ? 'bg-emerald-700 text-white' : 'bg-emerald-600 hover:bg-emerald-700 text-white'} hidden sm:inline-flex`}
+            onClick={() => navigateTo('contribution')}
+          >
+            Giving to UTP
+          </Button>
+          <Button
+            variant="outline"
+            size="sm"
+            className="text-[10px] h-7 hidden sm:inline-flex"
+            onClick={() => alert('Wireframe: U-Nexus portal (Phase 2).')}
+          >
+            U-Nexus
+          </Button>
+          <div className="relative">
+            <button
+              onClick={() => setLangOpen(!langOpen)}
+              className="flex items-center justify-center w-7 h-7 rounded-md border hover:bg-muted/50 text-muted-foreground"
+              aria-label="Change language"
+              title={`Language: ${selectedLang.label}`}
+            >
+              {langDisplayCode ? (
+                <span className="text-[10px] font-bold text-emerald-600 animate-pulse">{langDisplayCode}</span>
+              ) : (
+                <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                  <circle cx="12" cy="12" r="10" />
+                  <path d="M2 12h20" />
+                  <path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z" />
+                </svg>
+              )}
+            </button>
+            {langOpen && (
+              <div className="absolute right-0 top-full mt-1 w-44 bg-white border rounded-lg shadow-lg z-50 py-1">
+                {LANGUAGES.map(lang => (
+                  <button
+                    key={lang.code}
+                    onClick={() => { setSelectedLang(lang); setLangOpen(false); startLangDisplay(lang.code); }}
+                    className={`w-full text-left px-3 py-2 text-[11px] hover:bg-muted/50 flex items-center justify-between ${selectedLang.code === lang.code ? 'font-semibold text-foreground' : 'text-muted-foreground'}`}
+                  >
+                    <span>{lang.label}</span>
+                    {selectedLang.code === lang.code && <span className="text-emerald-600">{'\u2713'}</span>}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+          <Button variant="outline" size="sm" className="text-[10px] h-7">Alumni Sign In</Button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/* ============================================================ */
+/* SharedSiteFooter — public site footer.                       */
+/* §D — adds the shield logo + "Privacy Data & AI" link that    */
+/* opens the Trust & Compliance Centre modal, plus the cookie    */
+/* icon (also opens TCC at the Cookies tab). The TCC is embedded  */
+/* inside this footer so each front-end page that uses           */
+/* <SharedSiteFooter /> automatically gets the TCC modal popup.  */
+/* ============================================================ */
+export function SharedSiteFooter() {
+  const { navigateTo } = useNav();
+  // TCC modal state — opens when user clicks the shield + "Privacy Data & AI"
+  // link or the cookie icon.
+  const [tccView, setTccView] = useState<TCCView>(null);
+
+  return (
+    <>
+      <div className="border rounded-lg p-4 bg-muted/20">
+        <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+          {[{ h: 'Give', items: ['Give Now', 'Campaigns', 'Zakat (TAZU)', 'SDG Activities'] },
+            { h: 'About', items: ['Yayasan UTP', 'Our Impact', 'Annual Report', 'Governance'] },
+            { h: 'Alumni', items: ['Alumni Portal', 'Events', 'Directory', 'Career Board'] },
+            { h: 'Trust', items: ['Cookie Settings', 'PDPA Notice', 'Data Residency'] }].map(s => (
+            <div key={s.h}>
+              <div className="text-[10px] font-semibold text-foreground mb-1">{s.h}</div>
+              <div className="space-y-0.5">
+                {s.items.map((item: string) => (
+                  <div
+                    key={item}
+                    className="text-[9px] text-muted-foreground cursor-pointer hover:text-foreground"
+                    onClick={
+                      item === 'Cookie Settings' ? () => setTccView('cookies') :
+                      item === 'PDPA Notice' ? () => setTccView('privacy') :
+                      item === 'Data Residency' ? () => setTccView('data') :
+                      item === 'Give Now' ? () => navigateTo('contribution') :
+                      item === 'Zakat (TAZU)' ? () => navigateTo('tazu') :
+                      item === 'Alumni Portal' ? () => navigateTo('alumni') :
+                      () => alert(`Wireframe: ${item}`)
+                    }
+                  >
+                    {item}
+                  </div>
+                ))}
+              </div>
+            </div>
+          ))}
+        </div>
+        <div className="mt-3 pt-3 border-t flex items-center justify-between flex-wrap gap-2">
+          <span className="text-[9px] text-muted-foreground">
+            {'\u00a9'} 2026 Institute of Technology PETRONAS Sdn. Bhd. (ITPSB)
+            <sup className="ml-0.5">[Company No: 199501023672 (352875 U)]</sup>
+            , also known as Universiti Teknologi PETRONAS (UTP) <sup className="ml-0.5"> MOHE DU003(A)</sup>
+          </span>
+          <div className="flex items-center gap-3">
+            {/* §D — Shield logo + "Privacy Data & AI" link → opens TCC modal */}
+            <button
+              onClick={() => setTccView('privacy')}
+              className="flex items-center gap-1.5 text-[9px] text-blue-600 hover:text-blue-800 cursor-pointer"
+              aria-label="Privacy, Data & AI — Trust & Compliance Centre"
+              title="Privacy, Data & AI — Trust & Compliance Centre"
+            >
+              {/* Shield icon */}
+              <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
+              </svg>
+              <span className="hidden sm:inline">Privacy, Data &amp; AI</span>
+              <span className="sm:hidden">Privacy</span>
+            </button>
+            {/* §D — Cookie icon → opens TCC at the Cookies tab */}
+            <button
+              onClick={() => setTccView('cookies')}
+              className="flex items-center gap-1.5 text-[9px] text-blue-600 hover:text-blue-800 cursor-pointer"
+              aria-label="Cookie Settings"
+              title="Cookie Settings"
+            >
+              <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M21 12a9 9 0 1 1-9-9c1.66 0 3 1.34 3 3v1.5a1.5 1.5 0 0 0 1.5 1.5H18a3 3 0 0 1 3 3z" />
+                <circle cx="9" cy="10" r="0.5" fill="currentColor" />
+                <circle cx="14" cy="14" r="0.5" fill="currentColor" />
+                <circle cx="9" cy="15" r="0.5" fill="currentColor" />
+              </svg>
+              <span className="hidden sm:inline">Cookie Settings</span>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {/* Trust & Compliance Centre modal — embedded in the footer so each
+          front-end page that uses SharedSiteFooter gets the TCC popup. The
+          onOpenPrivacySummary callback shows a wireframe alert for cross-page
+          privacy summary access (the full privacy summary modal is on the
+          homepage only). */}
+      {tccView && (
+        <TrustComplianceCentre
+          initialTab={tccView}
+          onClose={() => setTccView(null)}
+          onOpenPrivacySummary={() => alert('Wireframe: Open the homepage to view the Privacy Policy Summary modal.')}
+          onOpenCookieSettings={() => setTccView('cookies')}
+          cookieCategoryDetails={cookieCategoryDetails}
+          cookieServices={cookieServices}
+        />
+      )}
+    </>
+  );
+}

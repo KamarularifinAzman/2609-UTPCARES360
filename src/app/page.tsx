@@ -1,10 +1,11 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, createContext, useContext, useCallback } from 'react';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { Badge } from '@/components/ui/badge';
 import { Separator } from '@/components/ui/separator';
 import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
 import {
   LayoutDashboard,
   Globe,
@@ -20,18 +21,29 @@ import {
   X,
   ChevronRight,
   FileText,
+  Moon, // zakat icon
 } from 'lucide-react';
 
 import { WFHomepage } from '@/components/wireframe/wf-homepage';
 import { WFContribution } from '@/components/wireframe/wf-contribution';
 import { WFCampaignDetail } from '@/components/wireframe/wf-campaign-detail';
 import { WFAlumniPortal } from '@/components/wireframe/wf-alumni-portal';
+import { WFTazu } from '@/components/wireframe/wf-tazu';
 import { WFAdminDashboard } from '@/components/wireframe/wf-admin-dashboard';
 import { WFDonationLedger } from '@/components/wireframe/wf-donation-ledger';
 import { WFCRMKanban } from '@/components/wireframe/wf-crm-kanban';
 import { WFCRMTools } from '@/components/wireframe/wf-crm-tools';
 import { WFReports } from '@/components/wireframe/wf-reports';
 import { WFCompliance } from '@/components/wireframe/wf-compliance';
+
+// Shared navigation context so child components can navigate between screens
+interface NavContextType {
+  activeScreen: string;
+  navigateTo: (id: string) => void;
+  isBackend: boolean;
+}
+export const NavContext = createContext<NavContextType>({ activeScreen: 'homepage', navigateTo: () => {}, isBackend: false });
+export const useNav = () => useContext(NavContext);
 
 interface Screen {
   id: string;
@@ -43,12 +55,11 @@ interface Screen {
 }
 
 const screens: Screen[] = [
-  // Front-end
   { id: 'homepage', label: 'Donor Landing Page', group: 'frontend', icon: Globe, component: WFHomepage, refTags: 'GC004 · Appendix A · DP006' },
   { id: 'contribution', label: 'Contribution Journey (4-Step)', group: 'frontend', icon: Heart, component: WFContribution, refTags: 'GC004 · GC005 · GC006 · GC008 · GC014 · GC015 · GC016' },
+  { id: 'tazu', label: 'TAZU Zakat Portal', group: 'frontend', icon: Moon, component: WFTazu, refTags: 'Zakat · TAZU · Section D' },
   { id: 'campaign', label: 'Campaign Detail Page', group: 'frontend', icon: Target, component: WFCampaignDetail, refTags: 'GC009 · GC012 · DP002' },
   { id: 'alumni', label: 'Alumni Portal', group: 'frontend', icon: Users, component: WFAlumniPortal, refTags: 'BR011-1 to BR011-11' },
-  // Back-end
   { id: 'dashboard', label: 'Admin Dashboard', group: 'backend', icon: LayoutDashboard, component: WFAdminDashboard, refTags: 'GC002 · GC007 · GC012 · DP002 · DP003' },
   { id: 'ledger', label: 'Donation Ledger', group: 'backend', icon: Table2, component: WFDonationLedger, refTags: 'DP003 · GC005 · GC014 · GC015 · GC017' },
   { id: 'kanban', label: 'Prospect CRM (Kanban)', group: 'backend', icon: Kanban, component: WFCRMKanban, refTags: 'DP004 · DP009 · C.3' },
@@ -57,6 +68,108 @@ const screens: Screen[] = [
   { id: 'compliance', label: 'Compliance & Data Governance', group: 'backend', icon: Shield, component: WFCompliance, refTags: 'Section D · CS001 · DP013 · DP014' },
 ];
 
+// Shared AI Chat — available on every screen
+function AIChatAssistant({ isBackend }: { isBackend: boolean }) {
+  const [open, setOpen] = useState(false);
+  const [messages, setMessages] = useState<
+    { role: 'user' | 'assistant'; text: string }[]
+  >([
+    { role: 'assistant', text: isBackend
+      ? 'Hello! I am the UTP Platform AI assistant. I can help you manage the site, generate reports, process refund requests, and more. How can I help you today?'
+      : 'Hello! I am the UTP donation assistant. I can help you find the right campaign, answer questions about giving options, or guide you through the contribution process. How can I help?'
+    },
+  ]);
+  const [input, setInput] = useState('');
+
+  const handleSend = useCallback(() => {
+    if (!input.trim()) return;
+    const userMsg = input.trim();
+    setMessages(prev => [...prev, { role: 'user', text: userMsg }]);
+    setInput('');
+    setTimeout(() => {
+      setMessages(prev => [
+        ...prev,
+        {
+          role: 'assistant',
+          text: `I understand your request: "${userMsg}". As a wireframe demo, I cannot perform real actions, but in the live system I would execute this task and report back. Would you like me to explain the steps involved?`,
+        },
+      ]);
+    }, 800);
+  }, [input]);
+
+  // Frontend: slightly opaque to indicate later phase
+  const containerOpacity = isBackend ? '' : 'opacity-70';
+  const phaseBadge = !isBackend;
+
+  return (
+    <>
+      {open && (
+        <div className={`fixed bottom-6 right-6 z-50 w-96 h-[500px] bg-white border rounded-xl shadow-2xl flex flex-col overflow-hidden ${containerOpacity}`}>
+          {/* Header */}
+          <div className="p-4 border-b bg-emerald-600 text-white flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <div className="w-8 h-8 bg-white/20 rounded-full flex items-center justify-center text-sm font-bold">AI</div>
+              <div>
+                <div className="text-xs font-bold">UTP Platform {isBackend ? 'Admin' : 'Donor'} AI</div>
+                <div className="text-[9px] text-emerald-100">Connected · Ready to help</div>
+              </div>
+              {phaseBadge && (
+                <Badge className="bg-white/20 text-white text-[7px] ml-1 border-0">Phase 2</Badge>
+              )}
+            </div>
+            <button onClick={() => setOpen(false)} className="text-white/80 hover:text-white text-sm">{'\u2715'}</button>
+          </div>
+          {/* Messages */}
+          <div className="flex-1 overflow-y-auto p-4 space-y-3">
+            {messages.map((msg, i) => (
+              <div key={i} className={`flex ${msg.role === 'user' ? 'justify-end' : 'justify-start'}`}>
+                <div className={`max-w-[80%] rounded-lg px-3 py-2 text-[11px] leading-relaxed ${
+                  msg.role === 'user' ? 'bg-emerald-600 text-white' : 'bg-muted border'
+                }`}>
+                  {msg.text}
+                </div>
+              </div>
+            ))}
+          </div>
+          {/* Input */}
+          <div className="p-3 border-t">
+            <div className="flex gap-2">
+              <Input
+                value={input}
+                onChange={e => setInput(e.target.value)}
+                onKeyDown={e => e.key === 'Enter' && handleSend()}
+                placeholder={isBackend ? 'Ask me anything about the platform...' : 'Ask about campaigns, giving options...'}
+                className="text-[11px] h-9"
+              />
+              <Button onClick={handleSend} className="bg-emerald-600 hover:bg-emerald-700 text-white h-9 px-3">
+                <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M22 2L11 13" /><path d="M22 2L15 22L11 13L2 9L22 2Z" /></svg>
+              </Button>
+            </div>
+            <div className="flex gap-2 mt-2">
+              {(isBackend
+                ? ['Generate report', 'Process refund', 'Check NPS', 'View logs']
+                : ['Find a campaign', 'Zakat info', 'Donation receipt', 'Alumni benefits']
+              ).map(q => (
+                <button key={q} onClick={() => setInput(q)} className="text-[8px] px-2 py-1 border rounded-full text-muted-foreground hover:bg-muted/50 hover:text-foreground">{q}</button>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+      {/* FAB */}
+      {!open && (
+        <button
+          onClick={() => setOpen(true)}
+          className={`fixed bottom-6 right-6 z-50 w-14 h-14 bg-emerald-600 hover:bg-emerald-700 text-white rounded-full shadow-lg flex items-center justify-center transition-transform hover:scale-105 ${containerOpacity}`}
+          title={`AI Assistant${!isBackend ? ' (Phase 2)' : ''}`}
+        >
+          <svg className="w-6 h-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="12" cy="12" r="10" /><circle cx="12" cy="12" r="3" /></svg>
+        </button>
+      )}
+    </>
+  );
+}
+
 export default function Home() {
   const [activeScreen, setActiveScreen] = useState('homepage');
   const [sidebarOpen, setSidebarOpen] = useState(false);
@@ -64,16 +177,33 @@ export default function Home() {
   const current = screens.find(s => s.id === activeScreen)!;
   const frontendScreens = screens.filter(s => s.group === 'frontend');
   const backendScreens = screens.filter(s => s.group === 'backend');
+  const isBackend = current.group === 'backend';
 
   const ScreenComponent = current.component;
 
+  const navigateTo = useCallback((id: string) => {
+    setActiveScreen(id);
+    setSidebarOpen(false);
+  }, []);
+
   return (
+    <NavContext.Provider value={{ activeScreen, navigateTo, isBackend }}>
     <div className="min-h-screen flex bg-background">
       {/* Sidebar — Desktop */}
       <aside className="hidden lg:flex flex-col w-72 border-r bg-card flex-shrink-0">
         <div className="p-4 border-b">
+          {/* Reverted UTP logo — standard site logo presentation (not favicon) */}
           <div className="flex items-center gap-2">
-            <div className="w-8 h-8 bg-emerald-600 rounded-md flex items-center justify-center">
+            <img
+              src="/logo.svg"
+              alt="UTP"
+              className="w-8 h-8"
+              onError={(e) => {
+                (e.target as HTMLImageElement).style.display = 'none';
+                (e.target as HTMLImageElement).nextElementSibling?.classList.remove('hidden');
+              }}
+            />
+            <div className="w-8 h-8 bg-emerald-600 rounded-md items-center justify-center hidden">
               <FileText className="w-4 h-4 text-white" />
             </div>
             <div>
@@ -85,7 +215,6 @@ export default function Home() {
 
         <ScrollArea className="flex-1">
           <div className="p-3 space-y-1">
-            {/* Front-end Group */}
             <div className="px-2 py-1.5">
               <span className="text-[10px] font-semibold text-muted-foreground uppercase tracking-wider">Front-End (Public)</span>
             </div>
@@ -105,7 +234,6 @@ export default function Home() {
 
             <Separator className="my-2" />
 
-            {/* Back-end Group */}
             <div className="px-2 py-1.5">
               <span className="text-[10px] font-semibold text-muted-foreground uppercase tracking-wider">Back-End (Admin)</span>
             </div>
@@ -125,7 +253,6 @@ export default function Home() {
           </div>
         </ScrollArea>
 
-        {/* Sidebar Footer */}
         <div className="p-3 border-t">
           <div className="text-[8px] text-muted-foreground leading-relaxed">
             <p>UTP Contribution Platform & Alumni Portal — Wireframe Draft</p>
@@ -182,42 +309,70 @@ export default function Home() {
 
       {/* Main Content Area */}
       <main className="flex-1 min-w-0 flex flex-col">
-        {/* Top Bar */}
+        {/* Header — Reverted: standard UTP logo on left, hamburger on right (per screenshot) */}
         <header className="sticky top-0 z-40 border-b bg-card/95 backdrop-blur-sm">
           <div className="flex items-center justify-between px-4 py-3">
+            {/* LEFT: UTP site logo + screen title — reverted to standard presentation */}
             <div className="flex items-center gap-3">
-              <Button variant="ghost" size="sm" className="lg:hidden h-8 w-8 p-0" onClick={() => setSidebarOpen(true)}>
-                <Menu className="w-4 h-4" />
-              </Button>
+              {/* Reverted UTP site logo — visible on all viewports (not the favicon-only change) */}
               <div className="flex items-center gap-2">
-                <Badge variant={current.group === 'frontend' ? 'default' : 'outline'} className={`text-[9px] ${current.group === 'frontend' ? 'bg-emerald-600' : 'bg-amber-50 border-amber-300 text-amber-700'}`}>
-                  {current.group === 'frontend' ? 'FRONT-END' : 'BACK-END'}
+                <img
+                  src="/logo.svg"
+                  alt="Universiti Teknologi PETRONAS"
+                  className="h-7 w-auto"
+                  onError={(e) => {
+                    (e.target as HTMLImageElement).style.display = 'none';
+                    (e.target as HTMLImageElement).nextElementSibling?.classList.remove('hidden');
+                  }}
+                />
+                <span className="w-16 h-7 bg-muted rounded flex items-center justify-center text-[9px] text-muted-foreground font-medium hidden">UTP Logo</span>
+              </div>
+              <Separator orientation="vertical" className="h-6 hidden md:block" />
+              <div className="hidden md:flex items-center gap-2">
+                <Badge variant={isBackend ? 'outline' : 'default'} className={`text-[9px] ${isBackend ? 'bg-amber-50 border-amber-300 text-amber-700' : 'bg-emerald-600'}`}>
+                  {isBackend ? 'BACK-END' : 'FRONT-END'}
                 </Badge>
                 <h1 className="text-sm font-semibold">{current.label}</h1>
                 <Badge variant="secondary" className="text-[8px] hidden sm:inline-flex">{current.refTags}</Badge>
               </div>
             </div>
+
+            {/* RIGHT: Prev / Next navigation + hamburger (reverted to right side per screenshot) */}
             <div className="flex items-center gap-2">
-              <div className="hidden md:flex items-center gap-1 text-[9px] text-muted-foreground">
+              <div className="hidden md:flex items-center gap-1 text-[9px] text-muted-foreground mr-2">
                 <span>Screen {screens.indexOf(current) + 1} of {screens.length}</span>
               </div>
               {screens.indexOf(current) > 0 && (
-                <Button variant="outline" size="sm" className="text-[10px] h-7" onClick={() => setActiveScreen(screens[screens.indexOf(current) - 1].id)}>← Prev</Button>
+                <Button variant="outline" size="sm" className="text-[10px] h-7" onClick={() => setActiveScreen(screens[screens.indexOf(current) - 1].id)}>{'\u2190'} Prev</Button>
               )}
               {screens.indexOf(current) < screens.length - 1 && (
-                <Button variant="outline" size="sm" className="text-[10px] h-7" onClick={() => setActiveScreen(screens[screens.indexOf(current) + 1].id)}>Next →</Button>
+                <Button variant="outline" size="sm" className="text-[10px] h-7" onClick={() => setActiveScreen(screens[screens.indexOf(current) + 1].id)}>Next {'\u2192'}</Button>
               )}
+              {/* Reverted hamburger menu — right side, toggles sidebar overlay on all viewports */}
+              <Button
+                variant="ghost"
+                size="sm"
+                className="h-8 w-8 p-0"
+                onClick={() => setSidebarOpen(true)}
+                aria-label="Open navigation menu"
+                title="Open navigation menu"
+              >
+                <Menu className="w-4 h-4" />
+              </Button>
             </div>
           </div>
         </header>
 
-        {/* Content */}
         <div className="flex-1 p-4 md:p-6 lg:p-8">
           <div className="max-w-6xl mx-auto">
             <ScreenComponent key={activeScreen} />
           </div>
         </div>
       </main>
+
+      {/* AI Chat — available on ALL screens */}
+      <AIChatAssistant isBackend={isBackend} />
     </div>
+    </NavContext.Provider>
   );
 }

@@ -1,5 +1,7 @@
 'use client';
 
+import { useState } from 'react';
+
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -26,6 +28,18 @@ function RecurringBadge({ sum, times }: { sum: string; times: number }) {
 }
 
 export function WFReports() {
+  const [reportPeriod, setReportPeriod] = useState<'campaign' | 'year'>('campaign');
+  const [selectedYear, setSelectedYear] = useState('2026');
+  const [selectedCampaign, setSelectedCampaign] = useState('all');
+
+  const availableYears = ['2026', '2025', '2024'];
+  const campaignYears = {
+    'Endowed Chair in AI & Data Science': '2025 – 2026',
+    'Student Emergency Fund': '2026',
+    'Green Campus Research Initiative': '2026 – 2027',
+    'Library Digital Transformation': '2026',
+  };
+
   return (
     <div className="space-y-6">
       <div className="flex items-center gap-3 mb-6">
@@ -33,6 +47,90 @@ export function WFReports() {
         <h2 className="text-lg font-semibold text-foreground">Reports & Analytics</h2>
         <Badge variant="secondary" className="text-xs">C.1 NPS · C.2 Frequency · C.3 Pyramid</Badge>
       </div>
+
+      {/* Report Period Selector */}
+      <Card className="border-dashed">
+        <CardContent className="p-4">
+          <div className="flex flex-wrap items-center gap-4">
+            <div className="flex items-center gap-2">
+              <span className="text-[10px] font-semibold">Report Scope:</span>
+              <div className="flex border rounded-md overflow-hidden">
+                <button
+                  onClick={() => setReportPeriod('campaign')}
+                  className={`px-3 py-1.5 text-[10px] transition-colors ${reportPeriod === 'campaign' ? 'bg-emerald-600 text-white font-medium' : 'bg-white text-muted-foreground hover:bg-muted/50'}`}
+                >By Campaign</button>
+                <button
+                  onClick={() => setReportPeriod('year')}
+                  className={`px-3 py-1.5 text-[10px] transition-colors ${reportPeriod === 'year' ? 'bg-emerald-600 text-white font-medium' : 'bg-white text-muted-foreground hover:bg-muted/50'}`}
+                >By Calendar Year</button>
+              </div>
+            </div>
+
+            {reportPeriod === 'year' ? (
+              <div className="flex items-center gap-2">
+                <span className="text-[10px] text-muted-foreground">Fiscal/Calendar Year:</span>
+                <div className="flex border rounded-md overflow-hidden">
+                  {availableYears.map(y => (
+                    <button
+                      key={y}
+                      onClick={() => setSelectedYear(y)}
+                      className={`px-3 py-1.5 text-[10px] transition-colors border-r last:border-r-0 ${selectedYear === y ? 'bg-blue-600 text-white font-medium' : 'bg-white text-muted-foreground hover:bg-muted/50'}`}
+                    >{y}</button>
+                  ))}
+                </div>
+                {selectedYear !== '2026' && (
+                  <Badge variant="outline" className="text-[8px] border-amber-300 text-amber-700">ARCHIVED SNAPSHOT</Badge>
+                )}
+              </div>
+            ) : (
+              <div className="flex items-center gap-2">
+                <span className="text-[10px] text-muted-foreground">Campaign:</span>
+                <div className="flex border rounded-md overflow-hidden">
+                  <button
+                    onClick={() => setSelectedCampaign('all')}
+                    className={`px-3 py-1.5 text-[10px] transition-colors border-r ${selectedCampaign === 'all' ? 'bg-blue-600 text-white font-medium' : 'bg-white text-muted-foreground hover:bg-muted/50'}`}
+                  >All Campaigns</button>
+                  {npsData.byCampaign.map(c => (
+                    <button
+                      key={c.campaign}
+                      onClick={() => setSelectedCampaign(c.campaign)}
+                      className={`px-3 py-1.5 text-[10px] transition-colors border-r last:border-r-0 ${selectedCampaign === c.campaign ? 'bg-blue-600 text-white font-medium' : 'bg-white text-muted-foreground hover:bg-muted/50'}`}
+                      title={c.campaign}
+                    >{c.campaign.length > 20 ? c.campaign.substring(0, 20) + '…' : c.campaign}</button>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            <div className="ml-auto flex gap-2">
+              <Button variant="outline" size="sm" className="text-[9px] h-7">
+                <svg className="w-3 h-3 mr-1" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><polyline points="7 10 12 15 17 10" /><line x1="12" y1="15" x2="12" y2="3" /></svg>
+                Export
+              </Button>
+              <Button variant="outline" size="sm" className="text-[9px] h-7">
+                <svg className="w-3 h-3 mr-1" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><rect x="3" y="4" width="18" height="18" rx="2" ry="2" /><line x1="16" y1="2" x2="16" y2="6" /><line x1="8" y1="2" x2="8" y2="6" /><line x1="3" y1="10" x2="21" y2="10" /></svg>
+                Schedule Monthly
+              </Button>
+            </div>
+          </div>
+
+          {/* Context info based on selection */}
+          <div className="mt-3 p-2 bg-muted/20 rounded-lg text-[9px] text-muted-foreground flex items-start gap-2">
+            <svg className="w-3.5 h-3.5 mt-0.5 flex-shrink-0 text-blue-500" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="12" cy="12" r="10" /><line x1="12" y1="16" x2="12" y2="12" /><line x1="12" y1="8" x2="12.01" y2="8" /></svg>
+            {reportPeriod === 'year' ? (
+              <span>
+                <strong>Calendar Year mode:</strong> Reports are frozen as point-in-time snapshots at year-end. {selectedYear === '2026' ? 'Current year data is live and updates in real-time. ' : ''}
+                Past year reports ({availableYears.filter(y => y !== '2026').join(', ')}) are archived and immutable — they reflect the data as of 31 December of that year. Campaigns spanning multiple years are split proportionally (pledge pro-rating, C.2).
+              </span>
+            ) : (
+              <span>
+                <strong>Campaign mode:</strong> Reports follow the campaign lifecycle from launch to close. {selectedCampaign === 'all' ? 'Showing aggregated data across all campaigns. ' : `Filtered to: ${selectedCampaign}. `}
+                Campaigns that cross calendar years (e.g., {Object.entries(campaignYears).filter(([,v]) => v.includes('–')).map(([k,v]) => `${k} (${v})`).join(', ')}) report across the full campaign period. Year-end snapshots are still generated for compliance.
+              </span>
+            )}
+          </div>
+        </CardContent>
+      </Card>
 
       <Tabs defaultValue="nps" className="w-full">
         <TabsList className="mb-4 w-full justify-start flex-wrap h-auto gap-1">
@@ -81,7 +179,7 @@ export function WFReports() {
                   <h5 className="text-[10px] font-semibold mb-2">NPS Formula</h5>
                   <div className="p-3 bg-muted/30 rounded-lg text-[10px] font-mono">
                     NPS = Promoters% − Detractors%<br />
-                    NPS = {npsData.siteWide.promoters}% − {npsData.siteWide.detractors}% = <strong>{npsData.siteWide.prompts - npsData.siteWide.detractors}</strong>
+                    NPS = {npsData.siteWide.promoters}% − {npsData.siteWide.detractors}% = <strong>{npsData.siteWide.promoters - npsData.siteWide.detractors}</strong>
                   </div>
                   <div className="mt-2 p-2 bg-muted/20 rounded text-[9px] text-muted-foreground">
                     Site-wide NPS judges whether the giving system itself is functioning, independent of any single campaign. Used by admins for platform-level UX decisions.

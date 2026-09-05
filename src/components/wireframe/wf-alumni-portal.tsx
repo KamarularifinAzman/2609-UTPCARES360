@@ -1,5 +1,6 @@
 'use client';
 
+import { useState } from 'react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -7,6 +8,138 @@ import { Input } from '@/components/ui/input';
 import { Progress } from '@/components/ui/progress';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { alumniEvents } from '@/lib/wireframe-data';
+import { useNav } from '@/app/page';
+import { SharedSiteFooter as SharedSiteFooterImpl } from '@/components/wireframe/wf-shared';
+
+// Shared set of languages — matches the homepage.
+const LANGUAGES = [
+  { code: 'bm', label: 'Bahasa Melayu' },
+  { code: 'en', label: 'English' },
+  { code: 'zh', label: '中文 (Chinese)' },
+  { code: 'ar', label: 'العربية (Arabic)' },
+  { code: 'ta', label: 'தமிழ் (Indian/Tamil)' },
+];
+
+/*
+ * §D — Shared site nav banner for the Alumni Portal.
+ * The "Alumni Sign In" button is replaced with the logged-in user's profile
+ * (Ahmad Faisal bin Ismail, Class of 2015, BSc Computer Engineering) with a
+ * profile image placeholder and an "Entra ID SSO" footnote badge.
+ * "Alumni" is highlighted as the current selection.
+ */
+function SharedSiteNavAlumni({ activeScreen }: { activeScreen: string }) {
+  const { navigateTo } = useNav();
+  const [langOpen, setLangOpen] = useState(false);
+  const [selectedLang, setSelectedLang] = useState(LANGUAGES.find(l => l.code === 'en')!);
+  const [langDisplayCode, setLangDisplayCode] = useState<string | null>(null);
+  const startLangDisplay = (code: string) => {
+    setLangDisplayCode(code.toUpperCase());
+    setTimeout(() => setLangDisplayCode(null), 5000);
+  };
+
+  return (
+    <div className="border rounded-lg p-3 bg-muted/30">
+      <div className="flex items-center justify-between gap-4">
+        <div className="flex items-center gap-4 min-w-0">
+          <img
+            src="/logo.svg"
+            alt="UTP"
+            className="h-6 w-auto flex-shrink-0"
+            onError={(e) => { (e.target as HTMLImageElement).style.display = 'none'; (e.target as HTMLImageElement).nextElementSibling?.classList.remove('hidden'); }}
+          />
+          <span className="w-20 h-6 bg-muted rounded flex items-center justify-center text-[10px] text-muted-foreground font-medium hidden">UTP Logo</span>
+          <div className="hidden md:flex items-center gap-4">
+            {['Education', 'About UTP', 'Partnership', 'Sustainability', 'Alumni'].map(item => {
+              const target = item === 'Alumni' ? 'alumni' : 'homepage';
+              const isActive = (item === 'Alumni' && activeScreen === 'alumni') ||
+                               (item !== 'Alumni' && activeScreen === 'homepage');
+              return (
+                <span
+                  key={item}
+                  onClick={() => navigateTo(target)}
+                  className={`text-xs cursor-pointer ${isActive ? 'text-emerald-600 font-medium' : 'text-muted-foreground hover:text-foreground'}`}
+                >{item}</span>
+              );
+            })}
+          </div>
+        </div>
+        <div className="flex items-center gap-2 sm:gap-3 flex-shrink-0">
+          <Button
+            size="sm"
+            className="text-[10px] h-7 bg-emerald-600 hover:bg-emerald-700 text-white hidden sm:inline-flex"
+            onClick={() => navigateTo('contribution')}
+          >
+            Giving to UTP
+          </Button>
+          <Button
+            variant="outline"
+            size="sm"
+            className="text-[10px] h-7 hidden sm:inline-flex"
+            onClick={() => alert('Wireframe: U-Nexus portal (Phase 2).')}
+          >
+            U-Nexus
+          </Button>
+          <div className="relative">
+            <button
+              onClick={() => setLangOpen(!langOpen)}
+              className="flex items-center justify-center w-7 h-7 rounded-md border hover:bg-muted/50 text-muted-foreground"
+              aria-label="Change language"
+              title={`Language: ${selectedLang.label}`}
+            >
+              {langDisplayCode ? (
+                <span className="text-[10px] font-bold text-emerald-600 animate-pulse">{langDisplayCode}</span>
+              ) : (
+                <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                  <circle cx="12" cy="12" r="10" />
+                  <path d="M2 12h20" />
+                  <path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z" />
+                </svg>
+              )}
+            </button>
+            {langOpen && (
+              <div className="absolute right-0 top-full mt-1 w-44 bg-white border rounded-lg shadow-lg z-50 py-1">
+                {LANGUAGES.map(lang => (
+                  <button
+                    key={lang.code}
+                    onClick={() => { setSelectedLang(lang); setLangOpen(false); startLangDisplay(lang.code); }}
+                    className={`w-full text-left px-3 py-2 text-[11px] hover:bg-muted/50 flex items-center justify-between ${selectedLang.code === lang.code ? 'font-semibold text-foreground' : 'text-muted-foreground'}`}
+                  >
+                    <span>{lang.label}</span>
+                    {selectedLang.code === lang.code && <span className="text-emerald-600">{'\u2713'}</span>}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+          {/* §D — "Alumni Sign In" replaced with the logged-in user profile.
+              Shows: profile image placeholder, name, class + programme,
+              and an "Entra ID SSO" footnote badge. */}
+          <div className="flex items-center gap-2 px-2 py-1 rounded-md border bg-muted/20">
+            {/* Profile image placeholder */}
+            <div className="w-7 h-7 rounded-full bg-emerald-100 flex items-center justify-center flex-shrink-0">
+              <svg className="w-4 h-4 text-emerald-700" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                <circle cx="12" cy="8" r="4" />
+                <path d="M4 21v-1a8 8 0 0 1 16 0v1" />
+              </svg>
+            </div>
+            <div className="hidden sm:block">
+              <div className="text-[10px] font-semibold leading-tight">Ahmad Faisal bin Ismail</div>
+              <div className="text-[8px] text-muted-foreground leading-tight">Class of 2015 · BSc Computer Engineering</div>
+              <div className="text-[7px] text-emerald-600 leading-tight">Entra ID SSO</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// SharedSiteFooter — delegates to the shared module's footer (which embeds
+// the TCC modal popup, the shield + "Privacy, Data & AI" link, and the
+// cookie icon — both open the TCC).
+function SharedSiteFooter() {
+  return <SharedSiteFooterImpl />;
+}
 
 export function WFAlumniPortal() {
   return (
@@ -16,6 +149,12 @@ export function WFAlumniPortal() {
         <h2 className="text-lg font-semibold text-foreground">Alumni Portal</h2>
         <Badge variant="secondary" className="text-xs">BR011-1 to BR011-11</Badge>
       </div>
+
+      {/* §D — Shared site navigation banner (Alumni selection active). The
+          "Alumni Sign In" button is replaced with the logged-in user's
+          profile (Ahmad Faisal + Class of 2015 + BSc Computer Engineering +
+          Entra ID SSO footnote). */}
+      <SharedSiteNavAlumni activeScreen="alumni" />
 
       {/* Alumni Header — BR011-1 */}
       <Card className="border-dashed">
@@ -30,7 +169,7 @@ export function WFAlumniPortal() {
                 <div className="flex items-center gap-2">
                   <div className="w-8 h-8 bg-muted rounded-full" />
                   <div>
-                    <div className="text-xs font-semibold">Ahmad Faiz bin Ismail</div>
+                    <div className="text-xs font-semibold">Ahmad Faisal bin Ismail</div>
                     <div className="text-[9px] text-muted-foreground">Class of 2015 · BSc Computer Engineering</div>
                   </div>
                 </div>
@@ -130,7 +269,7 @@ export function WFAlumniPortal() {
               </div>
               {/* Sample directory entries */}
               <div className="space-y-2">
-                {[{ name: 'Ahmad Faiz b. Ismail', year: 2015, role: 'AI Lead, PETRONAS', company: 'PETRONAS' },
+                {[{ name: 'Ahmad Faisal b. Ismail', year: 2015, role: 'AI Lead, PETRONAS', company: 'PETRONAS' },
                   { name: 'Siti Aminah b. Othman', year: 2018, role: 'Data Engineer', company: 'Shell' },
                   { name: 'Rajesh Kumar a/l Muniandy', year: 2012, role: 'CTO', company: 'MIMOS' },
                 ].map((a, i) => (
@@ -209,8 +348,8 @@ export function WFAlumniPortal() {
               <Card className="border-dashed">
                 <CardContent className="p-4 space-y-3">
                   <div className="grid grid-cols-2 gap-3">
-                    <div><label className="text-[10px] text-muted-foreground">Full Name</label><Input className="h-8 mt-1 text-[11px]" defaultValue="Ahmad Faiz bin Ismail" /></div>
-                    <div><label className="text-[10px] text-muted-foreground">Email</label><Input className="h-8 mt-1 text-[11px]" defaultValue="ahmad.faiz@petronas.com" /></div>
+                    <div><label className="text-[10px] text-muted-foreground">Full Name</label><Input className="h-8 mt-1 text-[11px]" defaultValue="Ahmad Faisal bin Ismail" /></div>
+                    <div><label className="text-[10px] text-muted-foreground">Email</label><Input className="h-8 mt-1 text-[11px]" defaultValue="ahmad.faisal@petronas.com" /></div>
                     <div><label className="text-[10px] text-muted-foreground">Current Employer</label><Input className="h-8 mt-1 text-[11px]" defaultValue="PETRONAS" /></div>
                     <div><label className="text-[10px] text-muted-foreground">Job Title</label><Input className="h-8 mt-1 text-[11px]" defaultValue="AI Lead" /></div>
                     <div><label className="text-[10px] text-muted-foreground">LinkedIn URL</label><Input className="h-8 mt-1 text-[11px]" defaultValue="linkedin.com/in/ahmadfaiz" /></div>
@@ -348,6 +487,9 @@ export function WFAlumniPortal() {
       <div className="p-3 bg-muted/20 border rounded-lg text-[9px] text-muted-foreground">
         <strong>BR011-8 — Analytics & Engagement:</strong> Event participation, profile updates, job clicks tracked via GA4. Engagement reports provided to UTP admins.
       </div>
+
+      {/* §D — Shared site footer */}
+      <SharedSiteFooter />
     </div>
   );
 }

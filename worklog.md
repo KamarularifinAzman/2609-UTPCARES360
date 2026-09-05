@@ -33,3 +33,25 @@ Stage Summary:
 - All 9 refinement items implemented
 - Build passes with zero errors
 - Key files modified: wf-homepage.tsx, wf-contribution.tsx, wf-admin-dashboard.tsx, wf-reports.tsx
+---
+Task ID: 3
+Agent: Super Z (main)
+Task: Apply user-uploaded files + implement Give Now link, calendar navigation, TAZU dedicated page, cookie settings, logo fix
+
+Work Log:
+- Read uploaded files (page.tsx, wf-homepage.tsx, wf-reports.tsx, wf-alumni-portal.tsx) from /upload
+- Fixed logo: updated layout.tsx metadata to use `/logo.svg` (from public/), added `<img>` fallback in homepage nav and page.tsx sidebar
+- Copied user-corrected wf-reports.tsx and wf-alumni-portal.tsx to src
+- Rewrote wf-homepage.tsx: Give Now button now navigates to Contribution screen via useNav(), calendar has left/right arrows (can view 1 month back from current, no forward past current), TAZU card now links to dedicated TAZU page showing 3 payment methods summary
+- Cookie footer link: footer "Cookie Settings" + shield icon reopens cookie modal via openCookie()
+- Cookie settings: Categories tab with expandable categories showing services, Services tab with flat list, click service to see GDPR detail view with back button navigation
+- Created wf-tazu.tsx: dedicated TAZU page with two tabs (Payment Methods / Apply for Zakat Benefits), 3 payment method cards (myCareerX with step-by-step guide modal, Cash via Amil, Online Transfer with DuitNow QR placeholder + Bank Islam details), zakat application table with semester selector and 15 entries across 3 semesters (Jan/May/Sep 2026) with Open/Closed/Upcoming statuses
+- Updated page.tsx: added TAZU as new frontend screen (now 11 total: 5 frontend, 6 backend), imported Moon icon, sidebar logo uses img tag with fallback
+- Build passes with zero errors
+
+Stage Summary:
+- 11 screens total (was 10), new TAZU Zakat Portal screen
+- All navigation links wired: Give Now → Contribution, TAZU card → TAZU page, footer links
+- Calendar dynamically navigable with arrows (past 1 month only)
+- Logo uses /logo.svg from public/ directory (user can replace the file)
+- AI green chat bubble on ALL screens (opaque on frontend with Phase 2 badge)
