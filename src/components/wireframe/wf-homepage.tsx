@@ -10,6 +10,9 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Input } from '@/components/ui/input';
 import { campaigns } from '@/lib/wireframe-data';
 import { useNav } from '@/app/page';
+// §D — Reuse the shared module's footer modals (UTP company info, Disclaimer,
+// Whistleblowing) so the homepage's inline footer matches the shared module.
+import { FooterInfoModal, DisclaimerModal, WhistleblowingModal } from '@/components/wireframe/wf-shared';
 
 const sdgActivities = [
   { id: 1, title: 'STEM Workshop for Underprivileged Youth', sdg: 'SDG 4: Quality Education', date: '2026-08-15', spots: 20, enrolled: 14, location: 'UTP Campus' },
@@ -244,6 +247,14 @@ export function WFHomepage() {
   // Clicking "Settings" opens the full Trust & Compliance Centre at the Cookies tab.
   // Clicking "Only necessary cookie" or "Accept all" dismisses the modal.
   const [cookieStatementOpen, setCookieStatementOpen] = useState(true);
+
+  // §D — Footer modals: clicking the © Universiti Teknologi PETRONAS link
+  // opens the UTP company/CAPE/contact/registrar info modal; "Disclaimer"
+  // opens the disclaimer modal; "Whistleblowing" opens the whistleblowing
+  // modal. (The TCC modal uses `tccView` state declared above.)
+  const [copyrightModalOpen, setCopyrightModalOpen] = useState(false);
+  const [disclaimerModalOpen, setDisclaimerModalOpen] = useState(false);
+  const [whistleblowingModalOpen, setWhistleblowingModalOpen] = useState(false);
 
   const [sdgSelected, setSdgSelected] = useState<number | null>(null);
   const [langOpen, setLangOpen] = useState(false);
@@ -866,50 +877,104 @@ export function WFHomepage() {
           </div>
         </div>
 
-        {/* Bottom bar — copyright with sup tags + Privacy, Data & AI + Cookie Settings */}
-        <div className="px-5 py-3 border-t flex items-center justify-between flex-wrap gap-2">
-          <span className="text-[9px] text-muted-foreground leading-relaxed">
-            {'\u00a9'} 2026 Institute of Technology PETRONAS Sdn. Bhd. (ITPSB)
-            <sup className="ml-0.5">[Company No: 199501023672 (352875 U)]</sup>
-            ,<br className="sm:hidden" />
-            <span className="hidden sm:inline"> </span>
-            Universiti Teknologi PETRONAS (UTP)
-            <sup className="ml-0.5">MOHE DU003(A)</sup>
-          </span>
-          <div className="flex items-center gap-3">
-            {/* §D — Shield logo + "Privacy, Data & AI" link → opens TCC modal */}
-            <button
-              onClick={openTrustCompliance}
-              className="flex items-center gap-1.5 text-[9px] text-blue-600 hover:text-blue-800 cursor-pointer"
-              aria-label="Privacy, Data & AI — Trust & Compliance Centre"
-              title="Privacy, Data & AI — Trust & Compliance Centre"
-            >
-              {/* Shield icon */}
-              <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
-              </svg>
-              <span className="hidden sm:inline">Privacy, Data &amp; AI</span>
-              <span className="sm:hidden">Privacy</span>
-            </button>
-            {/* §A.3 — Cookie Settings reverted to the cookie icon (was fingerprint icon). */}
-            <button
-              onClick={openCookie}
-              className="flex items-center gap-1.5 text-[9px] text-blue-600 hover:text-blue-800 cursor-pointer"
-              aria-label="Cookie Settings"
-              title="Cookie Settings"
-            >
-              {/* Cookie icon */}
-              <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                <path d="M21 12a9 9 0 1 1-9-9c1.66 0 3 1.34 3 3v1.5a1.5 1.5 0 0 0 1.5 1.5H18a3 3 0 0 1 3 3z" />
-                <circle cx="9" cy="10" r="0.5" fill="currentColor" />
-                <circle cx="14" cy="14" r="0.5" fill="currentColor" />
-                <circle cx="9" cy="15" r="0.5" fill="currentColor" />
-              </svg>
-              <span className="hidden sm:inline">Cookie Settings</span>
-            </button>
+        {/* Bottom bar — new copyright text + Disclaimer + Whistleblowing +
+            Privacy, Data & AI + Cookie Settings. The "© Universiti Teknologi
+            PETRONAS 2026" link opens the UTP company/CAPE/contact/registrar
+            info modal. */}
+        <div className="px-5 py-3 border-t space-y-2">
+          {/* §D — Copyright line (clickable © link → modal with UTP company info) */}
+          <div className="flex items-center justify-between flex-wrap gap-2">
+            <span className="text-[9px] text-muted-foreground leading-relaxed">
+              {'\u00a9'}{' '}
+              <button
+                onClick={() => setCopyrightModalOpen(true)}
+                className="text-blue-600 hover:text-blue-800 cursor-pointer underline"
+                aria-label="Universiti Teknologi PETRONAS company information"
+                title="Universiti Teknologi PETRONAS company information"
+              >
+                Universiti Teknologi PETRONAS
+              </button>{' '}
+              2026
+            </span>
+            <div className="flex items-center gap-3 flex-wrap">
+              {/* §D — Disclaimer link → opens disclaimer modal */}
+              <button
+                onClick={() => setDisclaimerModalOpen(true)}
+                className="text-[9px] text-blue-600 hover:text-blue-800 cursor-pointer"
+                aria-label="Disclaimer"
+                title="Disclaimer"
+              >
+                Disclaimer
+              </button>
+              <span className="text-muted-foreground/30">|</span>
+              {/* §D — Whistleblowing link → opens whistleblowing modal */}
+              <button
+                onClick={() => setWhistleblowingModalOpen(true)}
+                className="text-[9px] text-blue-600 hover:text-blue-800 cursor-pointer"
+                aria-label="Whistleblowing"
+                title="Whistleblowing"
+              >
+                Whistleblowing
+              </button>
+              <span className="text-muted-foreground/30">|</span>
+              {/* §D — Shield logo + "Privacy, Data & AI" link → opens TCC modal */}
+              <button
+                onClick={openTrustCompliance}
+                className="flex items-center gap-1.5 text-[9px] text-blue-600 hover:text-blue-800 cursor-pointer"
+                aria-label="Privacy, Data & AI — Trust & Compliance Centre"
+                title="Privacy, Data & AI — Trust & Compliance Centre"
+              >
+                {/* Shield icon */}
+                <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
+                </svg>
+                <span className="hidden sm:inline">Privacy, Data &amp; AI</span>
+                <span className="sm:hidden">Privacy</span>
+              </button>
+              <span className="text-muted-foreground/30">|</span>
+              {/* §A.3 — Cookie Settings reverted to the cookie icon (was fingerprint icon). */}
+              <button
+                onClick={openCookie}
+                className="flex items-center gap-1.5 text-[9px] text-blue-600 hover:text-blue-800 cursor-pointer"
+                aria-label="Cookie Settings"
+                title="Cookie Settings"
+              >
+                {/* Cookie icon */}
+                <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M21 12a9 9 0 1 1-9-9c1.66 0 3 1.34 3 3v1.5a1.5 1.5 0 0 0 1.5 1.5H18a3 3 0 0 1 3 3z" />
+                  <circle cx="9" cy="10" r="0.5" fill="currentColor" />
+                  <circle cx="14" cy="14" r="0.5" fill="currentColor" />
+                  <circle cx="9" cy="15" r="0.5" fill="currentColor" />
+                </svg>
+                <span className="hidden sm:inline">Cookie Settings</span>
+              </button>
+            </div>
           </div>
+          {/* §D — Secondary legal line with full registered company info */}
+          <p className="text-[8px] text-muted-foreground/70 leading-relaxed">
+            UNIVERSITI TEKNOLOGI PETRONAS &middot; INSTITUTE OF TECHNOLOGY PETRONAS SDN. BHD.
+            <sup className="ml-0.5">[199501023672(352875-U)]</sup>
+            {' '}&middot; Wholly owned subsidiary of PETRONAS &middot; 32610 Seri Iskandar, Perak Darul Ridzuan, Malaysia
+          </p>
         </div>
       </div>
+
+      {/* §D — Copyright / Company Info modal — opens when user clicks the
+          "© Universiti Teknologi PETRONAS" link. Reuses the shared module's
+          FooterInfoModal component for the same content across all pages. */}
+      {copyrightModalOpen && (
+        <FooterInfoModal onClose={() => setCopyrightModalOpen(false)} />
+      )}
+
+      {/* §D — Disclaimer modal — opens when user clicks "Disclaimer". */}
+      {disclaimerModalOpen && (
+        <DisclaimerModal onClose={() => setDisclaimerModalOpen(false)} />
+      )}
+
+      {/* §D — Whistleblowing modal — opens when user clicks "Whistleblowing". */}
+      {whistleblowingModalOpen && (
+        <WhistleblowingModal onClose={() => setWhistleblowingModalOpen(false)} />
+      )}
 
       {/* COOKIE CONSENT MODAL — REMOVED.
           Cookie settings now open the unified Trust & Compliance Centre (TCC)

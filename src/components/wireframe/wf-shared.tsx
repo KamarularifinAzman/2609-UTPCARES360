@@ -1165,6 +1165,13 @@ export function SharedSiteFooter() {
   // TCC modal state — opens when user clicks the shield + "Privacy Data & AI"
   // link or the cookie icon.
   const [tccView, setTccView] = useState<TCCView>(null);
+  // §D — Footer modals: clicking the © Universiti Teknologi PETRONAS link
+  // opens the UTP company/CAPE/contact/registrar info modal; "Disclaimer"
+  // opens the disclaimer modal; "Whistleblowing" opens the whistleblowing
+  // modal.
+  const [copyrightModalOpen, setCopyrightModalOpen] = useState(false);
+  const [disclaimerModalOpen, setDisclaimerModalOpen] = useState(false);
+  const [whistleblowingModalOpen, setWhistleblowingModalOpen] = useState(false);
 
   return (
     <>
@@ -1260,49 +1267,103 @@ export function SharedSiteFooter() {
           </div>
         </div>
 
-        {/* Bottom bar — copyright with sup tags + Privacy, Data & AI + Cookie Settings */}
-        <div className="px-5 py-3 border-t flex items-center justify-between flex-wrap gap-2">
-          <span className="text-[9px] text-muted-foreground leading-relaxed">
-            {'\u00a9'} 2026 Institute of Technology PETRONAS Sdn. Bhd. (ITPSB)
-            <sup className="ml-0.5">[199501023672 (352875 U)]</sup>
-            ,<br className="sm:hidden" />
-            <span className="hidden sm:inline"> </span>
-            Universiti Teknologi PETRONAS (UTP)
-            <sup className="ml-0.5">MOHE DU003(A)</sup>
-          </span>
-          <div className="flex items-center gap-3">
-            {/* §D — Shield logo + "Privacy, Data & AI" link → opens TCC modal */}
-            <button
-              onClick={() => setTccView('privacy')}
-              className="flex items-center gap-1.5 text-[9px] text-blue-600 hover:text-blue-800 cursor-pointer"
-              aria-label="Privacy, Data & AI — Trust & Compliance Centre"
-              title="Privacy, Data & AI — Trust & Compliance Centre"
-            >
-              {/* Shield icon */}
-              <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
-              </svg>
-              <span className="hidden sm:inline">Privacy, Data &amp; AI</span>
-              <span className="sm:hidden">Privacy</span>
-            </button>
-            {/* §D — Cookie icon → opens TCC at the Cookies tab */}
-            <button
-              onClick={() => setTccView('cookies')}
-              className="flex items-center gap-1.5 text-[9px] text-blue-600 hover:text-blue-800 cursor-pointer"
-              aria-label="Cookie Settings"
-              title="Cookie Settings"
-            >
-              <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                <path d="M21 12a9 9 0 1 1-9-9c1.66 0 3 1.34 3 3v1.5a1.5 1.5 0 0 0 1.5 1.5H18a3 3 0 0 1 3 3z" />
-                <circle cx="9" cy="10" r="0.5" fill="currentColor" />
-                <circle cx="14" cy="14" r="0.5" fill="currentColor" />
-                <circle cx="9" cy="15" r="0.5" fill="currentColor" />
-              </svg>
-              <span className="hidden sm:inline">Cookie Settings</span>
-            </button>
+        {/* Bottom bar — new copyright text + Disclaimer + Whistleblowing +
+            Privacy, Data & AI + Cookie Settings. The "© Universiti Teknologi
+            PETRONAS 2026" link opens the UTP company/CAPE/contact/registrar
+            info modal. */}
+        <div className="px-5 py-3 border-t space-y-2">
+          {/* §D — Copyright line (clickable © link → modal with UTP company info) */}
+          <div className="flex items-center justify-between flex-wrap gap-2">
+            <span className="text-[9px] text-muted-foreground leading-relaxed">
+              {'\u00a9'}{' '}
+              <button
+                onClick={() => setCopyrightModalOpen(true)}
+                className="text-blue-600 hover:text-blue-800 cursor-pointer underline"
+                aria-label="Universiti Teknologi PETRONAS company information"
+                title="Universiti Teknologi PETRONAS company information"
+              >
+                Universiti Teknologi PETRONAS
+              </button>{' '}
+              2026
+            </span>
+            <div className="flex items-center gap-3 flex-wrap">
+              {/* §D — Disclaimer link → opens disclaimer modal */}
+              <button
+                onClick={() => setDisclaimerModalOpen(true)}
+                className="text-[9px] text-blue-600 hover:text-blue-800 cursor-pointer"
+                aria-label="Disclaimer"
+                title="Disclaimer"
+              >
+                Disclaimer
+              </button>
+              <span className="text-muted-foreground/30">|</span>
+              {/* §D — Whistleblowing link → opens whistleblowing modal */}
+              <button
+                onClick={() => setWhistleblowingModalOpen(true)}
+                className="text-[9px] text-blue-600 hover:text-blue-800 cursor-pointer"
+                aria-label="Whistleblowing"
+                title="Whistleblowing"
+              >
+                Whistleblowing
+              </button>
+              <span className="text-muted-foreground/30">|</span>
+              {/* §D — Shield logo + "Privacy, Data & AI" link → opens TCC modal */}
+              <button
+                onClick={() => setTccView('privacy')}
+                className="flex items-center gap-1.5 text-[9px] text-blue-600 hover:text-blue-800 cursor-pointer"
+                aria-label="Privacy, Data & AI — Trust & Compliance Centre"
+                title="Privacy, Data & AI — Trust & Compliance Centre"
+              >
+                {/* Shield icon */}
+                <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
+                </svg>
+                <span className="hidden sm:inline">Privacy, Data &amp; AI</span>
+                <span className="sm:hidden">Privacy</span>
+              </button>
+              <span className="text-muted-foreground/30">|</span>
+              {/* §D — Cookie icon → opens TCC at the Cookies tab */}
+              <button
+                onClick={() => setTccView('cookies')}
+                className="flex items-center gap-1.5 text-[9px] text-blue-600 hover:text-blue-800 cursor-pointer"
+                aria-label="Cookie Settings"
+                title="Cookie Settings"
+              >
+                <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M21 12a9 9 0 1 1-9-9c1.66 0 3 1.34 3 3v1.5a1.5 1.5 0 0 0 1.5 1.5H18a3 3 0 0 1 3 3z" />
+                  <circle cx="9" cy="10" r="0.5" fill="currentColor" />
+                  <circle cx="14" cy="14" r="0.5" fill="currentColor" />
+                  <circle cx="9" cy="15" r="0.5" fill="currentColor" />
+                </svg>
+                <span className="hidden sm:inline">Cookie Settings</span>
+              </button>
+            </div>
           </div>
+          {/* §D — Secondary legal line with full registered company info */}
+          <p className="text-[8px] text-muted-foreground/70 leading-relaxed">
+            UNIVERSITI TEKNOLOGI PETRONAS &middot; INSTITUTE OF TECHNOLOGY PETRONAS SDN. BHD.
+            <sup className="ml-0.5">[199501023672(352875-U)]</sup>
+            {' '}&middot; Wholly owned subsidiary of PETRONAS &middot; 32610 Seri Iskandar, Perak Darul Ridzuan, Malaysia
+          </p>
         </div>
       </div>
+
+      {/* §D — Copyright / Company Info modal — opens when user clicks the
+          "© Universiti Teknologi PETRONAS" link. Shows the full UTP company
+          information (CAPE address, contact, registrar approval, copyright). */}
+      {copyrightModalOpen && (
+        <FooterInfoModal onClose={() => setCopyrightModalOpen(false)} />
+      )}
+
+      {/* §D — Disclaimer modal — opens when user clicks "Disclaimer". */}
+      {disclaimerModalOpen && (
+        <DisclaimerModal onClose={() => setDisclaimerModalOpen(false)} />
+      )}
+
+      {/* §D — Whistleblowing modal — opens when user clicks "Whistleblowing". */}
+      {whistleblowingModalOpen && (
+        <WhistleblowingModal onClose={() => setWhistleblowingModalOpen(false)} />
+      )}
 
       {/* Trust & Compliance Centre modal — embedded in the footer so each
           front-end page that uses SharedSiteFooter gets the TCC popup. The
@@ -1320,5 +1381,282 @@ export function SharedSiteFooter() {
         />
       )}
     </>
+  );
+}
+
+/* ============================================================ */
+/* FooterInfoModal — opens when the user clicks the            */
+/* "© Universiti Teknologi PETRONAS" link. Shows UTP company    */
+/* info, CAPE address, contact lines, registrar approval, and  */
+/* copyright notice.                                            */
+/* Exported so the homepage (and other pages) can reuse it.     */
+/* ============================================================ */
+export function FooterInfoModal({ onClose }: { onClose: () => void }) {
+  return (
+    <div
+      className="fixed inset-0 z-[70] flex items-center justify-center bg-black/50 backdrop-blur-sm p-4"
+      onClick={onClose}
+    >
+      <div
+        className="bg-white rounded-xl shadow-2xl w-full max-w-2xl max-h-[88vh] flex flex-col"
+        onClick={e => e.stopPropagation()}
+      >
+        {/* Header */}
+        <div className="p-5 pb-3 flex items-center justify-between border-b">
+          <h3 className="text-sm font-bold">Universiti Teknologi PETRONAS — Company Information</h3>
+          <button onClick={onClose} className="text-muted-foreground hover:text-foreground text-sm p-1" aria-label="Close">{'\u2715'}</button>
+        </div>
+
+        {/* Body — UTP company info */}
+        <div className="flex-1 overflow-y-auto p-5 space-y-4 text-[11px] leading-relaxed">
+          {/* Summary block (shown on the footer copyright line, expanded here) */}
+          <div className="p-3 bg-muted/30 rounded-lg">
+            <p className="text-muted-foreground">
+              <strong>Universiti Teknologi PETRONAS</strong>, Seri Iskandar, Perak
+            </p>
+            <p className="text-muted-foreground mt-1">
+              Tel: <span className="font-mono">1-300-22-8887</span> &middot; Enquiries:{' '}
+              <a href="https://utp.microsoftcrmportals.com" target="_blank" rel="noopener noreferrer" className="text-blue-600 hover:text-blue-800 underline">UCS Portal</a>
+            </p>
+            <p className="text-muted-foreground mt-1">
+              Approval by Registrar of MOHE: <span className="font-mono">KP(JPS)5195/US/7(9)</span>
+            </p>
+            <p className="text-muted-foreground mt-1">
+              MOHE Registration Certification No: <span className="font-mono">DU003(A)</span>
+            </p>
+            <p className="text-muted-foreground mt-1">
+              Copyright {'\u00a9'} Universiti Teknologi PETRONAS 2026
+            </p>
+          </div>
+
+          {/* Full registered company info */}
+          <div>
+            <h4 className="text-xs font-semibold text-foreground mb-1">Registered Company Information</h4>
+            <div className="space-y-1 text-muted-foreground">
+              <p><strong>UNIVERSITI TEKNOLOGI PETRONAS</strong></p>
+              <p>INSTITUTE OF TECHNOLOGY PETRONAS SDN. BHD.<sup className="ml-0.5">[199501023672(352875-U)]</sup></p>
+              <p>Wholly owned subsidiary of PETRONAS</p>
+              <p>32610 Seri Iskandar, Perak Darul Ridzuan, Malaysia &middot; Level 8, Permata Sapura, Kuala Lumpur City Centre, 50088 Kuala Lumpur</p>
+              <p>Tel: <span className="font-mono">1 300 22 8887</span> &middot; Fax: <span className="font-mono">605-355 4075</span> &middot; Website: <a href="https://www.utp.edu.my" target="_blank" rel="noopener noreferrer" className="text-blue-600 hover:text-blue-800 underline">www.utp.edu.my</a></p>
+            </div>
+          </div>
+
+          {/* CAPE block */}
+          <div>
+            <h4 className="text-xs font-semibold text-foreground mb-1">CAPE (Kuala Lumpur City Centre)</h4>
+            <div className="space-y-1 text-muted-foreground">
+              <p>Level 8, Permata Sapura, Kuala Lumpur City Centre, 50088 Kuala Lumpur</p>
+              <p>Tel: <span className="font-mono">+605 368 8485</span> / <span className="font-mono">+605 368 7558</span> / <span className="font-mono">+605 368 8183</span></p>
+              <p>Hotline: <span className="font-mono">1-300-22-8887</span></p>
+            </div>
+          </div>
+
+          {/* Email / General Line */}
+          <div>
+            <h4 className="text-xs font-semibold text-foreground mb-1">Email &amp; General Line</h4>
+            <div className="space-y-1 text-muted-foreground">
+              <p>Enquiries / Email: <a href="https://utp.microsoftcrmportals.com" target="_blank" rel="noopener noreferrer" className="text-blue-600 hover:text-blue-800 underline">UCS Portal</a></p>
+              <p>General Line: as above</p>
+            </div>
+          </div>
+
+          {/* Registered in */}
+          <div>
+            <h4 className="text-xs font-semibold text-foreground mb-1">Registered In</h4>
+            <div className="space-y-1 text-muted-foreground">
+              <p>Malaysia</p>
+              <p>Registered under the Laws of Malaysia &middot; Under Companies Act 2016</p>
+            </div>
+          </div>
+
+          {/* President */}
+          <div>
+            <h4 className="text-xs font-semibold text-foreground mb-1">President</h4>
+            <p className="text-muted-foreground">Ir. Mohamed Firouz Asnan</p>
+          </div>
+        </div>
+
+        {/* Footer */}
+        <div className="p-4 pt-3 border-t flex items-center justify-between text-[9px] text-muted-foreground">
+          <span>Copyright {'\u00a9'} Universiti Teknologi PETRONAS 2026</span>
+          <Button variant="outline" size="sm" className="text-[10px] h-7" onClick={onClose}>Close</Button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/* ============================================================ */
+/* DisclaimerModal — opens when the user clicks "Disclaimer".  */
+/* Shows the responsibility-for-this-website sections:           */
+/* Liability for Content, Liability for Links, Copyright Notice.*/
+/* Exported so the homepage (and other pages) can reuse it.     */
+/* ============================================================ */
+export function DisclaimerModal({ onClose }: { onClose: () => void }) {
+  return (
+    <div
+      className="fixed inset-0 z-[70] flex items-center justify-center bg-black/50 backdrop-blur-sm p-4"
+      onClick={onClose}
+    >
+      <div
+        className="bg-white rounded-xl shadow-2xl w-full max-w-2xl max-h-[88vh] flex flex-col"
+        onClick={e => e.stopPropagation()}
+      >
+        {/* Header */}
+        <div className="p-5 pb-3 flex items-center justify-between border-b">
+          <h3 className="text-sm font-bold">Disclaimer — Responsibility for this Website</h3>
+          <button onClick={onClose} className="text-muted-foreground hover:text-foreground text-sm p-1" aria-label="Close">{'\u2715'}</button>
+        </div>
+
+        {/* Body */}
+        <div className="flex-1 overflow-y-auto p-5 space-y-4 text-[11px] leading-relaxed">
+          {/* Liability for Content */}
+          <div>
+            <h4 className="text-xs font-semibold text-foreground mb-1">Liability for Content</h4>
+            <p className="text-muted-foreground">
+              N.B: This website has been designed with utmost care. Nevertheless, we cannot guarantee the accuracy
+              of all services and information contained herein. We assume no liability of any kind for direct or
+              indirect damage resulting from the use of this website, unless such liability is compulsory under
+              statute law.
+            </p>
+          </div>
+
+          {/* Liability for Links */}
+          <div>
+            <h4 className="text-xs font-semibold text-foreground mb-1">Liability for Links</h4>
+            <p className="text-muted-foreground">
+              UTP has no influence on the contents of third-party sites that can be accessed from the UTP website
+              via hyperlinks and does not assume any responsibility for such contents. It expressly distances
+              itself from any unlawful or ambiguous third-party contents.
+            </p>
+          </div>
+
+          {/* Copyright Notice */}
+          <div>
+            <h4 className="text-xs font-semibold text-foreground mb-1">Copyright Notice</h4>
+            <p className="text-muted-foreground">
+              All content on this website, including text, images, graphics and other materials, is the property of
+              Universiti Teknologi PETRONAS and is protected by copyright laws. Unauthorised use of any content from
+              this website is prohibited.
+            </p>
+            <p className="text-muted-foreground mt-2">
+              Copyright {'\u00a9'} Universiti Teknologi PETRONAS 2026. All rights reserved.
+            </p>
+          </div>
+        </div>
+
+        {/* Footer */}
+        <div className="p-4 pt-3 border-t flex items-center justify-between text-[9px] text-muted-foreground">
+          <span>Copyright {'\u00a9'} Universiti Teknologi PETRONAS 2026</span>
+          <Button variant="outline" size="sm" className="text-[10px] h-7" onClick={onClose}>Close</Button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/* ============================================================ */
+/* WhistleblowingModal — opens when the user clicks             */
+/* "Whistleblowing". Wireframe-level reporting form for         */
+/* whistleblowing concerns.                                     */
+/* Exported so the homepage (and other pages) can reuse it.     */
+/* ============================================================ */
+export function WhistleblowingModal({ onClose }: { onClose: () => void }) {
+  return (
+    <div
+      className="fixed inset-0 z-[70] flex items-center justify-center bg-black/50 backdrop-blur-sm p-4"
+      onClick={onClose}
+    >
+      <div
+        className="bg-white rounded-xl shadow-2xl w-full max-w-2xl max-h-[88vh] flex flex-col"
+        onClick={e => e.stopPropagation()}
+      >
+        {/* Header */}
+        <div className="p-5 pb-3 flex items-center justify-between border-b">
+          <div className="flex items-center gap-2">
+            {/* Whistleblowing icon (whistle) */}
+            <svg className="w-5 h-5 text-amber-600" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M3 12a4 4 0 1 0 8 0 4 4 0 0 0-8 0z" />
+              <path d="M11 12h10a2 2 0 0 0-2-2h-3.586a1 1 0 0 1-.707-.293l-1.414-1.414A1 1 0 0 0 12.586 8H10" />
+              <circle cx="6" cy="12" r="1" />
+            </svg>
+            <h3 className="text-sm font-bold">Whistleblowing</h3>
+          </div>
+          <button onClick={onClose} className="text-muted-foreground hover:text-foreground text-sm p-1" aria-label="Close">{'\u2715'}</button>
+        </div>
+
+        {/* Body */}
+        <div className="flex-1 overflow-y-auto p-5 space-y-3 text-[11px] leading-relaxed">
+          <p className="text-muted-foreground">
+            UTP is committed to the highest standards of integrity, transparency, and accountability. If you
+            are aware of or suspect any misconduct, fraud, corruption, abuse of power, or other wrongdoing
+            involving UTP personnel or operations, you may report it through this confidential whistleblowing
+            channel.
+          </p>
+          <div className="p-2.5 bg-amber-50 border border-amber-200 rounded-lg text-[10px] text-amber-900 leading-relaxed">
+            <strong>Confidentiality:</strong> Reports may be submitted anonymously. UTP treats all reports with
+            strict confidentiality and prohibits retaliation against any person who reports a concern in good
+            faith.
+          </div>
+
+          {/* Whistleblowing report form (wireframe) */}
+          <div className="space-y-3 pt-2 border-t">
+            <div className="grid md:grid-cols-2 gap-3">
+              <div>
+                <label className="text-[10px] text-muted-foreground font-medium mb-1 block">Report Category</label>
+                <select className="w-full h-9 text-[11px] border rounded-md px-2 bg-white">
+                  <option>Fraud / Financial Misconduct</option>
+                  <option>Corruption / Bribery</option>
+                  <option>Abuse of Power / Authority</option>
+                  <option>Harassment / Misconduct</option>
+                  <option>Safety / Environmental Concern</option>
+                  <option>Other</option>
+                </select>
+              </div>
+              <div>
+                <label className="text-[10px] text-muted-foreground font-medium mb-1 block">Location / Department (optional)</label>
+                <input className="w-full h-9 text-[11px] border rounded-md px-2" placeholder="e.g. Finance Department" />
+              </div>
+            </div>
+            <div>
+              <label className="text-[10px] text-muted-foreground font-medium mb-1 block">Description of Concern</label>
+              <textarea
+                placeholder="Please provide a clear and detailed description of the concern, including dates, names (if known), and any supporting evidence."
+                className="w-full border rounded-md p-2 text-[11px] h-28 resize-y"
+              />
+            </div>
+            <div className="grid md:grid-cols-2 gap-3">
+              <div>
+                <label className="text-[10px] text-muted-foreground font-medium mb-1 block">Your Name (optional — leave blank for anonymous)</label>
+                <input className="w-full h-9 text-[11px] border rounded-md px-2" placeholder="Optional" />
+              </div>
+              <div>
+                <label className="text-[10px] text-muted-foreground font-medium mb-1 block">Your Email (optional)</label>
+                <input type="email" className="w-full h-9 text-[11px] border rounded-md px-2" placeholder="Optional" />
+              </div>
+            </div>
+            <div className="flex items-center gap-2 p-2 border rounded-md bg-muted/30">
+              <input type="checkbox" id="wb-consent" className="w-3.5 h-3.5 accent-amber-600" />
+              <label htmlFor="wb-consent" className="text-[10px] text-muted-foreground cursor-pointer">
+                I am submitting this report in good faith and the information provided is true to the best of my knowledge.
+              </label>
+            </div>
+          </div>
+        </div>
+
+        {/* Footer */}
+        <div className="p-4 pt-3 border-t flex items-center justify-between gap-2">
+          <span className="text-[9px] text-muted-foreground">
+            Reports are reviewed by the UTP Integrity &amp; Governance Office.
+          </span>
+          <div className="flex gap-2">
+            <Button variant="outline" size="sm" className="text-[10px] h-8" onClick={onClose}>Cancel</Button>
+            <Button size="sm" className="text-[10px] h-8 bg-amber-600 hover:bg-amber-700 text-white" onClick={() => { alert('Wireframe: Whistleblowing report submitted. You will be contacted if you provided contact details.'); onClose(); }}>
+              Submit Report
+            </Button>
+          </div>
+        </div>
+      </div>
+    </div>
   );
 }
