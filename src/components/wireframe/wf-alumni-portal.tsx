@@ -37,6 +37,10 @@ function SharedSiteNavAlumni({ activeScreen }: { activeScreen: string }) {
     setTimeout(() => setLangDisplayCode(null), 5000);
   };
 
+  // §D — Search button: clicking expands to a search box.
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
+
   return (
     <div className="border rounded-lg p-3 bg-muted/30">
       <div className="flex items-center justify-between gap-4">
@@ -79,6 +83,54 @@ function SharedSiteNavAlumni({ activeScreen }: { activeScreen: string }) {
           >
             U-Nexus
           </Button>
+
+          {/* §D — Search button (expands to search box on click) */}
+          <div className="relative">
+            {!searchOpen ? (
+              <button
+                onClick={() => setSearchOpen(true)}
+                className="flex items-center justify-center w-7 h-7 rounded-md border hover:bg-muted/50 text-muted-foreground"
+                aria-label="Search"
+                title="Search"
+              >
+                <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                  <circle cx="11" cy="11" r="8" />
+                  <line x1="21" y1="21" x2="16.65" y2="16.65" />
+                </svg>
+              </button>
+            ) : (
+              <div className="flex items-center gap-1">
+                <input
+                  type="text"
+                  autoFocus
+                  value={searchQuery}
+                  onChange={e => setSearchQuery(e.target.value)}
+                  onKeyDown={e => { if (e.key === 'Enter') { alert(`Wireframe: Search for "${searchQuery}"`); setSearchOpen(false); setSearchQuery(''); } }}
+                  placeholder="Search UTP..."
+                  className="w-32 sm:w-40 h-7 text-[10px] border rounded-md px-2 outline-none focus:ring-1 focus:ring-emerald-400"
+                />
+                <button
+                  onClick={() => { alert(`Wireframe: Search for "${searchQuery}"`); setSearchOpen(false); setSearchQuery(''); }}
+                  className="flex items-center justify-center w-7 h-7 rounded-md bg-emerald-600 text-white hover:bg-emerald-700"
+                  aria-label="Submit search"
+                >
+                  <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                    <circle cx="11" cy="11" r="8" />
+                    <line x1="21" y1="21" x2="16.65" y2="16.65" />
+                  </svg>
+                </button>
+                <button
+                  onClick={() => { setSearchOpen(false); setSearchQuery(''); }}
+                  className="flex items-center justify-center w-7 h-7 rounded-md border hover:bg-muted/50 text-muted-foreground"
+                  aria-label="Close search"
+                >
+                  <span className="text-[12px]">{'\u2715'}</span>
+                </button>
+              </div>
+            )}
+          </div>
+
+          {/* Language selector — globe icon only, with 5-pulse on selection */}
           <div className="relative">
             <button
               onClick={() => setLangOpen(!langOpen)}
@@ -111,7 +163,8 @@ function SharedSiteNavAlumni({ activeScreen }: { activeScreen: string }) {
               </div>
             )}
           </div>
-          {/* §D — "Alumni Sign In" replaced with the logged-in user profile.
+
+          {/* §D — Logged-in user profile (replaces "Alumni Sign In" button).
               Shows: profile image placeholder, name, class + programme,
               and an "Entra ID SSO" footnote badge. */}
           <div className="flex items-center gap-2 px-2 py-1 rounded-md border bg-muted/20">

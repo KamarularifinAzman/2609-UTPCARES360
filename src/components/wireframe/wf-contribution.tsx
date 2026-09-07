@@ -11,7 +11,7 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { Separator } from '@/components/ui/separator';
 import { categories } from '@/lib/wireframe-data';
 import { useNav } from '@/app/page';
-import { SharedSiteFooter as SharedSiteFooterImpl } from '@/components/wireframe/wf-shared';
+import { SharedSiteNav, SharedSiteFooter as SharedSiteFooterImpl } from '@/components/wireframe/wf-shared';
 
 // Shared set of languages (BM, ENG, Chinese, Arabic, Indian/Tamil) — matches the homepage.
 const LANGUAGES = [
@@ -22,109 +22,6 @@ const LANGUAGES = [
   { code: 'ta', label: 'தமிழ் (Indian/Tamil)' },
 ];
 
-/*
- * SharedSiteNav — public site navigation banner. Used across multiple
- * wireframe pages (Contribution, TAZU, Campaign Detail) so they all share
- * the same navigation as the landing page. Selection is maintained per
- * user instruction ("maintain selection as is") — meaning the current
- * screen is highlighted in the navigation.
- */
-function SharedSiteNav({ activeScreen }: { activeScreen: string }) {
-  const { navigateTo } = useNav();
-  const [langOpen, setLangOpen] = useState(false);
-  const [selectedLang, setSelectedLang] = useState(LANGUAGES.find(l => l.code === 'en')!);
-  // Globe-only language toggle with 5-second language-code display (matches homepage §A.1)
-  const [langDisplayCode, setLangDisplayCode] = useState<string | null>(null);
-  const startLangDisplay = (code: string) => {
-    setLangDisplayCode(code.toUpperCase());
-    setTimeout(() => setLangDisplayCode(null), 5000);
-  };
-
-  return (
-    <div className="border rounded-lg p-3 bg-muted/30">
-      <div className="flex items-center justify-between gap-4">
-        {/* LEFT: UTP logo + main public navigation */}
-        <div className="flex items-center gap-4 min-w-0">
-          <img
-            src="/logo.svg"
-            alt="UTP"
-            className="h-6 w-auto flex-shrink-0"
-            onError={(e) => { (e.target as HTMLImageElement).style.display = 'none'; (e.target as HTMLImageElement).nextElementSibling?.classList.remove('hidden'); }}
-          />
-          <span className="w-20 h-6 bg-muted rounded flex items-center justify-center text-[10px] text-muted-foreground font-medium hidden">UTP Logo</span>
-          <div className="hidden md:flex items-center gap-4">
-            {['Education', 'About UTP', 'Partnership', 'Sustainability', 'Alumni'].map(item => {
-              const target = item === 'Alumni' ? 'alumni' : item === 'Sustainability' ? 'homepage' : 'homepage';
-              const isActive = (item === 'Alumni' && activeScreen === 'alumni') ||
-                               (item !== 'Alumni' && activeScreen === 'homepage');
-              return (
-                <span
-                  key={item}
-                  onClick={() => navigateTo(target)}
-                  className={`text-xs cursor-pointer ${isActive ? 'text-emerald-600 font-medium' : 'text-muted-foreground hover:text-foreground'}`}
-                >{item}</span>
-              );
-            })}
-          </div>
-        </div>
-
-        {/* RIGHT: Giving to UTP + U-Nexus + Language (globe only) + Alumni Sign In */}
-        <div className="flex items-center gap-2 sm:gap-3 flex-shrink-0">
-          <Button
-            size="sm"
-            className={`text-[10px] h-7 ${activeScreen === 'contribution' ? 'bg-emerald-700 text-white' : 'bg-emerald-600 hover:bg-emerald-700 text-white'} hidden sm:inline-flex`}
-            onClick={() => navigateTo('contribution')}
-          >
-            Giving to UTP
-          </Button>
-          <Button
-            variant="outline"
-            size="sm"
-            className="text-[10px] h-7 hidden sm:inline-flex"
-            onClick={() => alert('Wireframe: U-Nexus portal (Phase 2).')}
-          >
-            U-Nexus
-          </Button>
-
-          {/* Language selector — globe icon only, matches homepage §A.1 */}
-          <div className="relative">
-            <button
-              onClick={() => setLangOpen(!langOpen)}
-              className="flex items-center justify-center w-7 h-7 rounded-md border hover:bg-muted/50 text-muted-foreground"
-              aria-label="Change language"
-              title={`Language: ${selectedLang.label}`}
-            >
-              {langDisplayCode ? (
-                <span className="text-[10px] font-bold text-emerald-600 animate-pulse">{langDisplayCode}</span>
-              ) : (
-                <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                  <circle cx="12" cy="12" r="10" />
-                  <path d="M2 12h20" />
-                  <path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z" />
-                </svg>
-              )}
-            </button>
-            {langOpen && (
-              <div className="absolute right-0 top-full mt-1 w-44 bg-white border rounded-lg shadow-lg z-50 py-1">
-                {LANGUAGES.map(lang => (
-                  <button
-                    key={lang.code}
-                    onClick={() => { setSelectedLang(lang); setLangOpen(false); startLangDisplay(lang.code); }}
-                    className={`w-full text-left px-3 py-2 text-[11px] hover:bg-muted/50 flex items-center justify-between ${selectedLang.code === lang.code ? 'font-semibold text-foreground' : 'text-muted-foreground'}`}
-                  >
-                    <span>{lang.label}</span>
-                    {selectedLang.code === lang.code && <span className="text-emerald-600">{'\u2713'}</span>}
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
-          <Button variant="outline" size="sm" className="text-[10px] h-7">Alumni Sign In</Button>
-        </div>
-      </div>
-    </div>
-  );
-}
 
 /*
  * SharedSiteFooter — public site footer. Delegates to the shared module's

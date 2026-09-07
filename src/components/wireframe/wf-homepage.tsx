@@ -256,6 +256,14 @@ export function WFHomepage() {
   const [disclaimerModalOpen, setDisclaimerModalOpen] = useState(false);
   const [whistleblowingModalOpen, setWhistleblowingModalOpen] = useState(false);
 
+  // §D — Search button: clicking expands to a search box.
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
+
+  // §D — Sign-in modal: clicking the person icon opens a prompt with
+  // Alumni sign-in (left) and Admin sign-in (right), both using Entra ID SSO.
+  const [signInModalOpen, setSignInModalOpen] = useState(false);
+
   const [sdgSelected, setSdgSelected] = useState<number | null>(null);
   const [langOpen, setLangOpen] = useState(false);
   const [selectedLang, setSelectedLang] = useState(languages[0]);
@@ -350,7 +358,7 @@ export function WFHomepage() {
             </div>
           </div>
 
-          {/* RIGHT: Giving to UTP + U-Nexus + Language (globe only) + Alumni Sign In */}
+          {/* RIGHT: Giving to UTP + U-Nexus + Search + Language (globe only) + Person icon (sign in) */}
           <div className="flex items-center gap-2 sm:gap-3 flex-shrink-0">
             {/* Giving to UTP — moved here per §A.1 */}
             <Button
@@ -369,6 +377,52 @@ export function WFHomepage() {
             >
               U-Nexus
             </Button>
+
+            {/* §D — Search button (expands to search box on click) */}
+            <div className="relative">
+              {!searchOpen ? (
+                <button
+                  onClick={() => setSearchOpen(true)}
+                  className="flex items-center justify-center w-7 h-7 rounded-md border hover:bg-muted/50 text-muted-foreground"
+                  aria-label="Search"
+                  title="Search"
+                >
+                  <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                    <circle cx="11" cy="11" r="8" />
+                    <line x1="21" y1="21" x2="16.65" y2="16.65" />
+                  </svg>
+                </button>
+              ) : (
+                <div className="flex items-center gap-1">
+                  <input
+                    type="text"
+                    autoFocus
+                    value={searchQuery}
+                    onChange={e => setSearchQuery(e.target.value)}
+                    onKeyDown={e => { if (e.key === 'Enter') { alert(`Wireframe: Search for "${searchQuery}"`); setSearchOpen(false); setSearchQuery(''); } }}
+                    placeholder="Search UTP..."
+                    className="w-32 sm:w-40 h-7 text-[10px] border rounded-md px-2 outline-none focus:ring-1 focus:ring-emerald-400"
+                  />
+                  <button
+                    onClick={() => { alert(`Wireframe: Search for "${searchQuery}"`); setSearchOpen(false); setSearchQuery(''); }}
+                    className="flex items-center justify-center w-7 h-7 rounded-md bg-emerald-600 text-white hover:bg-emerald-700"
+                    aria-label="Submit search"
+                  >
+                    <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                      <circle cx="11" cy="11" r="8" />
+                      <line x1="21" y1="21" x2="16.65" y2="16.65" />
+                    </svg>
+                  </button>
+                  <button
+                    onClick={() => { setSearchOpen(false); setSearchQuery(''); }}
+                    className="flex items-center justify-center w-7 h-7 rounded-md border hover:bg-muted/50 text-muted-foreground"
+                    aria-label="Close search"
+                  >
+                    <span className="text-[12px]">{'\u2715'}</span>
+                  </button>
+                </div>
+              )}
+            </div>
 
             {/* Language Selector — globe icon only (no text label) per §A.1.
                 On selection, the globe shows the language code (e.g. "EN")
@@ -417,10 +471,85 @@ export function WFHomepage() {
                 </div>
               )}
             </div>
-            <Button variant="outline" size="sm" className="text-[10px] h-7">Alumni Sign In</Button>
+
+            {/* §D — Person icon (replaces "Alumni Sign In" text button).
+                On click, opens a sign-in modal with Alumni (left) and Admin (right),
+                both using Microsoft Entra ID SSO. */}
+            <button
+              onClick={() => setSignInModalOpen(true)}
+              className="flex items-center justify-center w-7 h-7 rounded-md border hover:bg-muted/50 text-muted-foreground"
+              aria-label="Sign In"
+              title="Sign In (Alumni / Admin)"
+            >
+              <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" />
+                <circle cx="12" cy="7" r="4" />
+              </svg>
+            </button>
           </div>
         </div>
       </div>
+
+      {/* §D — Sign-in modal — opens when the person icon is clicked.
+          Alumni sign-in on the left, Admin sign-in on the right. Both use
+          Microsoft Entra ID SSO. */}
+      {signInModalOpen && (
+        <div
+          className="fixed inset-0 z-[70] flex items-center justify-center bg-black/50 backdrop-blur-sm p-4"
+          onClick={() => setSignInModalOpen(false)}
+        >
+          <div
+            className="bg-white rounded-xl shadow-2xl w-full max-w-md flex flex-col"
+            onClick={e => e.stopPropagation()}
+          >
+            {/* Header */}
+            <div className="p-5 pb-3 flex items-center justify-between border-b">
+              <h3 className="text-sm font-bold">Sign In to UTP</h3>
+              <button onClick={() => setSignInModalOpen(false)} className="text-muted-foreground hover:text-foreground text-sm p-1" aria-label="Close">{'\u2715'}</button>
+            </div>
+
+            {/* Body — 2-column: Alumni (left) | Admin (right) */}
+            <div className="p-5 grid grid-cols-2 gap-4">
+              {/* Alumni sign-in */}
+              <div className="flex flex-col items-center text-center gap-3 p-4 border rounded-lg hover:border-emerald-300 hover:bg-emerald-50/30 cursor-pointer transition-colors" onClick={() => { alert('Wireframe: Alumni sign-in with Microsoft Entra ID SSO.'); setSignInModalOpen(false); }}>
+                <div className="w-12 h-12 rounded-full bg-emerald-100 flex items-center justify-center">
+                  <svg className="w-6 h-6 text-emerald-600" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                    <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" />
+                    <circle cx="12" cy="7" r="4" />
+                  </svg>
+                </div>
+                <div>
+                  <div className="text-[11px] font-semibold text-foreground">Alumni Sign In</div>
+                  <div className="text-[9px] text-muted-foreground mt-0.5">Microsoft Entra ID SSO</div>
+                </div>
+              </div>
+
+              {/* Admin sign-in */}
+              <div className="flex flex-col items-center text-center gap-3 p-4 border rounded-lg hover:border-amber-300 hover:bg-amber-50/30 cursor-pointer transition-colors" onClick={() => { alert('Wireframe: Admin sign-in with Microsoft Entra ID SSO.'); setSignInModalOpen(false); }}>
+                <div className="w-12 h-12 rounded-full bg-amber-100 flex items-center justify-center">
+                  <svg className="w-6 h-6 text-amber-600" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                    <rect x="3" y="11" width="18" height="11" rx="2" ry="2" />
+                    <path d="M7 11V7a5 5 0 0 1 10 0v4" />
+                  </svg>
+                </div>
+                <div>
+                  <div className="text-[11px] font-semibold text-foreground">Admin Sign In</div>
+                  <div className="text-[9px] text-muted-foreground mt-0.5">Microsoft Entra ID SSO</div>
+                </div>
+              </div>
+            </div>
+
+            {/* Footer */}
+            <div className="p-4 pt-3 border-t">
+              <p className="text-[9px] text-muted-foreground text-center leading-relaxed">
+                Both sign-in options use Microsoft Entra ID (Azure AD) Single Sign-On.
+                Alumni sign-in connects to the Alumni Portal; Admin sign-in connects
+                to the UTP Platform Admin Dashboard.
+              </p>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* ============================================================ */}
       {/* DONATION STREAM SELECTOR                                     */}
@@ -780,16 +909,17 @@ export function WFHomepage() {
       </Card>
 
       {/* ============================================================ */}
-      {/* FOOTER — 3-column layout (matches UTP site style + shared module).
-          LEFT: UTP logo + contact info | MIDDLE: Quick Links |
-          RIGHT: Connect with UTP (social icons). Bottom bar: copyright
-          with sup tags + Privacy, Data & AI + Cookie Settings. */}
+      {/* FOOTER — 2-column layout (matches shared module):
+          LEFT: UTP logo + UCS Portal + contact info
+          RIGHT: Quick Links (Contact Us, Campus Map, Career, Procurement, Sitemap)
+          Bottom bar: copyright + standardized links
+          Very bottom: Connect @UTPOFFICIAL social icons */}
       {/* ============================================================ */}
       <div className="border rounded-lg bg-muted/20 overflow-hidden">
-        {/* Top 3-column section: brand/contact | quick links | social */}
-        <div className="grid md:grid-cols-3 gap-6 p-5">
-          {/* LEFT — UTP logo + contact info */}
-          <div className="space-y-3">
+        {/* Top section — UTP logo + contact info on the LEFT, Quick Links on the RIGHT (inline with address) */}
+        <div className="flex items-start justify-between gap-6 p-5 flex-wrap">
+          {/* LEFT — UTP logo + contact info (with UCS Portal messenger link on top) */}
+          <div className="space-y-3 flex-1 min-w-[200px]">
             <div className="flex items-center gap-2">
               <img
                 src="/logo.svg"
@@ -800,6 +930,20 @@ export function WFHomepage() {
               <span className="w-16 h-7 bg-muted rounded flex items-center justify-center text-[9px] text-muted-foreground font-medium hidden">UTP Logo</span>
             </div>
             <div className="space-y-1.5 text-[10px] text-muted-foreground">
+              {/* §D — UCS Portal messenger link (above phone number) */}
+              <a
+                href="https://ucs.utp.edu.my"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="flex items-center gap-2 hover:text-blue-600 transition-colors"
+              >
+                {/* Messenger/chat icon */}
+                <svg className="w-3.5 h-3.5 flex-shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z" />
+                </svg>
+                <span className="font-medium">UCS Portal</span>
+                <svg className="w-2.5 h-2.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" /><polyline points="15 3 21 3 21 9" /><line x1="10" y1="14" x2="21" y2="3" /></svg>
+              </a>
               <div className="flex items-center gap-2">
                 <svg className="w-3.5 h-3.5 flex-shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z" /></svg>
                 <span>1-300-22-8887</span>
@@ -811,68 +955,19 @@ export function WFHomepage() {
             </div>
           </div>
 
-          {/* MIDDLE — Quick Links (2 sub-columns of nav) */}
-          <div>
+          {/* RIGHT — Quick Links (inline with address, same row) */}
+          <div className="flex-1 min-w-[180px]">
             <div className="text-[10px] font-semibold text-foreground uppercase tracking-wider mb-2">Quick Links</div>
             <div className="grid grid-cols-2 gap-x-4 gap-y-1.5">
-              {[{ h: 'Give', items: ['Give Now', 'Campaigns', 'Zakat (TAZU)', 'SDG Activities'] },
-                { h: 'About', items: ['Yayasan UTP', 'Our Impact', 'Annual Report', 'Governance'] },
-                { h: 'Alumni', items: ['Alumni Portal', 'Events', 'Directory', 'Career Board'] },
-                { h: 'Trust', items: ['Cookie Settings', 'PDPA Notice', 'Data Residency'] }].map(s => (
-                <div key={s.h}>
-                  <div className="text-[9px] font-semibold text-foreground mb-1">{s.h}</div>
-                  <div className="space-y-0.5">
-                    {s.items.map((item: string) => (
-                      <div
-                        key={item}
-                        className="text-[9px] text-muted-foreground cursor-pointer hover:text-foreground"
-                        onClick={
-                          item === 'Cookie Settings' ? openCookie :
-                          item === 'PDPA Notice' ? openTrustCompliance :
-                          item === 'Data Residency' ? openTrustCompliance :
-                          item === 'Give Now' ? () => navigateTo('contribution') :
-                          item === 'Zakat (TAZU)' ? () => navigateTo('tazu') :
-                          item === 'Alumni Portal' ? () => navigateTo('alumni') :
-                          undefined
-                        }
-                      >
-                        {item}
-                      </div>
-                    ))}
-                  </div>
+              {['Contact Us', 'Campus Map', 'Career', 'Procurement', 'Sitemap'].map((item: string) => (
+                <div
+                  key={item}
+                  className="text-[9px] text-muted-foreground cursor-pointer hover:text-foreground"
+                  onClick={() => alert(`Wireframe: ${item}`)}
+                >
+                  {item}
                 </div>
               ))}
-            </div>
-          </div>
-
-          {/* RIGHT — Connect with UTP — 6 social icons (circular) */}
-          <div>
-            <div className="text-[10px] font-semibold text-foreground uppercase tracking-wider mb-2">Connect with UTP</div>
-            <div className="flex flex-wrap gap-2">
-              {/* Facebook */}
-              <a href="#" onClick={(e) => { e.preventDefault(); alert('Wireframe: Facebook'); }} aria-label="Facebook" title="Facebook" className="w-8 h-8 rounded-full border border-muted-foreground/30 flex items-center justify-center text-muted-foreground hover:bg-muted/50 hover:text-foreground">
-                <svg className="w-4 h-4" viewBox="0 0 24 24" fill="currentColor"><path d="M24 12.07C24 5.41 18.63 0 12 0S0 5.41 0 12.07c0 6.02 4.39 11.01 10.13 11.93v-8.44H7.08v-3.49h3.05V9.41c0-3.02 1.79-4.69 4.53-4.69 1.31 0 2.68.24 2.68.24v2.97h-1.51c-1.49 0-1.96.93-1.96 1.89v2.26h3.33l-.53 3.49h-2.8v8.44C19.61 23.08 24 18.09 24 12.07z" /></svg>
-              </a>
-              {/* Instagram */}
-              <a href="#" onClick={(e) => { e.preventDefault(); alert('Wireframe: Instagram'); }} aria-label="Instagram" title="Instagram" className="w-8 h-8 rounded-full border border-muted-foreground/30 flex items-center justify-center text-muted-foreground hover:bg-muted/50 hover:text-foreground">
-                <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="2" y="2" width="20" height="20" rx="5" ry="5" /><path d="M16 11.37A4 4 0 1 1 12.63 8 4 4 0 0 1 16 11.37z" /><line x1="17.5" y1="6.5" x2="17.51" y2="6.5" /></svg>
-              </a>
-              {/* X (Twitter) */}
-              <a href="#" onClick={(e) => { e.preventDefault(); alert('Wireframe: X'); }} aria-label="X (Twitter)" title="X (Twitter)" className="w-8 h-8 rounded-full border border-muted-foreground/30 flex items-center justify-center text-muted-foreground hover:bg-muted/50 hover:text-foreground">
-                <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="currentColor"><path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z" /></svg>
-              </a>
-              {/* YouTube */}
-              <a href="#" onClick={(e) => { e.preventDefault(); alert('Wireframe: YouTube'); }} aria-label="YouTube" title="YouTube" className="w-8 h-8 rounded-full border border-muted-foreground/30 flex items-center justify-center text-muted-foreground hover:bg-muted/50 hover:text-foreground">
-                <svg className="w-4 h-4" viewBox="0 0 24 24" fill="currentColor"><path d="M23.5 6.19a3 3 0 0 0-2.12-2.13C19.5 3.56 12 3.56 12 3.56s-7.5 0-9.38.5A3 3 0 0 0 .5 6.19 31.4 31.4 0 0 0 0 12.06a31.4 31.4 0 0 0 .5 5.88 3 3 0 0 0 2.12 2.13c1.88.5 9.38.5 9.38.5s7.5 0 9.38-.5a3 3 0 0 0 2.12-2.13 31.4 31.4 0 0 0 .5-5.88 31.4 31.4 0 0 0-.5-5.87zM9.55 15.56V8.5l6.27 3.53z" /></svg>
-              </a>
-              {/* TikTok */}
-              <a href="#" onClick={(e) => { e.preventDefault(); alert('Wireframe: TikTok'); }} aria-label="TikTok" title="TikTok" className="w-8 h-8 rounded-full border border-muted-foreground/30 flex items-center justify-center text-muted-foreground hover:bg-muted/50 hover:text-foreground">
-                <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="currentColor"><path d="M19.59 6.69a4.83 4.83 0 0 1-3.77-4.25V2h-3.94v15.67a2.96 2.96 0 0 1-5.46 1.36 2.96 2.96 0 0 1 2.18-4.4V11.6a6.83 6.83 0 0 0-1.32 13.53 6.83 6.83 0 0 0 6.83-6.83V8.69a8.78 8.78 0 0 0 5.48 1.89V6.69z" /></svg>
-              </a>
-              {/* LinkedIn */}
-              <a href="#" onClick={(e) => { e.preventDefault(); alert('Wireframe: LinkedIn'); }} aria-label="LinkedIn" title="LinkedIn" className="w-8 h-8 rounded-full border border-muted-foreground/30 flex items-center justify-center text-muted-foreground hover:bg-muted/50 hover:text-foreground">
-                <svg className="w-4 h-4" viewBox="0 0 24 24" fill="currentColor"><path d="M20.45 20.45h-3.56v-5.57c0-1.33-.03-3.04-1.85-3.04-1.85 0-2.13 1.44-2.13 2.94v5.67H9.35V9h3.41v1.56h.05c.48-.9 1.64-1.85 3.37-1.85 3.6 0 4.27 2.37 4.27 5.46v6.28zM5.34 7.43a2.06 2.06 0 1 1 0-4.12 2.06 2.06 0 0 1 0 4.12zM7.12 20.45H3.56V9h3.56v11.45zM22.22 0H1.78C.79 0 0 .77 0 1.73v20.54C0 23.23.79 24 1.78 24h20.44c.99 0 1.78-.77 1.78-1.73V1.73C24 .77 23.21 0 22.22 0z" /></svg>
-              </a>
             </div>
           </div>
         </div>
@@ -973,6 +1068,40 @@ export function WFHomepage() {
               </svg>
               <span>Cookie Settings</span>
             </button>
+          </div>
+        </div>
+
+        {/* §D — Connect @UTPOFFICIAL — moved to the bottom of the footer.
+            6 social icons (Facebook, Instagram, X, YouTube, TikTok, LinkedIn). */}
+        <div className="px-5 py-3 border-t bg-muted/30">
+          <div className="flex items-center justify-between flex-wrap gap-2">
+            <div className="text-[10px] font-semibold text-foreground uppercase tracking-wider">Connect @UTPOFFICIAL</div>
+            <div className="flex flex-wrap gap-2">
+              {/* Facebook */}
+              <a href="#" onClick={(e) => { e.preventDefault(); alert('Wireframe: Facebook'); }} aria-label="Facebook" title="Facebook" className="w-8 h-8 rounded-full border border-muted-foreground/30 flex items-center justify-center text-muted-foreground hover:bg-muted/50 hover:text-foreground transition-colors">
+                <svg className="w-4 h-4" viewBox="0 0 24 24" fill="currentColor"><path d="M24 12.07C24 5.41 18.63 0 12 0S0 5.41 0 12.07c0 6.02 4.39 11.01 10.13 11.93v-8.44H7.08v-3.49h3.05V9.41c0-3.02 1.79-4.69 4.53-4.69 1.31 0 2.68.24 2.68.24v2.97h-1.51c-1.49 0-1.96.93-1.96 1.89v2.26h3.33l-.53 3.49h-2.8v8.44C19.61 23.08 24 18.09 24 12.07z" /></svg>
+              </a>
+              {/* Instagram */}
+              <a href="#" onClick={(e) => { e.preventDefault(); alert('Wireframe: Instagram'); }} aria-label="Instagram" title="Instagram" className="w-8 h-8 rounded-full border border-muted-foreground/30 flex items-center justify-center text-muted-foreground hover:bg-muted/50 hover:text-foreground transition-colors">
+                <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="2" y="2" width="20" height="20" rx="5" ry="5" /><path d="M16 11.37A4 4 0 1 1 12.63 8 4 4 0 0 1 16 11.37z" /><line x1="17.5" y1="6.5" x2="17.51" y2="6.5" /></svg>
+              </a>
+              {/* X (Twitter) */}
+              <a href="#" onClick={(e) => { e.preventDefault(); alert('Wireframe: X'); }} aria-label="X (Twitter)" title="X (Twitter)" className="w-8 h-8 rounded-full border border-muted-foreground/30 flex items-center justify-center text-muted-foreground hover:bg-muted/50 hover:text-foreground transition-colors">
+                <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="currentColor"><path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z" /></svg>
+              </a>
+              {/* YouTube */}
+              <a href="#" onClick={(e) => { e.preventDefault(); alert('Wireframe: YouTube'); }} aria-label="YouTube" title="YouTube" className="w-8 h-8 rounded-full border border-muted-foreground/30 flex items-center justify-center text-muted-foreground hover:bg-muted/50 hover:text-foreground transition-colors">
+                <svg className="w-4 h-4" viewBox="0 0 24 24" fill="currentColor"><path d="M23.5 6.19a3 3 0 0 0-2.12-2.13C19.5 3.56 12 3.56 12 3.56s-7.5 0-9.38.5A3 3 0 0 0 .5 6.19 31.4 31.4 0 0 0 0 12.06a31.4 31.4 0 0 0 .5 5.88 3 3 0 0 0 2.12 2.13c1.88.5 9.38.5 9.38.5s7.5 0 9.38-.5a3 3 0 0 0 2.12-2.13 31.4 31.4 0 0 0 .5-5.88 31.4 31.4 0 0 0-.5-5.87zM9.55 15.56V8.5l6.27 3.53z" /></svg>
+              </a>
+              {/* TikTok */}
+              <a href="#" onClick={(e) => { e.preventDefault(); alert('Wireframe: TikTok'); }} aria-label="TikTok" title="TikTok" className="w-8 h-8 rounded-full border border-muted-foreground/30 flex items-center justify-center text-muted-foreground hover:bg-muted/50 hover:text-foreground transition-colors">
+                <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="currentColor"><path d="M19.59 6.69a4.83 4.83 0 0 1-3.77-4.25V2h-3.94v15.67a2.96 2.96 0 0 1-5.46 1.36 2.96 2.96 0 0 1 2.18-4.4V11.6a6.83 6.83 0 0 0-1.32 13.53 6.83 6.83 0 0 0 6.83-6.83V8.69a8.78 8.78 0 0 0 5.48 1.89V6.69z" /></svg>
+              </a>
+              {/* LinkedIn */}
+              <a href="#" onClick={(e) => { e.preventDefault(); alert('Wireframe: LinkedIn'); }} aria-label="LinkedIn" title="LinkedIn" className="w-8 h-8 rounded-full border border-muted-foreground/30 flex items-center justify-center text-muted-foreground hover:bg-muted/50 hover:text-foreground transition-colors">
+                <svg className="w-4 h-4" viewBox="0 0 24 24" fill="currentColor"><path d="M20.45 20.45h-3.56v-5.57c0-1.33-.03-3.04-1.85-3.04-1.85 0-2.13 1.44-2.13 2.94v5.67H9.35V9h3.41v1.56h.05c.48-.9 1.64-1.85 3.37-1.85 3.6 0 4.27 2.37 4.27 5.46v6.28zM5.34 7.43a2.06 2.06 0 1 1 0-4.12 2.06 2.06 0 0 1 0 4.12zM7.12 20.45H3.56V9h3.56v11.45zM22.22 0H1.78C.79 0 0 .77 0 1.73v20.54C0 23.23.79 24 1.78 24h20.44c.99 0 1.78-.77 1.78-1.73V1.73C24 .77 23.21 0 22.22 0z" /></svg>
+              </a>
+            </div>
           </div>
         </div>
       </div>
