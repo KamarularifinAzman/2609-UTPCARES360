@@ -20,7 +20,7 @@ export const metadata: Metadata = {
   keywords: [
     "UTP",
     "Universiti Teknologi PETRONAS",
-    "Yayasan Universiti Teknologi PETRONAS",
+    "Yayasan UTP",
     "YUTP",
     "digital giving",
     "contribution platform",

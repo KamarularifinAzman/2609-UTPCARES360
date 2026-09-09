@@ -31,6 +31,74 @@ const MS_STATES = ['Johor','Kedah','Kelantan','Kuala Lumpur','Labuan','Melaka','
 const COUNTRY_CODES = ['+60','+65','+62','+66','+673','+855','+84','+95','+1','+44','+61','+971','+966','+91','+92','+86','+81','+82','+852','+886','+63','+64'];
 const ALL_COUNTRIES = ['Malaysia','Singapore','Indonesia','Thailand','Brunei','Cambodia','Vietnam','Myanmar','Philippines','India','Pakistan','Bangladesh','China','Japan','South Korea','Hong Kong','Taiwan','United Kingdom','United States','Australia','United Arab Emirates','Saudi Arabia'];
 
+// §Amount presets per campaign category — per user spec.
+// Scholarships (e.g. Digital Futures Scholarship): 20k / 40k / 60k / 80k.
+// Endowed Chairs and Capital Projects: higher tiers.
+// Each category can have its own preset; default fallback is the standard
+// 50 / 100 / 250 / 500 / 1000 for non-campaign (Wherever Needed Most).
+const DEFAULT_AMOUNT_PRESETS = [50, 100, 250, 500, 1000];
+const AMOUNT_PRESETS_BY_CATEGORY: Record<string, number[]> = {
+  'Scholarships': [20000, 40000, 60000, 80000],
+  'Endowed Chairs': [50000, 100000, 250000, 500000],
+  'Research': [10000, 25000, 50000, 100000],
+  'Academic Programs': [5000, 10000, 25000, 50000],
+  'Student Affairs Programs': [1000, 2500, 5000, 10000],
+  'Grants': [5000, 10000, 25000, 50000],
+  'Library': [1000, 5000, 10000, 25000],
+  'Capital Projects': [50000, 100000, 250000, 500000],
+};
+
+// §ID Types — per user spec (extended): NIRC, Passport, MyKad, MyKAS, MyPR, MyTentera.
+// Format hint: NIRC/MyKad/MyKAS/MyPR/MyTentera follow YYMMDD-PB-###G (all digits).
+// Passport is free-form per passport document.
+type IdType = 'nric' | 'passport' | 'mykad' | 'mykas' | 'mypr' | 'mytentera';
+const ID_TYPES: { value: IdType; label: string; placeholder: string; isLocal: boolean }[] = [
+  { value: 'nric',      label: 'NIRC',      placeholder: 'YYMMDD-PB-###G (e.g. 901234-56-7890)', isLocal: true  },
+  { value: 'passport',  label: 'Passport',  placeholder: 'As per passport document',            isLocal: false },
+  { value: 'mykad',     label: 'MyKad',     placeholder: 'YYMMDD-PB-###G (e.g. 901234-56-7890)', isLocal: true  },
+  { value: 'mykas',     label: 'MyKAS',     placeholder: 'YYMMDD-PB-###G (e.g. 901234-56-7890)', isLocal: false },
+  { value: 'mypr',      label: 'MyPR',      placeholder: 'YYMMDD-PB-###G (e.g. 901234-56-7890)', isLocal: false },
+  { value: 'mytentera', label: 'MyTentera', placeholder: 'YYMMDD-PB-###G (e.g. 901234-56-7890)', isLocal: true  },
+];
+
+// §TIN defaults per user spec — applied automatically when TIN is left blank.
+//   Local (NIRC/MyKad/MyTentera):         EI00000000010
+//   Passport / MyKAS / MyPR:              EI00000000020
+//   Malaysian Co./NGO / State/Gov:        EI00000000020 (default if empty)
+//   Non-Malaysian Co.:                    EI00000000040 (pre-filled, disabled)
+const TIN_DEFAULT_LOCAL = 'EI00000000010';
+const TIN_DEFAULT_INTL  = 'EI00000000020';
+const TIN_DEFAULT_CO    = 'EI00000000020';
+const TIN_DEFAULT_NONMY = 'EI00000000040';
+
+// §TIN validation REST API signature — per user spec.
+//   GET /api/v1.0/taxpayer/validate/{tin}?idType={idType}&idValue={idValue}
+// Triggered on blur / full-number entry (like Mastercard Luhn check).
+// Returns { valid: boolean, status: 'verified' | 'invalid' | 'pending' }.
+function validateTinFormat(tin: string): boolean {
+  // Mock Luhn-style check: must start with 'EI' followed by exactly 11 digits.
+  return /^EI\d{11}$/.test(tin);
+}
+
+// §Mandatory balloon tooltip — shown on hover over the (i) badge for either/or fields.
+// Sibling-redundant: if either field is filled, the other is no longer mandatory.
+function EitherOrMandatoryBadge({ siblingLabel }: { siblingLabel: string }) {
+  return (
+    <span className="relative inline-flex group">
+      <span
+        className="w-3 h-3 rounded-full border border-red-400 text-red-500 text-[8px] flex items-center justify-center cursor-help ml-1"
+        title="Either/or mandatory field"
+      >
+        <span className="font-bold leading-none">i</span>
+      </span>
+      {/* Hover balloon tooltip */}
+      <span className="absolute left-full ml-2 top-0 z-50 hidden group-hover:block w-56 p-2 bg-red-50 border border-red-300 rounded-md text-[9px] text-red-900 leading-relaxed shadow-lg">
+        <strong>Either/or field — mandatory.</strong> Enter this field or <em>{siblingLabel}</em>. If one is filled, the other becomes optional.
+      </span>
+    </span>
+  );
+}
+
 interface FocalPerson { name: string; position: string; phone: string; email: string; }
 interface Campaign { name: string; progress: number; focal: FocalPerson; }
 
@@ -87,6 +155,11 @@ export function WFContribution() {
   const [selectedCampaign, setSelectedCampaign] = useState<string | null>(null);
   const [showZakatRedirect, setShowZakatRedirect] = useState(false);
 
+  // §Wherever Needed Most — "Current Priority Campaign" picks.
+  // User selects exactly 3 campaigns from across all categories. Funds are
+  // allocated across these three priorities based on institutional need.
+  const [priorityCampaigns, setPriorityCampaigns] = useState<string[]>([]);
+
   // §2 Amount & Frequency
   const [amount, setAmount] = useState(100);
   const [frequency, setFrequency] = useState('one-off');
@@ -97,8 +170,10 @@ export function WFContribution() {
   const [isAlumni, setIsAlumni] = useState(false);
   const [alumniSignedIn, setAlumniSignedIn] = useState(false);
   const [title, setTitle] = useState(''); const [fullName, setFullName] = useState('');
-  const [idType, setIdType] = useState<'nric'|'passport'|'army'>('nric'); const [idNumber, setIdNumber] = useState('');
+  const [idType, setIdType] = useState<IdType>('nric'); const [idNumber, setIdNumber] = useState('');
   const [tinNumber, setTinNumber] = useState(''); const [countryCode, setCountryCode] = useState('+60');
+  // §TIN validation state — mock the REST API result on full-number entry.
+  const [tinValidation, setTinValidation] = useState<'idle' | 'verifying' | 'valid' | 'invalid'>('idle');
   const [contactNo, setContactNo] = useState(''); const [email, setEmail] = useState('');
   const [addrLine1, setAddrLine1] = useState(''); const [addrLine2, setAddrLine2] = useState('');
   const [postcode, setPostcode] = useState(''); const [city, setCity] = useState(''); const [state, setState] = useState(''); const [country, setCountry] = useState('Malaysia');
@@ -132,6 +207,23 @@ export function WFContribution() {
   // T&C checkbox
   const [agreedToTC, setAgreedToTC] = useState(false);
   const [showTCModal, setShowTCModal] = useState(false);
+
+  // §Help tab — contact fundraising modal (3 kinds: email / virtual / visit).
+  // Each opens an email-composer with preset title + body. BOTH the user's
+  // email AND the body are editable (user can amend details before sending).
+  // On submit, a thank-you note is shown followed by a 0–10 NPS rating.
+  const [helpContactModal, setHelpContactModal] = useState<{ kind: string; title: string; body: string } | null>(null);
+  const [helpContactEmail, setHelpContactEmail] = useState('');
+  const [helpContactBody, setHelpContactBody] = useState('');
+  const [helpThankYouVisible, setHelpThankYouVisible] = useState(false);
+  const [helpNpsScore, setHelpNpsScore] = useState<number | null>(null);
+  const [helpNpsSubmitted, setHelpNpsSubmitted] = useState(false);
+
+  // §Idle pulse — gold "✦ help" indicator. Triggers when user has been idle
+  // for 30–45 seconds OR has switched campaign categories more than 10 times
+  // without committing to one. The Help tab label pulses gold for ~2 seconds.
+  const [helpPulseActive, setHelpPulseActive] = useState(false);
+  const [categoryChangeCount, setCategoryChangeCount] = useState(0);
 
   // Blue gateway
   const [showGateway, setShowGateway] = useState(false);
@@ -167,22 +259,141 @@ export function WFContribution() {
     } catch (e) {}
   }, []);
 
+  // §When the campaign category changes, auto-reset the amount to the first
+  // preset value for that category (e.g. Scholarships → 20000).
+  useEffect(() => {
+    if (supportType === 'campaign' && selectedCategory) {
+      const presets = AMOUNT_PRESETS_BY_CATEGORY[selectedCategory] ?? DEFAULT_AMOUNT_PRESETS;
+      setAmount(presets[0]);
+    }
+  }, [supportType, selectedCategory]);
+
+  // §Idle pulse trigger — fires when the user has been idle for 30–45 seconds
+  // on the Support tab without committing to a category, OR when the user has
+  // switched categories more than 10 times. The Help tab label pulses gold
+  // for ~2 seconds to draw attention. Any user interaction resets the timer.
+  useEffect(() => {
+    if (activeTab !== 'support') return;
+    if (helpPulseActive) return;
+    let idleTimer: ReturnType<typeof setTimeout> | null = null;
+    const triggerPulse = () => {
+      setHelpPulseActive(true);
+      setTimeout(() => setHelpPulseActive(false), 2000); // pulse for ~2 seconds
+    };
+    const resetIdle = () => {
+      if (idleTimer) clearTimeout(idleTimer);
+      // Random 30–45s idle window.
+      const delay = 30000 + Math.floor(Math.random() * 15000);
+      idleTimer = setTimeout(triggerPulse, delay);
+    };
+    resetIdle();
+    const events = ['mousedown', 'keydown', 'touchstart', 'scroll'];
+    events.forEach(e => window.addEventListener(e, resetIdle));
+    return () => {
+      if (idleTimer) clearTimeout(idleTimer);
+      events.forEach(e => window.removeEventListener(e, resetIdle));
+    };
+  }, [activeTab, helpPulseActive]);
+
+  // §Category-change-count pulse — if the user switches campaign categories
+  // more than 10 times without committing (i.e. without selecting a campaign),
+  // pulse the Help tab gold once.
+  useEffect(() => {
+    if (categoryChangeCount > 10 && !helpPulseActive) {
+      setHelpPulseActive(true);
+      const t = setTimeout(() => setHelpPulseActive(false), 2000);
+      // Reset the counter so the user gets fresh allowance.
+      setCategoryChangeCount(0);
+      return () => clearTimeout(t);
+    }
+  }, [categoryChangeCount, helpPulseActive]);
+
+  // §Mock TIN validation — fires on blur (i.e. when user finishes entering
+  // the full TIN). Mirrors the Luhn-check pattern used for Mastercard.
+  // Real backend call (per user spec):
+  //   GET /api/v1.0/taxpayer/validate/{tin}?idType={idType}&idValue={idValue}
+  const handleTinValidation = (tin: string, _idType: string, _idValue: string) => {
+    if (!tin || tin.length < 4) { setTinValidation('idle'); return; }
+    setTinValidation('verifying');
+    setTimeout(() => {
+      setTinValidation(validateTinFormat(tin) ? 'valid' : 'invalid');
+    }, 800);
+  };
+
   const fmtTimer = (s: number) => `${String(Math.floor(s/60)).padStart(2,'0')} min ${String(s%60).padStart(2,'0')} sec`;
   const isRecurring = frequency !== 'one-off';
   const recurringTotal = isRecurring ? amount * recurringCount : amount;
   const freqLabel = FREQUENCIES.find(f => f.value === frequency)?.label ?? 'Once-Off';
   const activeCampaigns = selectedCategory ? (CAMPAIGNS_BY_CATEGORY[selectedCategory] ?? []) : [];
+  // §Flattened list of ALL campaigns across ALL categories — used by the
+  // "Wherever Needed Most → Support Priority Campaign" picker so the user can
+  // select any 3 campaigns regardless of which category they sit under.
+  const allCampaignsFlat = Object.entries(CAMPAIGNS_BY_CATEGORY).flatMap(
+    ([category, list]) => list.map(c => ({ name: c.name, category, progress: c.progress, focal: c.focal }))
+  );
   const donorDisplayName = donorType === 'anonymous' ? 'Anonymous' : donorType === 'individual' ? (fullName || 'Individual') : companyType === 'malaysian' ? (companyName || 'Malaysian Company') : companyType === 'government' ? (govName || 'Government') : (intlCompanyName || 'International Company');
   const getSupportLabel = () => supportType === 'where-needed' ? 'Give Wherever Most Needed' : (selectedCampaign ?? selectedCategory ?? 'Campaign');
   const ctaText = () => { const a = `MYR ${amount.toFixed(2)}`; return !isRecurring ? `Proceed to Contribution — ${a}` : `Proceed to Contribution — ${a}/${frequency === 'monthly' ? 'month' : frequency === 'quarterly' ? 'quarter' : 'year'} × ${recurringCount} = MYR ${recurringTotal.toFixed(2)}`; };
+
+  // §Whether to show full or minimal fields based on tax exemption checkbox.
+  // (Declared here so the mandatory helpers below can reference it.)
+  const showFullFields = requestTaxReceipt;
+
+  // §Amount presets — depend on selected campaign category.
+  const amountPresets = (supportType === 'campaign' && selectedCategory)
+    ? (AMOUNT_PRESETS_BY_CATEGORY[selectedCategory] ?? DEFAULT_AMOUNT_PRESETS)
+    : DEFAULT_AMOUNT_PRESETS;
+
+  // §TIN default per selected ID type — applies when TIN field is left blank.
+  const tinDefaultForIdType = (it: IdType): string => {
+    switch (it) {
+      case 'nric':      return TIN_DEFAULT_LOCAL; // EI00000000010
+      case 'mykad':     return TIN_DEFAULT_LOCAL; // EI00000000010
+      case 'mytentera': return TIN_DEFAULT_LOCAL; // EI00000000010
+      case 'passport':  return TIN_DEFAULT_INTL;  // EI00000000020
+      case 'mykas':     return TIN_DEFAULT_INTL;  // EI00000000020
+      case 'mypr':      return TIN_DEFAULT_INTL;  // EI00000000020
+    }
+  };
+
+  // §Effective TIN value displayed in the input — when user has not typed
+  // anything, the default applies (placeholder-like, but as actual value).
+  const effectiveTin = tinNumber || tinDefaultForIdType(idType);
+
+  // §Selective-mandatory helpers — if either field has a value, the other
+  // is no longer mandatory. Returns true if this field is currently required
+  // (i.e. required AND user has not yet satisfied the either/or).
+  const individualIdMandatory  = showFullFields && !idNumber && !tinNumber;
+  const individualTinMandatory  = showFullFields && !idNumber && !tinNumber;
+  const coTinMandatory         = showFullFields && !companyTIN && !brnNew;
+  const coBrnMandatory         = showFullFields && !companyTIN && !brnNew;
+  const govTinMandatory         = showFullFields && !companyTIN && !brnNew;
+  const govBrnMandatory         = showFullFields && !companyTIN && !brnNew;
+
+  // §No-tax-receipt scenario: per user spec, name + email + contact person are
+  // ALL OPTIONAL by default. They become MANDATORY ONLY when the "Sign me up
+  // for news and updates" checkbox is ticked. The same rule applies to all
+  // donor types: Individual, Malaysian Co./NGO, Government/State, Non-Malaysian.
+  // (In the tax-receipt scenario, the tax-fields mandatory rules apply instead.)
+  const newsletterMandatory = !showFullFields && newsletter;
+
+  // Per-donor-type "news & updates" mandatory flags.
+  const individualNameMandatory  = newsletterMandatory;            // individual: name + email
+  const individualEmailMandatory = newsletterMandatory;
+  const coNameMandatory          = newsletterMandatory;            // malaysian co: company name + contact + email
+  const coContactMandatory       = newsletterMandatory;
+  const coEmailMandatory         = newsletterMandatory;
+  const govNameMandatory         = newsletterMandatory;            // government: gov name + contact + email
+  const govContactMandatory      = newsletterMandatory;
+  const govEmailMandatory        = newsletterMandatory;
+  const intlNameMandatory        = newsletterMandatory;           // non-malaysian: company name + contact + email
+  const intlContactMandatory     = newsletterMandatory;
+  const intlEmailMandatory       = newsletterMandatory;
 
   const handleAlumniSignIn = () => { alert('Wireframe: Entra ID SSO.'); setAlumniSignedIn(true); setTitle('Mr.'); setFullName('Ahmad Faisal bin Ismail'); setIdType('nric'); setIdNumber('901234-56-7890'); setCountryCode('+60'); setContactNo('12-345 6789'); setEmail('ahmad.faisal@petronas.com'); setAddrLine1('Block C, Level 8'); setAddrLine2('Permata Sapura, KLCC'); setPostcode('50088'); setCity('Kuala Lumpur'); setState('Kuala Lumpur'); setCountry('Malaysia'); };
 
   const processPayment = () => { setShowLoading(true); setTimeout(() => { setShowLoading(false); setPaymentResult('success'); }, 3500); };
   const resetPayment = () => { setShowGateway(false); setShowLoading(false); setPaymentResult(null); setGatewayTimer(900); };
-
-  // Whether to show full or minimal fields based on tax exemption
-  const showFullFields = requestTaxReceipt;
 
   return (
     <div className="space-y-6">
@@ -191,7 +402,33 @@ export function WFContribution() {
       <div className="flex items-center justify-between p-3 bg-muted/30 border rounded-lg"><div className="flex items-center gap-2"><Badge variant="outline" className="font-mono text-[10px]">GC005</Badge><span className="text-[10px] text-muted-foreground">Donation Session Reference:</span><code className="text-xs font-mono font-semibold">{sessionId}</code></div><div className="text-[9px] text-muted-foreground">Form expires in 24 hours.</div></div>
 
       <Tabs value={activeTab} onValueChange={v => setActiveTab(v as any)}>
-        <TabsList className="w-full justify-start flex-wrap h-auto gap-1"><TabsTrigger value="support" className="text-[11px]">1. Support</TabsTrigger><TabsTrigger value="manage" className="text-[11px]">2. Manage My Donation</TabsTrigger><TabsTrigger value="help" className="text-[11px]">3. Help</TabsTrigger></TabsList>
+        <TabsList className="w-full justify-start flex-wrap h-auto gap-1">
+          <TabsTrigger value="support" className="text-[11px]">1. Support</TabsTrigger>
+          <TabsTrigger value="manage" className="text-[11px]">2. Manage My Donation</TabsTrigger>
+          <TabsTrigger
+            value="help"
+            className={`text-[11px] transition-all ${
+              helpPulseActive
+                ? 'text-amber-600 font-bold ring-2 ring-amber-300 bg-amber-50 animate-pulse'
+                : ''
+            }`}
+            title={helpPulseActive ? 'Not sure? We can help.' : undefined}
+            onClick={() => {
+              // §Reset the pulse when user actually views the Help tab.
+              setHelpPulseActive(false);
+            }}
+          >
+            {helpPulseActive ? (
+              <span className="flex items-center gap-1">
+                <span className="text-amber-500">✦</span>
+                <span>help</span>
+                <span className="text-amber-500">✦</span>
+              </span>
+            ) : (
+              <span>3. Help</span>
+            )}
+          </TabsTrigger>
+        </TabsList>
 
         {/* ============ TAB 1 — SUPPORT ============ */}
         <TabsContent value="support" className="space-y-4">
@@ -203,8 +440,28 @@ export function WFContribution() {
                 <Card className="border-2 border-emerald-200"><CardHeader className="pb-2"><CardTitle className="text-sm flex items-center gap-2"><span className="w-6 h-6 rounded-full bg-emerald-600 text-white flex items-center justify-center text-[10px] font-bold">1</span>I want to support:</CardTitle></CardHeader>
                   <CardContent className="space-y-3">
                     <div className="grid md:grid-cols-2 gap-3">
-                      <div className={`border-2 rounded-lg p-4 cursor-pointer transition-all ${supportType === 'where-needed' ? 'border-emerald-400 bg-emerald-50/50 ring-2 ring-emerald-200' : 'hover:bg-muted/30'}`} onClick={() => { setSupportType('where-needed'); setSelectedCategory(null); setSelectedCampaign(null); }}>
-                        <div className="flex items-center gap-2"><input type="radio" checked={supportType === 'where-needed'} onChange={() => setSupportType('where-needed')} className="w-4 h-4 accent-emerald-600" /><span className="text-xs font-semibold">Wherever Needed Most</span></div><p className="text-[10px] text-muted-foreground mt-1">UTP&apos;s highest-priority needs</p>
+                      {/* §"Wherever Needed Most" radio card — with (i) hover balloon
+                          that explains the fund-allocation policy. */}
+                      <div className={`border-2 rounded-lg p-4 cursor-pointer transition-all relative ${supportType === 'where-needed' ? 'border-emerald-400 bg-emerald-50/50 ring-2 ring-emerald-200' : 'hover:bg-muted/30'}`} onClick={() => { setSupportType('where-needed'); setSelectedCategory(null); setSelectedCampaign(null); }}>
+                        <div className="flex items-center gap-2">
+                          <input type="radio" checked={supportType === 'where-needed'} onChange={() => setSupportType('where-needed')} className="w-4 h-4 accent-emerald-600" />
+                          <span className="text-xs font-semibold">Wherever Needed Most</span>
+                          {/* (i) hover balloon — fund-allocation policy. */}
+                          <span
+                            className="relative inline-flex group"
+                            onClick={(e) => e.stopPropagation()}
+                          >
+                            <span
+                              className="w-3.5 h-3.5 rounded-full border border-muted-foreground/40 flex items-center justify-center text-[9px] text-muted-foreground font-bold cursor-help"
+                              title="What is this?"
+                              aria-label="What is this?"
+                            >i</span>
+                            <span className="absolute left-full ml-2 top-0 z-50 hidden group-hover:block w-64 p-2.5 bg-blue-50 border border-blue-200 rounded-md text-[9px] text-blue-900 leading-relaxed shadow-lg">
+                              <strong>Fund allocation policy.</strong> Funds go to the Current institutional priority and are distributed according to identified need across UTP&apos;s top three funding priorities.
+                            </span>
+                          </span>
+                        </div>
+                        <p className="text-[10px] text-muted-foreground mt-1">UTP&apos;s highest-priority needs</p>
                       </div>
                       <div className={`border-2 rounded-lg p-4 cursor-pointer transition-all ${supportType === 'campaign' ? 'border-emerald-400 bg-emerald-50/50 ring-2 ring-emerald-200' : 'hover:bg-muted/30'}`} onClick={() => setSupportType('campaign')}>
                         <div className="flex items-center gap-2"><input type="radio" checked={supportType === 'campaign'} onChange={() => setSupportType('campaign')} className="w-4 h-4 accent-emerald-600" /><span className="text-xs font-semibold">Specific Area / Campaign</span></div><p className="text-[10px] text-muted-foreground mt-1">Direct your contribution</p>
@@ -214,7 +471,7 @@ export function WFContribution() {
                       <div className="border rounded-lg p-3 bg-muted/20 space-y-3">
                         <div><Label className="text-[10px] text-muted-foreground">Select an area:</Label>
                           <div className="grid grid-cols-2 md:grid-cols-4 gap-2 mt-2">
-                            {Object.keys(CAMPAIGNS_BY_CATEGORY).map(cat => <button key={cat} onClick={() => { setSelectedCategory(cat); setSelectedCampaign(null); }} className={`px-3 py-2 rounded-md text-[10px] border transition-colors ${selectedCategory === cat ? 'bg-emerald-600 text-white border-emerald-600' : 'hover:bg-muted/50'}`}>{cat}</button>)}
+                            {Object.keys(CAMPAIGNS_BY_CATEGORY).map(cat => <button key={cat} onClick={() => { setSelectedCategory(cat); setSelectedCampaign(null); setCategoryChangeCount(c => c + 1); }} className={`px-3 py-2 rounded-md text-[10px] border transition-colors ${selectedCategory === cat ? 'bg-emerald-600 text-white border-emerald-600' : 'hover:bg-muted/50'}`}>{cat}</button>)}
                           </div>
                           {/* Zakat moved under "Select an area" */}
                           <div className="mt-2">
@@ -247,7 +504,7 @@ export function WFContribution() {
                 <Card className="border-2 border-emerald-200"><CardHeader className="pb-2"><CardTitle className="text-sm flex items-center gap-2"><span className="w-6 h-6 rounded-full bg-emerald-600 text-white flex items-center justify-center text-[10px] font-bold">2</span>Amount &amp; Frequency</CardTitle></CardHeader>
                   <CardContent className="space-y-4">
                     <div className="flex items-center gap-3 flex-wrap">
-                      <div className="flex gap-1.5">{[50,100,250,500,1000].map(p => <button key={p} onClick={() => setAmount(p)} className={`px-3 py-1.5 text-[10px] border rounded-md ${amount === p ? 'bg-emerald-600 text-white border-emerald-600' : 'hover:bg-muted/50'}`}>RM {p}</button>)}</div>
+                      <div className="flex gap-1.5 flex-wrap">{amountPresets.map(p => <button key={p} onClick={() => setAmount(p)} className={`px-3 py-1.5 text-[10px] border rounded-md ${amount === p ? 'bg-emerald-600 text-white border-emerald-600' : 'hover:bg-muted/50'}`}>RM {p.toLocaleString()}</button>)}</div>
                       <Input type="number" min={1} value={amount} onChange={e => setAmount(Math.max(0, Number(e.target.value)))} className="h-9 text-sm font-semibold w-28" />
                     </div>
                     <div><Label className="text-[10px] text-muted-foreground mb-1.5 block">Frequency</Label>
@@ -301,18 +558,81 @@ export function WFContribution() {
                         {/* Minimal: Title + Name + Email (always shown) */}
                         <div className="grid md:grid-cols-3 gap-3">
                           <div><Label className="text-[10px] text-muted-foreground">Title</Label><select value={title} onChange={e => setTitle(e.target.value)} className="w-full h-9 text-[11px] border rounded-md px-2 mt-1 bg-white"><option value="">Select</option>{TITLES.map(t => <option key={t} value={t}>{t}</option>)}</select></div>
-                          <div className="md:col-span-2"><Label className="text-[10px] text-muted-foreground">Full Name</Label><Input value={fullName} onChange={e => setFullName(e.target.value)} className="h-9 text-[11px] mt-1" placeholder="As per NRIC/Passport" /></div>
+                          <div className="md:col-span-2">
+                            <Label className="text-[10px] text-muted-foreground">
+                              Full Name (As per NIRC/Passport/MyKad/MyKAS/MyPR)
+                              {individualNameMandatory && !fullName && <span className="text-red-500 ml-0.5">*</span>}
+                            </Label>
+                            <Input value={fullName} onChange={e => setFullName(e.target.value)} className={`h-9 text-[11px] mt-1 ${individualNameMandatory && !fullName ? 'border-red-400 focus:border-red-500' : ''}`} placeholder="As per NIRC/Passport/MyKad/MyKAS/MyPR" />
+                            {individualNameMandatory && !fullName && <p className="text-[8px] text-red-600 mt-0.5">Mandatory because &quot;Sign me up for news and updates&quot; is ticked.</p>}
+                          </div>
                         </div>
-                        <div><Label className="text-[10px] text-muted-foreground">Email</Label><Input type="email" value={email} onChange={e => setEmail(e.target.value)} className="h-9 text-[11px] mt-1" placeholder="your@email.com" /></div>
+                        <div>
+                          <Label className="text-[10px] text-muted-foreground">
+                            Email
+                            {individualEmailMandatory && !email && <span className="text-red-500 ml-0.5">*</span>}
+                          </Label>
+                          <Input type="email" value={email} onChange={e => setEmail(e.target.value)} className={`h-9 text-[11px] mt-1 ${individualEmailMandatory && !email ? 'border-red-400 focus:border-red-500' : ''}`} placeholder="your@email.com" />
+                          {individualEmailMandatory && !email && <p className="text-[8px] text-red-600 mt-0.5">Mandatory because &quot;Sign me up for news and updates&quot; is ticked.</p>}
+                        </div>
 
                         {/* Full fields — only if tax exemption is checked */}
                         {showFullFields && (
                           <div className="space-y-3 pt-2 border-t border-emerald-200">
-                            <div className="text-[9px] text-emerald-700 font-medium">Tax exemption details:</div>
+                            <div className="text-[9px] text-emerald-700 font-medium">Tax exemption details (selective mandatory: NIRC <em>or</em> TIN — either/or or both):</div>
                             <div className="grid md:grid-cols-3 gap-3">
-                              <div><Label className="text-[10px] text-muted-foreground">ID Type</Label><select value={idType} onChange={e => setIdType(e.target.value as any)} className="w-full h-9 text-[11px] border rounded-md px-2 mt-1 bg-white"><option value="nric">NRIC</option><option value="passport">Passport</option><option value="army">Army No.</option></select></div>
-                              <div><Label className="text-[10px] text-muted-foreground">ID Number</Label><Input value={idNumber} onChange={e => setIdNumber(e.target.value)} className="h-9 text-[11px] mt-1" /></div>
-                              <div><Label className="text-[10px] text-muted-foreground">TIN (optional)</Label><Input value={idType === 'passport' && !tinNumber ? 'EI00000000020' : tinNumber} onChange={e => setTinNumber(e.target.value)} className="h-9 text-[11px] mt-1" /></div>
+                              <div>
+                                <Label className="text-[10px] text-muted-foreground">
+                                  ID Type
+                                </Label>
+                                <select value={idType} onChange={e => { setIdType(e.target.value as IdType); setTinValidation('idle'); }} className="w-full h-9 text-[11px] border rounded-md px-2 mt-1 bg-white">
+                                  {ID_TYPES.map(t => <option key={t.value} value={t.value}>{t.label}</option>)}
+                                </select>
+                              </div>
+                              <div>
+                                <Label className="text-[10px] text-muted-foreground">
+                                  ID Number
+                                  {individualIdMandatory && <span className="text-red-500 ml-0.5">*</span>}
+                                  {individualIdMandatory && <EitherOrMandatoryBadge siblingLabel="TIN" />}
+                                </Label>
+                                <Input
+                                  value={idNumber}
+                                  onChange={e => setIdNumber(e.target.value)}
+                                  className={`h-9 text-[11px] mt-1 ${individualIdMandatory ? 'border-red-400 focus:border-red-500' : ''}`}
+                                  placeholder={ID_TYPES.find(t => t.value === idType)?.placeholder ?? ''}
+                                />
+                                <p className="text-[8px] text-muted-foreground mt-0.5">
+                                  {ID_TYPES.find(t => t.value === idType)?.isLocal
+                                    ? 'Format: YYMMDD-PB-###G (all digits)'
+                                    : 'Format: per passport document'}
+                                </p>
+                              </div>
+                              <div>
+                                <Label className="text-[10px] text-muted-foreground">
+                                  TIN
+                                  {individualTinMandatory && <span className="text-red-500 ml-0.5">*</span>}
+                                  {individualTinMandatory && <EitherOrMandatoryBadge siblingLabel="ID Number" />}
+                                </Label>
+                                <div className="relative mt-1">
+                                  <Input
+                                    value={effectiveTin}
+                                    onChange={e => { setTinNumber(e.target.value); setTinValidation('idle'); }}
+                                    onBlur={() => handleTinValidation(effectiveTin, idType, idNumber)}
+                                    className={`h-9 text-[11px] ${individualTinMandatory ? 'border-red-400 focus:border-red-500' : ''} ${tinValidation === 'valid' ? 'pr-7 border-emerald-400' : ''} ${tinValidation === 'invalid' ? 'pr-7 border-red-400' : ''}`}
+                                    placeholder="EI + 11 digits (e.g. EI00000000010)"
+                                  />
+                                  {/* TIN validation status indicator */}
+                                  {tinValidation === 'verifying' && <span className="absolute right-2 top-2.5 text-[9px] text-amber-600">···</span>}
+                                  {tinValidation === 'valid' && <span className="absolute right-2 top-2 text-emerald-600 text-[11px] font-bold">{'\u2713'}</span>}
+                                  {tinValidation === 'invalid' && <span className="absolute right-2 top-2 text-red-600 text-[11px] font-bold">{'\u2715'}</span>}
+                                </div>
+                                <p className="text-[8px] text-muted-foreground mt-0.5">Default if blank: {tinDefaultForIdType(idType)} (auto-applied)</p>
+                                <p className="text-[8px] text-muted-foreground">REST: <code className="font-mono">GET /api/v1.0/taxpayer/validate/{'{tin}'}?idType=...</code></p>
+                              </div>
+                            </div>
+                            {/* §Fine note — remaining fields are optional. */}
+                            <div className="text-[9px] text-muted-foreground italic bg-muted/20 border-l-2 border-muted-foreground/30 px-2.5 py-1.5 leading-relaxed">
+                              The fields below are optional. If you&apos;d like to receive relevant updates and communications from UTP in the future, feel free to provide your details where applicable.
                             </div>
                             <div className="grid md:grid-cols-3 gap-3">
                               <div><Label className="text-[10px] text-muted-foreground">Country Code</Label><select value={countryCode} onChange={e => setCountryCode(e.target.value)} className="w-full h-9 text-[11px] border rounded-md px-2 mt-1 bg-white">{COUNTRY_CODES.map(cc => <option key={cc} value={cc}>{cc}</option>)}</select></div>
@@ -331,28 +651,79 @@ export function WFContribution() {
                           {[{v:'malaysian',l:'Malaysian Co. / NGO'},{v:'government',l:'Government / State'},{v:'non-malaysian',l:'Non-Malaysian Co.'}].map(o => <button key={o.v} onClick={() => setCompanyType(o.v as any)} className={`px-3 py-2 rounded-md text-[10px] border transition-colors ${companyType === o.v ? 'bg-emerald-600 text-white border-emerald-600' : 'hover:bg-muted/50'}`}>{o.l}</button>)}
                         </div>
 
-                        {/* Minimal: Company name + BRN + Primary contact + Email */}
+                        {/* Minimal: Company name + Email mandatory. Primary Contact Name optional
+                            (becomes mandatory if newsletter checkbox is ticked). */}
                         {companyType === 'malaysian' && (
                           <div className="space-y-3">
                             <div className="grid md:grid-cols-2 gap-3">
-                              <div><Label className="text-[10px] text-muted-foreground">Company Name (SSM/ROS)</Label><Input value={companyName} onChange={e => setCompanyName(e.target.value)} className="h-9 text-[11px] mt-1" /></div>
-                              <div><Label className="text-[10px] text-muted-foreground">BRN New (12)</Label><Input value={brnNew} onChange={e => setBrnNew(e.target.value)} className="h-9 text-[11px] mt-1" /></div>
+                              <div>
+                                <Label className="text-[10px] text-muted-foreground">
+                                  Company Name (SSM/ROS)
+                                  {coNameMandatory && !companyName && <span className="text-red-500 ml-0.5">*</span>}
+                                </Label>
+                                <Input value={companyName} onChange={e => setCompanyName(e.target.value)} className={`h-9 text-[11px] mt-1 ${coNameMandatory && !companyName ? 'border-red-400 focus:border-red-500' : ''}`} />
+                                {coNameMandatory && !companyName && <p className="text-[8px] text-red-600 mt-0.5">Mandatory because &quot;Sign me up for news and updates&quot; is ticked.</p>}
+                              </div>
+                              <div>
+                                <Label className="text-[10px] text-muted-foreground">
+                                  BRN New (12)
+                                  {showFullFields && coBrnMandatory && <span className="text-red-500 ml-0.5">*</span>}
+                                  {showFullFields && coBrnMandatory && <EitherOrMandatoryBadge siblingLabel="TIN" />}
+                                </Label>
+                                <Input value={brnNew} onChange={e => setBrnNew(e.target.value)} className={`h-9 text-[11px] mt-1 ${showFullFields && coBrnMandatory ? 'border-red-400 focus:border-red-500' : ''}`} />
+                              </div>
                             </div>
                             <div className="grid md:grid-cols-2 gap-3">
-                              <div><Label className="text-[10px] text-muted-foreground">Primary Contact Name</Label><Input value={primaryContactName} onChange={e => setPrimaryContactName(e.target.value)} className="h-9 text-[11px] mt-1" /></div>
-                              <div><Label className="text-[10px] text-muted-foreground">Email (multi, separated by ;)</Label><Input type="email" value={companyEmail} onChange={e => setCompanyEmail(e.target.value)} className="h-9 text-[11px] mt-1" placeholder="email1@co.com; email2@co.com" /></div>
+                              <div>
+                                <Label className="text-[10px] text-muted-foreground">
+                                  Primary Contact Name
+                                  {coContactMandatory && <span className="text-red-500 ml-0.5">*</span>}
+                                </Label>
+                                <Input value={primaryContactName} onChange={e => setPrimaryContactName(e.target.value)} className={`h-9 text-[11px] mt-1 ${coContactMandatory ? 'border-red-400 focus:border-red-500' : ''}`} />
+                                {coContactMandatory && <p className="text-[8px] text-red-600 mt-0.5">Mandatory because &quot;Sign me up for news and updates&quot; is ticked.</p>}
+                              </div>
+                              <div>
+                                <Label className="text-[10px] text-muted-foreground">
+                                  Email (multi, separated by ;)
+                                  {coEmailMandatory && !companyEmail && <span className="text-red-500 ml-0.5">*</span>}
+                                </Label>
+                                <Input type="email" value={companyEmail} onChange={e => setCompanyEmail(e.target.value)} className={`h-9 text-[11px] mt-1 ${coEmailMandatory && !companyEmail ? 'border-red-400 focus:border-red-500' : ''}`} placeholder="email1@co.com; email2@co.com" />
+                                {coEmailMandatory && !companyEmail && <p className="text-[8px] text-red-600 mt-0.5">Mandatory because &quot;Sign me up for news and updates&quot; is ticked.</p>}
+                              </div>
                             </div>
                             {/* Full fields if tax exemption */}
                             {showFullFields && (
                               <div className="space-y-3 pt-2 border-t border-emerald-200">
-                                <div className="text-[9px] text-emerald-700 font-medium">Tax exemption details:</div>
+                                <div className="text-[9px] text-emerald-700 font-medium">Tax exemption details (selective mandatory: TIN <em>or</em> BRN New — either/or):</div>
                                 <div className="grid md:grid-cols-4 gap-3">
                                   <div><Label className="text-[10px] text-muted-foreground">BRN Old (opt.)</Label><Input value={brnOld} onChange={e => setBrnOld(e.target.value)} className="h-9 text-[11px] mt-1" /></div>
-                                  <div><Label className="text-[10px] text-muted-foreground">TIN (C 11)</Label><Input value={companyTIN} onChange={e => setCompanyTIN(e.target.value)} className="h-9 text-[11px] mt-1" /></div>
+                                  <div>
+                                    <Label className="text-[10px] text-muted-foreground">
+                                      TIN (C 11)
+                                      {coTinMandatory && <span className="text-red-500 ml-0.5">*</span>}
+                                      {coTinMandatory && <EitherOrMandatoryBadge siblingLabel="BRN New" />}
+                                    </Label>
+                                    <div className="relative mt-1">
+                                      <Input
+                                        value={companyTIN || TIN_DEFAULT_CO}
+                                        onChange={e => { setCompanyTIN(e.target.value); setTinValidation('idle'); }}
+                                        onBlur={() => handleTinValidation(companyTIN || TIN_DEFAULT_CO, 'company', brnNew)}
+                                        className={`h-9 text-[11px] ${coTinMandatory ? 'border-red-400 focus:border-red-500' : ''} ${tinValidation === 'valid' ? 'pr-7 border-emerald-400' : ''} ${tinValidation === 'invalid' ? 'pr-7 border-red-400' : ''}`}
+                                      />
+                                      {tinValidation === 'verifying' && <span className="absolute right-2 top-2.5 text-[9px] text-amber-600">···</span>}
+                                      {tinValidation === 'valid' && <span className="absolute right-2 top-2 text-emerald-600 text-[11px] font-bold">{'\u2713'}</span>}
+                                      {tinValidation === 'invalid' && <span className="absolute right-2 top-2 text-red-600 text-[11px] font-bold">{'\u2715'}</span>}
+                                    </div>
+                                    <p className="text-[8px] text-muted-foreground mt-0.5">Default if blank: {TIN_DEFAULT_CO}</p>
+                                  </div>
                                   <div><Label className="text-[10px] text-muted-foreground">Sales Tax</Label><Input value={salesTax} onChange={e => setSalesTax(e.target.value)} className="h-9 text-[11px] mt-1" /></div>
                                   <div><Label className="text-[10px] text-muted-foreground">Service Tax</Label><Input value={serviceTax} onChange={e => setServiceTax(e.target.value)} className="h-9 text-[11px] mt-1" /></div>
                                 </div>
                                 <div><Label className="text-[10px] text-muted-foreground">SIC/MISC Code (5)</Label><Input value={sicCode} onChange={e => setSicCode(e.target.value)} className="h-9 text-[11px] mt-1 w-40" /></div>
+                                {/* §Fine note — remaining fields are optional. */}
+                                <div className="text-[9px] text-muted-foreground italic bg-muted/20 border-l-2 border-muted-foreground/30 px-2.5 py-1.5 leading-relaxed">
+                                  The fields below are optional. If you&apos;d like to receive relevant updates and communications from UTP in the future, feel free to provide your details where applicable.
+                                </div>
                                 <AddressFields prefix="company" state={state} setState={setState} country={country} setCountry={setCountry} addrLine1={addrLine1} setAddrLine1={setAddrLine1} addrLine2={addrLine2} setAddrLine2={setAddrLine2} postcode={postcode} setPostcode={setPostcode} city={city} setCity={setCity} />
                                 <Separator />
                                 <div className="grid md:grid-cols-2 gap-3">
@@ -367,16 +738,72 @@ export function WFContribution() {
 
                         {companyType === 'government' && (
                           <div className="space-y-3">
-                            <div className="p-2 bg-muted/30 rounded text-[9px] text-muted-foreground"><strong>TIN Default:</strong> EI00000000040</div>
-                            <div><Label className="text-[10px] text-muted-foreground">Name / Ministry / Dept / Agency</Label><Input value={govName} onChange={e => setGovName(e.target.value)} className="h-9 text-[11px] mt-1" /></div>
+                            {/* Same as Malaysian Co. — TIN OR BRN either/or mandatory. Default TIN if blank = EI00000000020. */}
+                            <div className="p-2 bg-muted/30 rounded text-[9px] text-muted-foreground"><strong>TIN Default if blank:</strong> {TIN_DEFAULT_CO} (auto-applied)</div>
+                            <div>
+                              <Label className="text-[10px] text-muted-foreground">
+                                Name / Ministry / Dept / Agency
+                                {govNameMandatory && !govName && <span className="text-red-500 ml-0.5">*</span>}
+                              </Label>
+                              <Input value={govName} onChange={e => setGovName(e.target.value)} className={`h-9 text-[11px] mt-1 ${govNameMandatory && !govName ? 'border-red-400 focus:border-red-500' : ''}`} />
+                              {govNameMandatory && !govName && <p className="text-[8px] text-red-600 mt-0.5">Mandatory because &quot;Sign me up for news and updates&quot; is ticked.</p>}
+                            </div>
                             <div className="grid md:grid-cols-2 gap-3">
-                              <div><Label className="text-[10px] text-muted-foreground">Registered Number</Label><Input value={govRegNo} onChange={e => setGovRegNo(e.target.value)} className="h-9 text-[11px] mt-1" /></div>
-                              <div><Label className="text-[10px] text-muted-foreground">Email (multi, separated by ;)</Label><Input type="email" value={govEmail} onChange={e => setGovEmail(e.target.value)} className="h-9 text-[11px] mt-1" placeholder="email1@gov.my; email2@gov.my" /></div>
+                              <div>
+                                <Label className="text-[10px] text-muted-foreground">
+                                  Registered Number (BRN New)
+                                  {showFullFields && govBrnMandatory && <span className="text-red-500 ml-0.5">*</span>}
+                                  {showFullFields && govBrnMandatory && <EitherOrMandatoryBadge siblingLabel="TIN" />}
+                                </Label>
+                                <Input value={brnNew} onChange={e => setBrnNew(e.target.value)} className={`h-9 text-[11px] mt-1 ${showFullFields && govBrnMandatory ? 'border-red-400 focus:border-red-500' : ''}`} />
+                              </div>
+                              <div>
+                                <Label className="text-[10px] text-muted-foreground">
+                                  Email (multi, separated by ;)
+                                  {govEmailMandatory && !govEmail && <span className="text-red-500 ml-0.5">*</span>}
+                                </Label>
+                                <Input type="email" value={govEmail} onChange={e => setGovEmail(e.target.value)} className={`h-9 text-[11px] mt-1 ${govEmailMandatory && !govEmail ? 'border-red-400 focus:border-red-500' : ''}`} placeholder="email1@gov.my; email2@gov.my" />
+                                {govEmailMandatory && !govEmail && <p className="text-[8px] text-red-600 mt-0.5">Mandatory because &quot;Sign me up for news and updates&quot; is ticked.</p>}
+                              </div>
+                            </div>
+                            {/* Contact Person Name — optional unless newsletter ticked */}
+                            <div>
+                              <Label className="text-[10px] text-muted-foreground">
+                                Contact Person Name
+                                {govContactMandatory && <span className="text-red-500 ml-0.5">*</span>}
+                              </Label>
+                              <Input value={primaryContactName} onChange={e => setPrimaryContactName(e.target.value)} className={`h-9 text-[11px] mt-1 ${govContactMandatory ? 'border-red-400 focus:border-red-500' : ''}`} />
+                              {govContactMandatory && <p className="text-[8px] text-red-600 mt-0.5">Mandatory because &quot;Sign me up for news and updates&quot; is ticked.</p>}
                             </div>
                             {showFullFields && (
                               <div className="space-y-3 pt-2 border-t border-emerald-200">
-                                <div className="text-[9px] text-emerald-700 font-medium">Tax exemption details:</div>
-                                <div><Label className="text-[10px] text-muted-foreground">Contact Number</Label><Input value={govContactNo} onChange={e => setGovContactNo(e.target.value)} className="h-9 text-[11px] mt-1" /></div>
+                                <div className="text-[9px] text-emerald-700 font-medium">Tax exemption details (selective mandatory: TIN <em>or</em> BRN New — either/or):</div>
+                                <div className="grid md:grid-cols-2 gap-3">
+                                  <div>
+                                    <Label className="text-[10px] text-muted-foreground">
+                                      TIN (C 11)
+                                      {govTinMandatory && <span className="text-red-500 ml-0.5">*</span>}
+                                      {govTinMandatory && <EitherOrMandatoryBadge siblingLabel="BRN New" />}
+                                    </Label>
+                                    <div className="relative mt-1">
+                                      <Input
+                                        value={companyTIN || TIN_DEFAULT_CO}
+                                        onChange={e => { setCompanyTIN(e.target.value); setTinValidation('idle'); }}
+                                        onBlur={() => handleTinValidation(companyTIN || TIN_DEFAULT_CO, 'government', brnNew)}
+                                        className={`h-9 text-[11px] ${govTinMandatory ? 'border-red-400 focus:border-red-500' : ''} ${tinValidation === 'valid' ? 'pr-7 border-emerald-400' : ''} ${tinValidation === 'invalid' ? 'pr-7 border-red-400' : ''}`}
+                                      />
+                                      {tinValidation === 'verifying' && <span className="absolute right-2 top-2.5 text-[9px] text-amber-600">···</span>}
+                                      {tinValidation === 'valid' && <span className="absolute right-2 top-2 text-emerald-600 text-[11px] font-bold">{'\u2713'}</span>}
+                                      {tinValidation === 'invalid' && <span className="absolute right-2 top-2 text-red-600 text-[11px] font-bold">{'\u2715'}</span>}
+                                    </div>
+                                    <p className="text-[8px] text-muted-foreground mt-0.5">Default if blank: {TIN_DEFAULT_CO}</p>
+                                  </div>
+                                  <div><Label className="text-[10px] text-muted-foreground">Contact Number</Label><Input value={govContactNo} onChange={e => setGovContactNo(e.target.value)} className="h-9 text-[11px] mt-1" /></div>
+                                </div>
+                                {/* §Fine note — remaining fields are optional. */}
+                                <div className="text-[9px] text-muted-foreground italic bg-muted/20 border-l-2 border-muted-foreground/30 px-2.5 py-1.5 leading-relaxed">
+                                  The fields below are optional. If you&apos;d like to receive relevant updates and communications from UTP in the future, feel free to provide your details where applicable.
+                                </div>
                                 <AddressFields prefix="government" state={state} setState={setState} country={country} setCountry={setCountry} addrLine1={addrLine1} setAddrLine1={setAddrLine1} addrLine2={addrLine2} setAddrLine2={setAddrLine2} postcode={postcode} setPostcode={setPostcode} city={city} setCity={setCity} />
                               </div>
                             )}
@@ -385,18 +812,49 @@ export function WFContribution() {
 
                         {companyType === 'non-malaysian' && (
                           <div className="space-y-3">
-                            <div className="p-2 bg-muted/30 rounded text-[9px] text-muted-foreground"><strong>TIN Default:</strong> EI00000000020</div>
+                            {/* TIN pre-filled with EI00000000040 and DISABLED for edit. */}
+                            <div className="p-2 bg-muted/30 rounded text-[9px] text-muted-foreground flex items-center gap-2"><strong>TIN (locked):</strong> <code className="font-mono text-emerald-700">{TIN_DEFAULT_NONMY}</code> <span className="text-[8px]">(pre-filled, cannot be edited — for non-Malaysian companies)</span></div>
                             <div className="grid md:grid-cols-2 gap-3">
-                              <div><Label className="text-[10px] text-muted-foreground">Company Name</Label><Input value={intlCompanyName} onChange={e => setIntlCompanyName(e.target.value)} className="h-9 text-[11px] mt-1" /></div>
+                              <div>
+                                <Label className="text-[10px] text-muted-foreground">
+                                  Company Name
+                                  {intlNameMandatory && !intlCompanyName && <span className="text-red-500 ml-0.5">*</span>}
+                                </Label>
+                                <Input value={intlCompanyName} onChange={e => setIntlCompanyName(e.target.value)} className={`h-9 text-[11px] mt-1 ${intlNameMandatory && !intlCompanyName ? 'border-red-400 focus:border-red-500' : ''}`} />
+                                {intlNameMandatory && !intlCompanyName && <p className="text-[8px] text-red-600 mt-0.5">Mandatory because &quot;Sign me up for news and updates&quot; is ticked.</p>}
+                              </div>
                               <div><Label className="text-[10px] text-muted-foreground">Registration / ID No.</Label><Input value={intlRegNo} onChange={e => setIntlRegNo(e.target.value)} className="h-9 text-[11px] mt-1" /></div>
                             </div>
                             <div className="grid md:grid-cols-2 gap-3">
-                              <div><Label className="text-[10px] text-muted-foreground">Primary Contact Name</Label><Input value={intlContactName} onChange={e => setIntlContactName(e.target.value)} className="h-9 text-[11px] mt-1" /></div>
-                              <div><Label className="text-[10px] text-muted-foreground">Email (multi, separated by ;)</Label><Input type="email" value={intlEmail} onChange={e => setIntlEmail(e.target.value)} className="h-9 text-[11px] mt-1" placeholder="email1@co.com; email2@co.com" /></div>
+                              <div>
+                                <Label className="text-[10px] text-muted-foreground">
+                                  Primary Contact Name
+                                  {intlContactMandatory && <span className="text-red-500 ml-0.5">*</span>}
+                                </Label>
+                                <Input value={intlContactName} onChange={e => setIntlContactName(e.target.value)} className={`h-9 text-[11px] mt-1 ${intlContactMandatory ? 'border-red-400 focus:border-red-500' : ''}`} />
+                                {intlContactMandatory && <p className="text-[8px] text-red-600 mt-0.5">Mandatory because &quot;Sign me up for news and updates&quot; is ticked.</p>}
+                              </div>
+                              <div>
+                                <Label className="text-[10px] text-muted-foreground">
+                                  Email (multi, separated by ;)
+                                  {intlEmailMandatory && !intlEmail && <span className="text-red-500 ml-0.5">*</span>}
+                                </Label>
+                                <Input type="email" value={intlEmail} onChange={e => setIntlEmail(e.target.value)} className={`h-9 text-[11px] mt-1 ${intlEmailMandatory && !intlEmail ? 'border-red-400 focus:border-red-500' : ''}`} placeholder="email1@co.com; email2@co.com" />
+                                {intlEmailMandatory && !intlEmail && <p className="text-[8px] text-red-600 mt-0.5">Mandatory because &quot;Sign me up for news and updates&quot; is ticked.</p>}
+                              </div>
                             </div>
                             {showFullFields && (
                               <div className="space-y-3 pt-2 border-t border-emerald-200">
                                 <div className="text-[9px] text-emerald-700 font-medium">Tax exemption details:</div>
+                                <div>
+                                  <Label className="text-[10px] text-muted-foreground">TIN (locked)</Label>
+                                  <Input value={TIN_DEFAULT_NONMY} disabled className="h-9 text-[11px] mt-1 bg-muted/50 cursor-not-allowed text-muted-foreground" />
+                                  <p className="text-[8px] text-muted-foreground mt-0.5">Pre-filled default for non-Malaysian companies — edit disabled.</p>
+                                </div>
+                                {/* §Fine note — remaining fields are optional. */}
+                                <div className="text-[9px] text-muted-foreground italic bg-muted/20 border-l-2 border-muted-foreground/30 px-2.5 py-1.5 leading-relaxed">
+                                  The fields below are optional. If you&apos;d like to receive relevant updates and communications from UTP in the future, feel free to provide your details where applicable.
+                                </div>
                                 <AddressFields prefix="intl" state={state} setState={setState} country={country} setCountry={setCountry} addrLine1={addrLine1} setAddrLine1={setAddrLine1} addrLine2={addrLine2} setAddrLine2={setAddrLine2} postcode={postcode} setPostcode={setPostcode} city={city} setCity={setCity} />
                                 <div className="grid md:grid-cols-3 gap-3">
                                   <div><Label className="text-[10px] text-muted-foreground">Country Code</Label><select value={intlCountryCode} onChange={e => setIntlCountryCode(e.target.value)} className="w-full h-9 text-[11px] border rounded-md px-2 mt-1 bg-white">{COUNTRY_CODES.map(cc => <option key={cc} value={cc}>{cc}</option>)}</select></div>
@@ -606,6 +1064,156 @@ export function WFContribution() {
 
         {/* ============ TAB 3 — HELP ============ */}
         <TabsContent value="help" className="space-y-4">
+          {/* §Help — Decision Support block. Two cards: (1) Not sure where to
+              give? → button returns user to Support tab with Current Priority
+              Campaign auto-selected. (2) Prefer to discuss your contribution?
+              → 3 contact buttons that open email-composer modals with preset
+              title + body + only the user's email field to fill in. */}
+          <Card className="border-2 border-emerald-200">
+            <CardHeader className="pb-2"><CardTitle className="text-sm flex items-center gap-2"><span className="w-6 h-6 rounded-full bg-emerald-600 text-white flex items-center justify-center text-[10px] font-bold">?</span>Not sure where to give?</CardTitle></CardHeader>
+            <CardContent className="space-y-3 text-[11px] leading-relaxed">
+              <p className="text-muted-foreground">Not sure where to direct your contribution? You can support UTP&apos;s <strong>Current Priority Campaign</strong>. Your contribution will be allocated across the University&apos;s three highest-priority funding needs.</p>
+              <div className="p-3 bg-emerald-50/40 border border-emerald-200 rounded-lg space-y-1.5">
+                <div className="text-[11px] font-semibold text-foreground">Why this campaign?</div>
+                <ul className="text-[10px] text-muted-foreground list-disc pl-5 space-y-0.5">
+                  <li>Current institutional priority</li>
+                  <li>Funds are distributed according to identified need</li>
+                  <li>You don&apos;t need to choose a specific fund</li>
+                </ul>
+              </div>
+              <Button
+                className="w-full bg-emerald-600 hover:bg-emerald-700 text-white h-10 text-[11px] font-semibold"
+                onClick={() => {
+                  // Returns user to Support tab with Current Priority Campaign selected.
+                  setSupportType('where-needed');
+                  setSelectedCategory(null);
+                  setSelectedCampaign(null);
+                  setActiveTab('support');
+                }}
+              >
+                Support Current Priority →
+              </Button>
+            </CardContent>
+          </Card>
+
+          <Card className="border-2 border-blue-200">
+            <CardHeader className="pb-2"><CardTitle className="text-sm flex items-center gap-2"><span className="w-6 h-6 rounded-full bg-blue-600 text-white flex items-center justify-center text-[10px] font-bold">✎</span>Prefer to discuss your contribution?</CardTitle></CardHeader>
+            <CardContent className="space-y-3 text-[11px] leading-relaxed">
+              <p className="text-muted-foreground">If you have a specific contribution planned, an offering you would like to discuss, or an opportunity to collaborate with UTP, you may contact our fundraising support focal point. They can help connect you with the appropriate University representative or change maker to discuss your intended contribution.</p>
+              <div className="grid md:grid-cols-3 gap-2">
+                <Button
+                  variant="outline"
+                  className="border-blue-300 text-blue-700 hover:bg-blue-50 h-10 text-[10px] flex flex-col items-center justify-center gap-0.5"
+                  onClick={() => {
+                    const body = `Dear UTP Fundraising Team,
+
+I would like to discuss a contribution I am planning to make to Universiti Teknologi PETRONAS.
+
+**Intended contribution / area of interest:**
+[Please describe your intended contribution, proposed amount, and any specific area, campaign, or cause you would like to support.]
+
+**Preferred contact method:**
+[ ] Email
+[ ] Mobile call
+[ ] WhatsApp
+[ ] Text message
+
+Thank you. I look forward to hearing from the team.
+
+Kind regards,
+[Name]`;
+                    setHelpContactModal({ kind: 'email', title: 'Enquiry to UTP Fundraising Team', body });
+                    setHelpContactBody(body);
+                    setHelpContactEmail('');
+                    setHelpThankYouVisible(false);
+                    setHelpNpsScore(null);
+                    setHelpNpsSubmitted(false);
+                  }}
+                >
+                  <span className="text-[11px] font-semibold">Contact our Fundraising team →</span>
+                  <span className="text-[8px] text-muted-foreground font-normal">Email us</span>
+                </Button>
+                <Button
+                  variant="outline"
+                  className="border-blue-300 text-blue-700 hover:bg-blue-50 h-10 text-[10px] flex flex-col items-center justify-center gap-0.5"
+                  onClick={() => {
+                    const body = `Dear UTP Fundraising Team,
+
+I would like to arrange a virtual meeting to discuss a potential contribution to Universiti Teknologi PETRONAS.
+
+**Preferred date / time:**
+[Insert preferred date and time]
+
+**Agenda / topic for discussion:**
+[Please describe the contribution or matters you would like to discuss.]
+
+**Preferred contact method:**
+[ ] Email
+[ ] Mobile call
+[ ] WhatsApp
+[ ] Text message
+
+Thank you. I look forward to your confirmation and discussing this further with the team.
+
+Kind regards,
+[Name]`;
+                    setHelpContactModal({ kind: 'virtual', title: 'Request a Virtual Meeting Appointment', body });
+                    setHelpContactBody(body);
+                    setHelpContactEmail('');
+                    setHelpThankYouVisible(false);
+                    setHelpNpsScore(null);
+                    setHelpNpsSubmitted(false);
+                  }}
+                >
+                  <span className="text-[11px] font-semibold">Arrange Virtual meeting appointment →</span>
+                  <span className="text-[8px] text-muted-foreground font-normal">Book a video call</span>
+                </Button>
+                <Button
+                  variant="outline"
+                  className="border-blue-300 text-blue-700 hover:bg-blue-50 h-10 text-[10px] flex flex-col items-center justify-center gap-0.5"
+                  onClick={() => {
+                    const body = `Dear UTP Fundraising Team,
+
+I would like to schedule a visit to discuss and learn more about potential contribution opportunities with Universiti Teknologi PETRONAS.
+
+**Preferred location:**
+[ ] Ipoh Campus
+[ ] KLCC CAPE Office
+
+**Preferred date / time:**
+[Insert preferred date and time]
+
+**Number of guests:**
+[Insert number]
+
+**Agenda / purpose of visit:**
+[Please describe the purpose of your visit or any specific areas you would like to discuss.]
+
+**Preferred contact method:**
+[ ] Email
+[ ] Mobile call
+[ ] WhatsApp
+[ ] Text message
+
+Thank you. I look forward to your confirmation.
+
+Kind regards,
+[Name]`;
+                    setHelpContactModal({ kind: 'visit', title: 'Schedule a Visit — Ipoh Campus or KLCC CAPE Office', body });
+                    setHelpContactBody(body);
+                    setHelpContactEmail('');
+                    setHelpThankYouVisible(false);
+                    setHelpNpsScore(null);
+                    setHelpNpsSubmitted(false);
+                  }}
+                >
+                  <span className="text-[11px] font-semibold">Schedule a visit →</span>
+                  <span className="text-[8px] text-muted-foreground font-normal">Ipoh Campus or KLCC CAPE</span>
+                </Button>
+              </div>
+            </CardContent>
+          </Card>
+
           <Card className="border-dashed"><CardHeader className="pb-2"><CardTitle className="text-sm">Help &amp; Donor Assurance</CardTitle></CardHeader>
             <CardContent className="space-y-4 text-[11px] text-muted-foreground leading-relaxed">
               <div className="p-3 bg-muted/20 border rounded-lg"><h4 className="text-[11px] font-semibold text-foreground mb-1">Audit &amp; Governance Assurance</h4><p>All contributions and payment activities are subject to UTP&apos;s appropriate audit and governance checks. Contributions are processed by Yayasan UTP (YUTP) under the institutional governance framework of Universiti Teknologi PETRONAS, a wholly owned subsidiary of PETRONAS.</p><p className="mt-1.5">UTP is accredited by MOHE, MQA, BEM, and holds ISO 9001:2015 certification. All financial transactions are subject to annual external audit.</p></div>
@@ -642,6 +1250,140 @@ export function WFContribution() {
 
       {/* Direct Debit T&C modal */}
       {showTCModal && <DirectDebitTCModal onClose={() => setShowTCModal(false)} />}
+
+      {/* §Help — Contact Fundraising email-composer modal (3 kinds: email /
+          virtual / visit). Preset title + editable body. Both the user's
+          email AND the body are editable (user can amend details before
+          sending). On submit → thank-you note → NPS rating. */}
+      {helpContactModal && (
+        <div
+          className="fixed inset-0 z-[60] flex items-center justify-center bg-black/40 backdrop-blur-sm p-4"
+          onClick={() => {
+            setHelpContactModal(null);
+            setHelpContactEmail('');
+            setHelpContactBody('');
+            setHelpThankYouVisible(false);
+            setHelpNpsScore(null);
+            setHelpNpsSubmitted(false);
+          }}
+        >
+          <div
+            className="bg-white rounded-xl shadow-2xl w-full max-w-2xl max-h-[88vh] flex flex-col"
+            onClick={e => e.stopPropagation()}
+          >
+            {/* Header */}
+            <div className="p-4 pb-3 flex items-center justify-between border-b">
+              <h3 className="text-sm font-bold">{helpContactModal.title}</h3>
+              <button
+                onClick={() => {
+                  setHelpContactModal(null);
+                  setHelpContactEmail('');
+                  setHelpContactBody('');
+                  setHelpThankYouVisible(false);
+                  setHelpNpsScore(null);
+                  setHelpNpsSubmitted(false);
+                }}
+                className="text-muted-foreground hover:text-foreground text-sm p-1"
+                aria-label="Close"
+              >{'\u2715'}</button>
+            </div>
+
+            {/* Body — user email + editable preset message */}
+            <div className="flex-1 overflow-y-auto p-4 space-y-3 text-[11px]">
+              <div>
+                <Label className="text-[10px] text-muted-foreground">Your Email <span className="text-red-500">*</span></Label>
+                <Input
+                  type="email"
+                  value={helpContactEmail}
+                  onChange={e => setHelpContactEmail(e.target.value)}
+                  placeholder="your@email.com"
+                  className="h-9 text-[11px] mt-1"
+                />
+              </div>
+              <div>
+                <Label className="text-[10px] text-muted-foreground">Message (editable)</Label>
+                <textarea
+                  value={helpContactBody}
+                  onChange={e => setHelpContactBody(e.target.value)}
+                  className="w-full mt-1 min-h-[280px] p-3 text-[10px] leading-relaxed font-mono border rounded-md resize-y bg-white focus:outline-none focus:ring-2 focus:ring-blue-200"
+                  spellCheck={false}
+                />
+                <p className="text-[9px] text-muted-foreground mt-1">
+                  Edit the placeholders in [brackets] before sending. Your email will be sent to <code className="font-mono">giving@utp.edu.my</code>.
+                </p>
+              </div>
+            </div>
+
+            {/* Footer — submit button */}
+            <div className="p-4 pt-3 border-t flex gap-2">
+              <Button
+                variant="outline"
+                className="text-[10px] flex-1 h-9"
+                onClick={() => {
+                  setHelpContactModal(null);
+                  setHelpContactEmail('');
+                  setHelpContactBody('');
+                }}
+              >
+                Cancel
+              </Button>
+              <Button
+                className="bg-blue-600 hover:bg-blue-700 text-white text-[10px] flex-1 h-9"
+                disabled={!helpContactEmail}
+                onClick={() => {
+                  // Mock submit — show thank-you note + NPS.
+                  setHelpThankYouVisible(true);
+                }}
+              >
+                Send Request
+              </Button>
+            </div>
+
+            {/* §Thank-you note + NPS — appears after submit */}
+            {helpThankYouVisible && (
+              <div className="p-4 border-t space-y-3 bg-emerald-50/30">
+                <div className="text-[11px] text-emerald-800 leading-relaxed">
+                  <strong>Thank you.</strong> We will reply back to your request in 3–5 business days at our earliest convenience.
+                </div>
+                {!helpNpsSubmitted ? (
+                  <div className="space-y-2">
+                    <div className="text-[10px] font-medium text-foreground">How likely are you to recommend UTP Giving to a friend or colleague? (0 = Not likely · 10 = Very likely)</div>
+                    <div className="flex items-center gap-1 flex-wrap">
+                      {Array.from({ length: 11 }, (_, i) => i).map(n => (
+                        <button
+                          key={n}
+                          onClick={() => setHelpNpsScore(n)}
+                          className={`w-7 h-7 rounded-md border text-[10px] font-semibold transition-colors ${
+                            helpNpsScore === n
+                              ? n >= 9 ? 'bg-emerald-500 text-white border-emerald-500'
+                                : n >= 7 ? 'bg-amber-400 text-white border-amber-400'
+                                  : 'bg-red-400 text-white border-red-400'
+                              : 'hover:bg-muted/50'
+                          }`}
+                        >
+                          {n}
+                        </button>
+                      ))}
+                    </div>
+                    <Button
+                      variant="outline"
+                      className="w-full h-8 text-[10px]"
+                      disabled={helpNpsScore === null}
+                      onClick={() => setHelpNpsSubmitted(true)}
+                    >
+                      {helpNpsScore === null ? 'Select a score to submit' : `Submit NPS — ${helpNpsScore}`}
+                    </Button>
+                  </div>
+                ) : (
+                  <div className="text-[10px] text-emerald-700 bg-white border border-emerald-200 rounded p-2">
+                    ✓ Thank you for your feedback (score: {helpNpsScore}/10). Your request has been logged.
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

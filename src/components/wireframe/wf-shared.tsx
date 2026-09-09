@@ -235,6 +235,17 @@ function TrustComplianceCentre({
   const [tab, setTab] = useState<TCCView>(initialTab);
   const [expandedCookieCat, setExpandedCookieCat] = useState<string | null>('Essential');
 
+  // §Cookie category toggle state — per user spec.
+  // Strictly Necessary (Essential) is locked ON (green, greyed out to indicate
+  // disabled state); Functional / Analytics / Marketing are toggleable
+  // (default OFF = grey, ON = green).
+  const [cookieToggleState, setCookieToggleState] = useState<Record<string, boolean>>({
+    Essential: true,    // always on, locked
+    Functional: false,
+    Analytics: false,
+    Marketing: false,
+  });
+
   // (i) icon state — selected service name for the detail modal.
   const [selectedServiceName, setSelectedServiceName] = useState<string | null>(null);
   const detailService = selectedServiceName
@@ -261,6 +272,17 @@ function TrustComplianceCentre({
     setTccLangDisplayCode(code.toUpperCase());
     setTimeout(() => setTccLangDisplayCode(null), 5000);
   };
+
+  // §Theme toggle (iOS-style sun/moon) — mirrors the cookie statement modal
+  // theme toggle so all TCC entry points (footer link on any page) have a
+  // consistent language + theme control set in the header.
+  const tccThemes = [
+    { code: 'light', label: 'Light', icon: 'sun' },
+    { code: 'dark', label: 'Dark', icon: 'moon' },
+    { code: 'system', label: 'Follow System', icon: 'auto' },
+  ];
+  const [tccThemeOpen, setTccThemeOpen] = useState(false);
+  const [tccSelectedTheme, setTccSelectedTheme] = useState(tccThemes[2]);
 
   const tabs: { id: TCCView; label: string }[] = [
     { id: 'privacy', label: 'Privacy' },
@@ -326,6 +348,62 @@ function TrustComplianceCentre({
                 </div>
               )}
             </div>
+
+            {/* §Theme toggle — iOS-style sun/moon icon. Mirrors the cookie
+                statement modal theme toggle so the TCC has the same set of
+                header controls (language + theme) on every page where the
+                TCC is opened from the footer. */}
+            <div className="relative">
+              <button
+                onClick={() => setTccThemeOpen(!tccThemeOpen)}
+                className="flex items-center justify-center w-7 h-7 rounded-md border hover:bg-muted/50 text-muted-foreground"
+                aria-label="Change theme"
+                title={`Theme: ${tccSelectedTheme.label}`}
+              >
+                {tccSelectedTheme.icon === 'sun' && (
+                  <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                    <circle cx="12" cy="12" r="5" />
+                    <line x1="12" y1="1" x2="12" y2="3" />
+                    <line x1="12" y1="21" x2="12" y2="23" />
+                    <line x1="4.22" y1="4.22" x2="5.64" y2="5.64" />
+                    <line x1="18.36" y1="18.36" x2="19.78" y2="19.78" />
+                    <line x1="1" y1="12" x2="3" y2="12" />
+                    <line x1="21" y1="12" x2="23" y2="12" />
+                    <line x1="4.22" y1="19.78" x2="5.64" y2="18.36" />
+                    <line x1="18.36" y1="5.64" x2="19.78" y2="4.22" />
+                  </svg>
+                )}
+                {tccSelectedTheme.icon === 'moon' && (
+                  <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                    <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" />
+                  </svg>
+                )}
+                {tccSelectedTheme.icon === 'auto' && (
+                  <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                    <circle cx="12" cy="12" r="9" />
+                    <path d="M12 3a9 9 0 0 0 0 18z" fill="currentColor" />
+                  </svg>
+                )}
+              </button>
+              {tccThemeOpen && (
+                <div className="absolute right-0 top-full mt-1 w-44 bg-white border rounded-lg shadow-lg z-50 py-1">
+                  {tccThemes.map(t => (
+                    <button
+                      key={t.code}
+                      onClick={() => { setTccSelectedTheme(t); setTccThemeOpen(false); }}
+                      className={`w-full text-left px-3 py-2 text-[11px] hover:bg-muted/50 flex items-center gap-2 ${tccSelectedTheme.code === t.code ? 'font-semibold text-foreground' : 'text-muted-foreground'}`}
+                    >
+                      {t.icon === 'sun' && <svg className="w-3.5 h-3.5 flex-shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="5" /><line x1="12" y1="1" x2="12" y2="3" /><line x1="12" y1="21" x2="12" y2="23" /><line x1="4.22" y1="4.22" x2="5.64" y2="5.64" /><line x1="18.36" y1="18.36" x2="19.78" y2="19.78" /><line x1="1" y1="12" x2="3" y2="12" /><line x1="21" y1="12" x2="23" y2="12" /><line x1="4.22" y1="19.78" x2="5.64" y2="18.36" /><line x1="18.36" y1="5.64" x2="19.78" y2="4.22" /></svg>}
+                      {t.icon === 'moon' && <svg className="w-3.5 h-3.5 flex-shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" /></svg>}
+                      {t.icon === 'auto' && <svg className="w-3.5 h-3.5 flex-shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="9" /><path d="M12 3a9 9 0 0 0 0 18z" fill="currentColor" /></svg>}
+                      <span>{t.label}</span>
+                      {tccSelectedTheme.code === t.code && <span className="ml-auto text-blue-600">{'\u2713'}</span>}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+
             {/* × close button */}
             <button onClick={onClose} className="text-muted-foreground hover:text-foreground text-sm p-1" aria-label="Close">{'\u2715'}</button>
           </div>
@@ -719,6 +797,9 @@ function TrustComplianceCentre({
               <div className="space-y-2">
                 {cookieCategoryDetails.map(cat => {
                   const isExpanded = expandedCookieCat === cat.key;
+                  // §Toggle state per category — Strictly Necessary is locked ON
+                  // (alwaysActive = true → disabled toggle). Others are clickable.
+                  const isOn = cat.alwaysActive ? true : (cookieToggleState[cat.key] ?? false);
                   return (
                     <div key={cat.key} className="border rounded-lg overflow-hidden">
                       <div
@@ -735,16 +816,64 @@ function TrustComplianceCentre({
                           <div className="text-[9px] text-muted-foreground mt-0.5 leading-relaxed">{cat.description}</div>
                         </div>
                         <div className="flex items-center gap-2 ml-3 flex-shrink-0">
+                          {/* §Status label — small green "On" / grey "Off" text
+                              so the toggle's on/off state is visually obvious. */}
+                          <span className={`text-[9px] font-semibold ${isOn ? 'text-emerald-700' : 'text-muted-foreground'}`}>
+                            {isOn ? 'On' : 'Off'}
+                          </span>
                           {cat.alwaysActive ? (
-                            <div className="w-9 h-5 rounded-full relative bg-emerald-500 cursor-default">
-                              <div className="absolute right-0.5 top-0.5 w-4 h-4 bg-white rounded-full shadow" />
-                              <span className="absolute inset-0 flex items-center justify-center text-[7px] text-white">{'\u2713'}</span>
+                            /* §Strictly Necessary (alwaysActive) — the toggle is
+                               slightly green and greyed out (opacity-70), with the
+                               thumb locked in the ON (right) position. The
+                               cursor is `not-allowed`. On hover, a small red ✕
+                               "cancel" badge appears to the RIGHT of the toggle
+                               to signal it cannot be turned off (per user spec
+                               "slightly green greyed out mouseover cancel icon"). */
+                            <div className="flex items-center gap-1 group">
+                              <div
+                                className="relative w-10 h-5 rounded-full bg-emerald-500/60 border border-emerald-500/60 opacity-70 cursor-not-allowed"
+                                title="Always active — cannot be disabled"
+                                aria-label="Always active — cannot be disabled"
+                              >
+                                {/* Thumb locked in the ON position — uses the same
+                                    left-0.5 + translate-x-5 pattern as the interactive
+                                    toggle so the visual position matches exactly. */}
+                                <span className="absolute top-0.5 left-0.5 w-4 h-4 bg-white rounded-full shadow transform translate-x-5" />
+                              </div>
+                              {/* §Hover ✕ badge — only visible when hovering the
+                                  locked-ON toggle wrapper. Sits to the right of the
+                                  toggle (between the toggle and the chevron). */}
+                              <span
+                                className="hidden group-hover:inline-block text-[10px] text-red-600 font-bold leading-none"
+                                title="Cannot be disabled"
+                              >{'\u2715'}</span>
                             </div>
                           ) : (
-                            <div className="w-9 h-5 rounded-full relative bg-gray-200">
-                              <div className="absolute left-0.5 top-0.5 w-4 h-4 bg-white rounded-full shadow" />
-                              <span className="absolute inset-0 flex items-center justify-center text-[7px] text-gray-400">{'\u2715'}</span>
-                            </div>
+                            /* §Interactive toggle switch — clickable for the
+                               other categories. ON = emerald-500 with thumb on
+                               the right, OFF = gray-200 with thumb on the left. */
+                            <button
+                              type="button"
+                              disabled={cat.alwaysActive}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                if (cat.alwaysActive) return;
+                                setCookieToggleState(prev => ({ ...prev, [cat.key]: !prev[cat.key] }));
+                              }}
+                              aria-label={`Toggle ${cat.label}`}
+                              title={`Click to turn ${isOn ? 'off' : 'on'} ${cat.label}`}
+                              className={`relative inline-flex items-center w-10 h-5 rounded-full transition-colors flex-shrink-0 border ${
+                                isOn
+                                  ? 'bg-emerald-500 border-emerald-500 hover:bg-emerald-600 cursor-pointer'
+                                  : 'bg-gray-200 border-gray-300 hover:bg-gray-300 cursor-pointer'
+                              }`}
+                            >
+                              {/* Sliding thumb — left-aligned (OFF) or right-aligned (ON) */}
+                              <span
+                                className={`absolute top-0.5 left-0.5 w-4 h-4 bg-white rounded-full shadow transform transition-transform ${
+                                  isOn ? 'translate-x-5' : 'translate-x-0'
+                                }`} />
+                            </button>
                           )}
                           <svg className={`w-4 h-4 text-muted-foreground transition-transform ${isExpanded ? 'rotate-180' : ''}`} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M6 9l6 6 6-6" /></svg>
                         </div>

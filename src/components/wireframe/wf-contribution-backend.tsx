@@ -1,0 +1,1205 @@
+'use client';
+
+import { useState } from 'react';
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { Separator } from '@/components/ui/separator';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { SharedSiteNav, SharedSiteFooter as SharedSiteFooterImpl } from '@/components/wireframe/wf-shared';
+
+/* ============================================================ */
+/* TYPES                                                        */
+/* ============================================================ */
+
+interface CategoryMinConfig {
+  key: string;
+  label: string;
+  minAmount: number;
+  presets: number[];
+  currency: string;
+  active: boolean;
+}
+
+interface FocalPerson {
+  id: string;
+  name: string;
+  position: string;
+  phone: string;
+  email: string;
+}
+
+interface Changemaker {
+  id: string;
+  name: string;
+  role: string;
+  affiliation: string;
+  quote: string;
+  visible: boolean;
+}
+
+interface CampaignRecord {
+  id: string;
+  name: string;
+  category: string;
+  goal: number;
+  raised: number;
+  progress: number;
+  startDate: string;
+  endDate: string;
+  status: 'draft' | 'published' | 'paused' | 'closed';
+  focalId: string;
+  changemakerIds: string[];
+  narrative: string;
+}
+
+interface EmailTemplate {
+  id: string;
+  key: string;
+  label: string;
+  subject: string;
+  body: string;
+  audience: 'donor' | 'admin' | 'fundraising' | 'all';
+  lastUpdated: string;
+  active: boolean;
+}
+
+interface NoticeRecord {
+  id: string;
+  key: string;
+  label: string;
+  type: 'banner' | 'modal' | 'inline';
+  message: string;
+  placement: 'top' | 'footer' | 'modal' | 'inline';
+  active: boolean;
+}
+
+/* ============================================================ */
+/* INITIAL SEED DATA                                            */
+/* ============================================================ */
+
+const initialCategoryConfigs: CategoryMinConfig[] = [
+  { key: 'Scholarships',              label: 'Scholarships',                minAmount: 5000,  presets: [20000, 40000, 60000, 80000],       currency: 'MYR', active: true  },
+  { key: 'Endowed Chairs',            label: 'Endowed Chairs',              minAmount: 50000, presets: [50000, 100000, 250000, 500000],    currency: 'MYR', active: true  },
+  { key: 'Research',                  label: 'Research',                    minAmount: 5000,  presets: [10000, 25000, 50000, 100000],       currency: 'MYR', active: true  },
+  { key: 'Academic Programs',         label: 'Academic Programs',          minAmount: 1000,  presets: [5000, 10000, 25000, 50000],         currency: 'MYR', active: true  },
+  { key: 'Student Affairs Programs',  label: 'Student Affairs Programs',   minAmount: 500,   presets: [1000, 2500, 5000, 10000],           currency: 'MYR', active: true  },
+  { key: 'Grants',                    label: 'Grants',                       minAmount: 5000,  presets: [5000, 10000, 25000, 50000],         currency: 'MYR', active: true  },
+  { key: 'Library',                   label: 'Library',                     minAmount: 500,   presets: [1000, 5000, 10000, 25000],          currency: 'MYR', active: true  },
+  { key: 'Capital Projects',          label: 'Capital Projects',           minAmount: 50000, presets: [50000, 100000, 250000, 500000],     currency: 'MYR', active: true  },
+];
+
+const initialFocalPersons: FocalPerson[] = [
+  { id: 'fp-1', name: 'Dr. Aisha Rahman',         position: 'Dean of Admissions & Scholarship Chair', phone: '+605-368-8000 ext. 8501', email: 'aisha.rahman@utp.edu.my' },
+  { id: 'fp-2', name: 'Ms. Nurul Huda',           position: 'Scholarship Office Manager',             phone: '+605-368-8000 ext. 8502', email: 'nurul.huda@utp.edu.my' },
+  { id: 'fp-3', name: 'Prof. Dr. Ahmad Faisal',   position: 'Chairholder, AI & Data Science',         phone: '+605-368-8000 ext. 8301', email: 'ahmad.faisal@utp.edu.my' },
+  { id: 'fp-4', name: 'Prof. Dr. Siti Khadijah',  position: 'Chairholder, Sustainable Energy',        phone: '+605-368-8000 ext. 8302', email: 'siti.khadijah@utp.edu.my' },
+  { id: 'fp-5', name: 'Dr. Rajesh Kumar',         position: 'Principal Investigator, CCUS',           phone: '+605-368-8000 ext. 8401', email: 'rajesh.kumar@utp.edu.my' },
+  { id: 'fp-6', name: 'Dr. Mohd Azrin',           position: 'Head, Petroleum Engineering',            phone: '+605-368-8000 ext. 8210', email: 'azrin@utp.edu.my' },
+  { id: 'fp-7', name: 'Ms. Lim Wei Ming',         position: 'Director, Student Affairs',             phone: '+605-368-8000 ext. 8601', email: 'weiming.lim@utp.edu.my' },
+  { id: 'fp-8', name: 'Dr. Tan Boon Kiat',        position: 'Research Grant Coordinator',            phone: '+605-368-8000 ext. 8405', email: 'boon.kiat@utp.edu.my' },
+  { id: 'fp-9', name: 'Ms. Siti Aminah',          position: 'University Librarian',                   phone: '+605-368-8000 ext. 8701', email: 'siti.aminah@utp.edu.my' },
+  { id: 'fp-10', name: 'Ir. Hassan bin Othman',   position: 'Director, Facilities & Capital Projects', phone: '+605-368-8000 ext. 8801', email: 'hassan.othman@utp.edu.my' },
+];
+
+const initialChangemakers: Changemaker[] = [
+  { id: 'cm-1', name: 'Yusuf bin Ahmad',     role: 'Scholarship Recipient, Class of 2024',     affiliation: 'Faculty of Computing & Informatics',  quote: 'The Digital Futures Scholarship gave me the chance to focus fully on my studies without financial worry.',           visible: true  },
+  { id: 'cm-2', name: 'Aishah binti Karim', role: 'Alumna Sponsor',                            affiliation: 'Class of 2010, Petrochemical Engineer', quote: 'I benefited from a UTP scholarship — now I want to pay it forward so the next generation has the same opportunity.', visible: true  },
+  { id: 'cm-3', name: 'Dr. Looi Jing Yang', role: 'Endowed Chair Beneficiary',                  affiliation: 'AI & Data Science Research Cluster',  quote: 'The Endowed Chair let us build a world-class AI research group in just three years.',                                visible: true  },
+  { id: 'cm-4', name: 'Dr. Priya Menon',    role: 'CCUS Lead Researcher',                       affiliation: 'Carbon Capture Research Initiative', quote: 'Funding from donors let us move from lab-scale to pilot-scale carbon capture in eighteen months.',                  visible: true  },
+  { id: 'cm-5', name: 'Lim Chee Wah',      role: 'Student Wellness Volunteer',                 affiliation: 'Student Affairs Wellness Council',    quote: 'The Wellness Fund supports counselling, mental-health workshops, and peer support groups across campus.',           visible: false },
+];
+
+const initialCampaigns: CampaignRecord[] = [
+  { id: 'cmp-1', name: 'Digital Futures Scholarship',     category: 'Scholarships',             goal: 500000, raised: 225000, progress: 45, startDate: '2026-01-15', endDate: '2026-12-31', status: 'published', focalId: 'fp-1', changemakerIds: ['cm-1', 'cm-2'], narrative: 'Support 50 underprivileged students in computing, AI, and digital technology programs over the next 3 years.' },
+  { id: 'cmp-2', name: 'Merit Scholarship for Underprivileged Students', category: 'Scholarships', goal: 300000, raised: 180000, progress: 60, startDate: '2026-02-01', endDate: '2027-01-31', status: 'published', focalId: 'fp-2', changemakerIds: ['cm-2'], narrative: 'Need-based merit scholarships for top-performing students from low-income households across all UTP faculties.' },
+  { id: 'cmp-3', name: 'Endowed Chair in AI & Data Science', category: 'Endowed Chairs',        goal: 2500000, raised: 1800000, progress: 72, startDate: '2025-08-01', endDate: '2027-07-31', status: 'published', focalId: 'fp-3', changemakerIds: ['cm-3'], narrative: 'Establish a permanent endowed chair to lead UTP\'s AI research cluster and mentor post-graduate scholars.' },
+  { id: 'cmp-4', name: 'Endowed Chair in Sustainable Energy', category: 'Endowed Chairs',      goal: 2500000, raised: 750000,  progress: 30, startDate: '2026-01-01', endDate: '2028-06-30', status: 'published', focalId: 'fp-4', changemakerIds: [], narrative: 'Establish a permanent endowed chair focused on sustainable energy transition — hydrogen, biofuels, and renewables.' },
+  { id: 'cmp-5', name: 'Carbon Capture Research Initiative', category: 'Research',           goal: 1000000, raised: 500000,  progress: 50, startDate: '2026-01-15', endDate: '2027-12-31', status: 'published', focalId: 'fp-5', changemakerIds: ['cm-4'], narrative: 'Advance pilot-scale carbon capture, utilisation, and storage (CCUS) research with industry partners.' },
+  { id: 'cmp-6', name: 'Petroleum Engineering Excellence Fund', category: 'Academic Programs', goal: 500000, raised: 190000,  progress: 38, startDate: '2026-03-01', endDate: '2027-02-28', status: 'published', focalId: 'fp-6', changemakerIds: [], narrative: 'Modernise petroleum engineering labs, sponsor field trips, and bring in industry adjunct professors.' },
+  { id: 'cmp-7', name: 'Student Wellness & Counselling Fund', category: 'Student Affairs Programs', goal: 200000, raised: 110000, progress: 55, startDate: '2026-01-10', endDate: '2026-12-31', status: 'published', focalId: 'fp-7', changemakerIds: ['cm-5'], narrative: 'Fund professional counselling, peer-support training, and mental-health awareness workshops on campus.' },
+  { id: 'cmp-8', name: 'Faculty Research Grant Pool', category: 'Grants',                    goal: 800000, raised: 336000,  progress: 42, startDate: '2026-02-15', endDate: '2027-02-14', status: 'published', focalId: 'fp-8', changemakerIds: [], narrative: 'A flexible pool that funds early-career faculty research — seed grants, conference travel, and equipment.' },
+  { id: 'cmp-9', name: 'Library Digital Transformation', category: 'Library',                goal: 400000, raised: 112000,  progress: 28, startDate: '2026-04-01', endDate: '2028-03-31', status: 'published', focalId: 'fp-9', changemakerIds: [], narrative: 'Digitise archives, expand e-journal subscriptions, and create collaborative study spaces with new technology.' },
+  { id: 'cmp-10', name: 'New Research Laboratory Building', category: 'Capital Projects',   goal: 10000000, raised: 1500000, progress: 15, startDate: '2026-06-01', endDate: '2029-05-31', status: 'published', focalId: 'fp-10', changemakerIds: [], narrative: 'Construct a new 5-storey interdisciplinary research laboratory building on the UTP campus.' },
+];
+
+const initialEmailTemplates: EmailTemplate[] = [
+  {
+    id: 'tpl-1',
+    key: 'help.email',
+    label: 'Help — Contact Fundraising Team',
+    subject: 'Enquiry to UTP Fundraising Team',
+    body: `Dear UTP Fundraising Team,
+
+I would like to discuss a contribution I am planning to make to Universiti Teknologi PETRONAS.
+
+**Intended contribution / area of interest:**
+[Please describe your intended contribution, proposed amount, and any specific area, campaign, or cause you would like to support.]
+
+**Preferred contact method:**
+[ ] Email
+[ ] Mobile call
+[ ] WhatsApp
+[ ] Text message
+
+Thank you. I look forward to hearing from the team.
+
+Kind regards,
+[Name]`,
+    audience: 'fundraising',
+    lastUpdated: '2026-09-08',
+    active: true,
+  },
+  {
+    id: 'tpl-2',
+    key: 'help.virtual',
+    label: 'Help — Arrange Virtual Meeting',
+    subject: 'Request a Virtual Meeting Appointment',
+    body: `Dear UTP Fundraising Team,
+
+I would like to arrange a virtual meeting to discuss a potential contribution to Universiti Teknologi PETRONAS.
+
+**Preferred date / time:**
+[Insert preferred date and time]
+
+**Agenda / topic for discussion:**
+[Please describe the contribution or matters you would like to discuss.]
+
+**Preferred contact method:**
+[ ] Email
+[ ] Mobile call
+[ ] WhatsApp
+[ ] Text message
+
+Thank you. I look forward to your confirmation and discussing this further with the team.
+
+Kind regards,
+[Name]`,
+    audience: 'fundraising',
+    lastUpdated: '2026-09-08',
+    active: true,
+  },
+  {
+    id: 'tpl-3',
+    key: 'help.visit',
+    label: 'Help — Schedule a Visit',
+    subject: 'Schedule a Visit — Ipoh Campus or KLCC CAPE Office',
+    body: `Dear UTP Fundraising Team,
+
+I would like to schedule a visit to discuss and learn more about potential contribution opportunities with Universiti Teknologi PETRONAS.
+
+**Preferred location:**
+[ ] Ipoh Campus
+[ ] KLCC CAPE Office
+
+**Preferred date / time:**
+[Insert preferred date and time]
+
+**Number of guests:**
+[Insert number]
+
+**Agenda / purpose of visit:**
+[Please describe the purpose of your visit or any specific areas you would like to discuss.]
+
+**Preferred contact method:**
+[ ] Email
+[ ] Mobile call
+[ ] WhatsApp
+[ ] Text message
+
+Thank you. I look forward to your confirmation.
+
+Kind regards,
+[Name]`,
+    audience: 'fundraising',
+    lastUpdated: '2026-09-08',
+    active: true,
+  },
+  {
+    id: 'tpl-4',
+    key: 'donation.confirmation',
+    label: 'Donation — Payment Confirmation',
+    subject: 'Thank you for your contribution to UTP',
+    body: `Dear [Donor Name],
+
+Thank you for your contribution to Universiti Teknologi PETRONAS.
+
+**Transaction details:**
+- Campaign: [Campaign Name]
+- Amount: MYR [Amount]
+- Frequency: [Frequency]
+- Transaction ID: [Transaction ID]
+- Receipt No.: [Receipt No.]
+
+A formal receipt will be issued within 3-5 business days. If you opted in for tax exemption, our team will follow up with the relevant instructions.
+
+Thank you for your generosity.
+
+Warm regards,
+UTP Development Office
+giving@utp.edu.my`,
+    audience: 'donor',
+    lastUpdated: '2026-09-08',
+    active: true,
+  },
+  {
+    id: 'tpl-5',
+    key: 'donation.receipt',
+    label: 'Donation — Tax Exemption Receipt',
+    subject: 'UTP Tax Exemption Receipt — [Transaction ID]',
+    body: `Dear [Donor Name],
+
+Please find attached the official tax exemption receipt for your contribution to Universiti Teknologi PETRONAS.
+
+**Receipt details:**
+- Receipt No.: [Receipt No.]
+- Transaction ID: [Transaction ID]
+- Amount: MYR [Amount]
+- Date: [Date]
+- TIN: [TIN]
+- Issued under: Section 44(6A) Income Tax Act 1967 (Approved by IRB)
+
+Please retain this receipt for your tax filing records.
+
+Warm regards,
+UTP Development Office
+giving@utp.edu.my`,
+    audience: 'donor',
+    lastUpdated: '2026-09-08',
+    active: true,
+  },
+  {
+    id: 'tpl-6',
+    key: 'recurring.confirmation',
+    label: 'Donation — Recurring Setup Confirmation',
+    subject: 'Your recurring contribution to UTP is now active',
+    body: `Dear [Donor Name],
+
+Your recurring contribution to Universiti Teknologi PETRONAS has been successfully set up.
+
+**Recurring details:**
+- Campaign: [Campaign Name]
+- Amount: MYR [Amount] / [Frequency]
+- Duration: [Count] [Frequency units]
+- First debit date: [First debit date]
+- Payment method: [FPX bank / Card ending XXXX]
+
+You can amend or extend your arrangement at any time via the Manage My Donation tab on the Contribution page.
+
+Warm regards,
+UTP Development Office
+giving@utp.edu.my`,
+    audience: 'donor',
+    lastUpdated: '2026-09-08',
+    active: true,
+  },
+  {
+    id: 'tpl-7',
+    key: 'admin.refund.notice',
+    label: 'Admin — Refund Approval Notice',
+    subject: 'Refund approved — [Transaction ID]',
+    body: `Refund request for transaction [Transaction ID] has been approved.
+
+**Refund details:**
+- Donor: [Donor Name]
+- Original amount: MYR [Original Amount]
+- Refund amount: MYR [Refund Amount]
+- Refund reason: [Reason]
+- Processed by: [Admin Name]
+- Date processed: [Date]
+
+The funds will be returned to the donor's original payment method within 5-7 business days.`,
+    audience: 'admin',
+    lastUpdated: '2026-09-08',
+    active: true,
+  },
+  {
+    id: 'tpl-8',
+    key: 'help.thankyou',
+    label: 'Help — Thank-you / Acknowledgement Note',
+    subject: 'Thank you for reaching out to UTP Fundraising',
+    body: `Thank you.
+
+We will reply back to your request in 3-5 business days at our earliest convenience.
+
+Warm regards,
+UTP Development Office
+giving@utp.edu.my`,
+    audience: 'donor',
+    lastUpdated: '2026-09-08',
+    active: true,
+  },
+];
+
+const initialNotices: NoticeRecord[] = [
+  { id: 'ntc-1', key: 'cookie.banner',          label: 'Cookie Consent Banner',          type: 'banner',  message: 'We use necessary cookies to keep this website secure, accessible and functioning properly. With your permission, we may also use optional analytics technologies to understand how the website is used.', placement: 'top',   active: true  },
+  { id: 'ntc-2', key: 'session.warning',        label: 'Session Expiry Warning',         type: 'modal',   message: 'Your donation session will expire in 5 minutes due to inactivity. Please complete your contribution or restart the session.', placement: 'modal',  active: true  },
+  { id: 'ntc-3', key: 'tax.fine.note',           label: 'Tax Form — Optional Fields Note', type: 'inline',  message: 'The fields below are optional. If you\'d like to receive relevant updates and communications from UTP in the future, feel free to provide your details where applicable.', placement: 'inline', active: true },
+  { id: 'ntc-4', key: 'anonymous.disclaimer',    label: 'Anonymous Donation Disclaimer',  type: 'inline',  message: 'You will not receive a tax exemption receipt for anonymous donations.', placement: 'inline', active: true },
+  { id: 'ntc-5', key: 'direct.debit.tc',         label: 'Direct Debit RM1 Authorisation', type: 'inline',  message: 'I fully understand and agree to the Terms & Conditions of Direct Debit services and I acknowledge upon successful completion, RM1.00 shall be debited from my selected account for the purpose of this application and the amount shall be refunded by Yayasan UTP.', placement: 'inline', active: true },
+  { id: 'ntc-6', key: 'form.expiry',              label: 'Form Expiry Notice',             type: 'inline',  message: 'Form expires in 24 hours.', placement: 'footer', active: true },
+];
+
+/* ============================================================ */
+/* MAIN COMPONENT                                                */
+/* ============================================================ */
+
+export function WFContributionBackend() {
+  // ── Category min amounts ──
+  const [categoryConfigs, setCategoryConfigs] = useState<CategoryMinConfig[]>(initialCategoryConfigs);
+  const [categoryDirty, setCategoryDirty] = useState(false);
+
+  // ── Focal persons ──
+  const [focalPersons, setFocalPersons] = useState<FocalPerson[]>(initialFocalPersons);
+  const [focalEdit, setFocalEdit] = useState<FocalPerson | null>(null);
+  const [focalFormOpen, setFocalFormOpen] = useState(false);
+
+  // ── Campaigns ──
+  const [campaigns, setCampaigns] = useState<CampaignRecord[]>(initialCampaigns);
+
+  // ── Changemakers ──
+  const [changemakers, setChangemakers] = useState<Changemaker[]>(initialChangemakers);
+
+  // ── Emails & Notices ── (managed inside their own sub-components for simplicity)
+
+  return (
+    <div className="space-y-6">
+      <div className="flex items-center gap-3 mb-6 flex-wrap">
+        <Badge variant="outline" className="text-xs font-mono">BACKEND</Badge>
+        <h2 className="text-lg font-semibold text-foreground">Contribution Management</h2>
+        <Badge variant="secondary" className="text-xs">Campaigns · Categories · Focal · Changemakers · Emails · Notices</Badge>
+      </div>
+      <SharedSiteNav activeScreen="contribution-backend" />
+
+      <div className="flex items-center justify-between p-3 bg-amber-50/40 border border-amber-200 rounded-lg">
+        <div className="flex items-center gap-2">
+          <Badge variant="outline" className="font-mono text-[10px]">GC014 · GC015 · DP005</Badge>
+          <span className="text-[10px] text-muted-foreground">Backend scope: configure campaign minimums, post/edit campaigns, manage focal persons & changemakers, edit default email + notice copy.</span>
+        </div>
+        <Badge variant="secondary" className="text-[10px]">Admin role required</Badge>
+      </div>
+
+      <Tabs defaultValue="categories" className="w-full">
+        <TabsList className="mb-4 w-full justify-start flex-wrap h-auto gap-1">
+          <TabsTrigger value="categories"    className="text-[10px]">1. Category Min Amounts</TabsTrigger>
+          <TabsTrigger value="campaigns"     className="text-[10px]">2. Campaigns</TabsTrigger>
+          <TabsTrigger value="focal"         className="text-[10px]">3. Focal Persons</TabsTrigger>
+          <TabsTrigger value="changemakers" className="text-[10px]">4. Changemakers</TabsTrigger>
+          <TabsTrigger value="emails"       className="text-[10px]">5. Default Emails</TabsTrigger>
+          <TabsTrigger value="notices"      className="text-[10px]">6. Notices & Banners</TabsTrigger>
+        </TabsList>
+
+        {/* ============================================================ */}
+        {/* TAB 1 — CATEGORY MIN AMOUNTS                                  */}
+        {/* ============================================================ */}
+        <TabsContent value="categories" className="space-y-4">
+          <Card className="border-dashed">
+            <CardHeader className="pb-2">
+              <CardTitle className="text-sm">Per-Category Minimum Contribution &amp; Preset Amounts</CardTitle>
+              <p className="text-[10px] text-muted-foreground">Each campaign category has its own minimum contribution amount and 4 preset quick-pick amounts shown on the donor contribution form.</p>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              <div className="flex items-center justify-between">
+                <p className="text-[10px] text-muted-foreground">{categoryConfigs.length} categories · {categoryConfigs.filter(c => c.active).length} active</p>
+                <div className="flex gap-2">
+                  <Button variant="outline" size="sm" className="text-[10px] h-8" onClick={() => { setCategoryConfigs(initialCategoryConfigs); setCategoryDirty(false); }} disabled={!categoryDirty}>Reset</Button>
+                  <Button size="sm" className="text-[10px] h-8 bg-emerald-600 hover:bg-emerald-700" onClick={() => { alert('Wireframe: Saved category min-amount configuration.'); setCategoryDirty(false); }} disabled={!categoryDirty}>{categoryDirty ? 'Save changes' : 'No changes'}</Button>
+                </div>
+              </div>
+
+              <div className="overflow-x-auto">
+                <table className="w-full text-[11px]">
+                  <thead>
+                    <tr className="bg-muted/30 text-muted-foreground border-b">
+                      <th className="p-2 text-left font-medium">Category</th>
+                      <th className="p-2 text-left font-medium">Currency</th>
+                      <th className="p-2 text-left font-medium">Minimum (MYR)</th>
+                      <th className="p-2 text-left font-medium">Preset amounts (comma-separated)</th>
+                      <th className="p-2 text-left font-medium">Active</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {categoryConfigs.map((c, idx) => (
+                      <tr key={c.key} className="border-b last:border-b-0 hover:bg-muted/10">
+                        <td className="p-2 font-medium">{c.label}</td>
+                        <td className="p-2">{c.currency}</td>
+                        <td className="p-2 w-40">
+                          <Input
+                            type="number"
+                            min={0}
+                            value={c.minAmount}
+                            onChange={e => {
+                              const next = Number(e.target.value);
+                              setCategoryConfigs(prev => prev.map((x, i) => i === idx ? { ...x, minAmount: next } : x));
+                              setCategoryDirty(true);
+                            }}
+                            className="h-8 text-[11px]"
+                          />
+                        </td>
+                        <td className="p-2">
+                          <Input
+                            value={c.presets.join(', ')}
+                            onChange={e => {
+                              const arr = e.target.value.split(',').map(s => Number(s.trim())).filter(n => !isNaN(n) && n > 0);
+                              setCategoryConfigs(prev => prev.map((x, i) => i === idx ? { ...x, presets: arr } : x));
+                              setCategoryDirty(true);
+                            }}
+                            className="h-8 text-[11px] font-mono"
+                          />
+                        </td>
+                        <td className="p-2">
+                          <button
+                            onClick={() => { setCategoryConfigs(prev => prev.map((x, i) => i === idx ? { ...x, active: !x.active } : x)); setCategoryDirty(true); }}
+                            className={`relative inline-flex items-center w-9 h-5 rounded-full transition-colors ${c.active ? 'bg-emerald-500' : 'bg-gray-300'}`}
+                            title={c.active ? 'Active — click to deactivate' : 'Inactive — click to activate'}
+                          >
+                            <span className={`absolute top-0.5 left-0.5 w-4 h-4 bg-white rounded-full shadow transform transition-transform ${c.active ? 'translate-x-4' : 'translate-x-0'}`} />
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              <p className="text-[9px] text-muted-foreground">Changes here are reflected on the donor contribution page §2 (Amount &amp; Frequency) — the preset quick-pick buttons and the minimum allowed input value.</p>
+            </CardContent>
+          </Card>
+        </TabsContent>
+
+        {/* ============================================================ */}
+        {/* TAB 2 — CAMPAIGNS CRUD                                        */}
+        {/* ============================================================ */}
+        <TabsContent value="campaigns" className="space-y-4">
+          <Card className="border-dashed">
+            <CardHeader className="pb-2">
+              <CardTitle className="text-sm">Campaigns — Post / Edit / Manage</CardTitle>
+              <p className="text-[10px] text-muted-foreground">Each campaign is tied to a category, a focal person, and one or more changemakers. Status controls visibility on the donor contribution page.</p>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              <CampaignsTab
+                campaigns={campaigns}
+                setCampaigns={setCampaigns}
+                categoryConfigs={categoryConfigs}
+                focalPersons={focalPersons}
+                changemakers={changemakers}
+              />
+            </CardContent>
+          </Card>
+        </TabsContent>
+
+        {/* ============================================================ */}
+        {/* TAB 3 — FOCAL PERSONS                                         */}
+        {/* ============================================================ */}
+        <TabsContent value="focal" className="space-y-4">
+          <Card className="border-dashed">
+            <CardHeader className="pb-2">
+              <CardTitle className="text-sm">Focal Persons</CardTitle>
+              <p className="text-[10px] text-muted-foreground">Each campaign has a designated focal person shown on the donor contribution page (Contact card) and the campaign detail page.</p>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              <FocalTab
+                focalPersons={focalPersons}
+                setFocalPersons={setFocalPersons}
+                focalEdit={focalEdit}
+                setFocalEdit={setFocalEdit}
+                focalFormOpen={focalFormOpen}
+                setFocalFormOpen={setFocalFormOpen}
+              />
+            </CardContent>
+          </Card>
+        </TabsContent>
+
+        {/* ============================================================ */}
+        {/* TAB 4 — CHANGEMAKERS                                          */}
+        {/* ============================================================ */}
+        <TabsContent value="changemakers" className="space-y-4">
+          <Card className="border-dashed">
+            <CardHeader className="pb-2">
+              <CardTitle className="text-sm">Changemakers</CardTitle>
+              <p className="text-[10px] text-muted-foreground">Beneficiaries, alumni sponsors, researchers, and partners featured on campaign pages. Each has a name, role, affiliation, and a short testimonial quote.</p>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              <ChangemakerTab
+                changemakers={changemakers}
+                setChangemakers={setChangemakers}
+              />
+            </CardContent>
+          </Card>
+        </TabsContent>
+
+        {/* ============================================================ */}
+        {/* TAB 5 — DEFAULT EMAILS                                        */}
+        {/* ============================================================ */}
+        <TabsContent value="emails" className="space-y-4">
+          <Card className="border-dashed">
+            <CardHeader className="pb-2">
+              <CardTitle className="text-sm">Default Email Templates</CardTitle>
+              <p className="text-[10px] text-muted-foreground">All outgoing emails triggered by the contribution journey — donor confirmations, receipts, recurring-setup notices, help-enquiry templates, admin refund notices. Edit subject and body inline.</p>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              <EmailsTab initialTemplates={initialEmailTemplates} />
+            </CardContent>
+          </Card>
+        </TabsContent>
+
+        {/* ============================================================ */}
+        {/* TAB 6 — NOTICES & BANNERS                                     */}
+        {/* ============================================================ */}
+        <TabsContent value="notices" className="space-y-4">
+          <Card className="border-dashed">
+            <CardHeader className="pb-2">
+              <CardTitle className="text-sm">In-Page Notices &amp; Banners</CardTitle>
+              <p className="text-[10px] text-muted-foreground">Manage all default copy that appears on the contribution page: cookie banner, session warning, anonymous disclaimer, direct-debit authorisation, tax-form optional note, form-expiry notice.</p>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              <NoticesTab initialNotices={initialNotices} />
+            </CardContent>
+          </Card>
+        </TabsContent>
+      </Tabs>
+
+      <SharedSiteFooterImpl />
+    </div>
+  );
+}
+
+/* ============================================================ */
+/* SUB-COMPONENT: CampaignsTab                                  */
+/* ============================================================ */
+
+function CampaignsTab({
+  campaigns,
+  setCampaigns,
+  categoryConfigs,
+  focalPersons,
+  changemakers,
+}: {
+  campaigns: CampaignRecord[];
+  setCampaigns: React.Dispatch<React.SetStateAction<CampaignRecord[]>>;
+  categoryConfigs: CategoryMinConfig[];
+  focalPersons: FocalPerson[];
+  changemakers: Changemaker[];
+}) {
+  const [selectedId, setSelectedId] = useState<string | null>(campaigns[0]?.id ?? null);
+  const [formOpen, setFormOpen] = useState(false);
+  const [draft, setDraft] = useState<Partial<CampaignRecord> | null>(null);
+
+  const selected = campaigns.find(c => c.id === selectedId);
+  const focalById = (id: string) => focalPersons.find(f => f.id === id);
+  const cmById = (id: string) => changemakers.find(c => c.id === id);
+
+  const startNew = () => {
+    const id = 'cmp-' + Date.now();
+    setDraft({ id, name: '', category: categoryConfigs[0]?.key ?? '', goal: 0, raised: 0, progress: 0, startDate: new Date().toISOString().slice(0, 10), endDate: '', status: 'draft', focalId: focalPersons[0]?.id ?? '', changemakerIds: [], narrative: '' });
+    setFormOpen(true);
+  };
+
+  const startEdit = (c: CampaignRecord) => {
+    setDraft({ ...c });
+    setFormOpen(true);
+  };
+
+  const saveDraft = () => {
+    if (!draft) return;
+    setCampaigns(prev => {
+      const exists = prev.some(c => c.id === draft.id);
+      if (exists) return prev.map(c => c.id === draft.id ? (draft as CampaignRecord) : c);
+      return [...prev, draft as CampaignRecord];
+    });
+    setFormOpen(false);
+    setDraft(null);
+  };
+
+  const deleteCampaign = (id: string) => {
+    if (!confirm('Delete this campaign? This cannot be undone.')) return;
+    setCampaigns(prev => prev.filter(c => c.id !== id));
+    if (selectedId === id) setSelectedId(null);
+  };
+
+  return (
+    <div className="space-y-4">
+      <div className="flex items-center justify-between">
+        <p className="text-[10px] text-muted-foreground">{campaigns.length} campaigns · {campaigns.filter(c => c.status === 'published').length} published · {campaigns.filter(c => c.status === 'draft').length} draft</p>
+        <Button size="sm" className="text-[10px] h-8 bg-emerald-600 hover:bg-emerald-700" onClick={startNew}>+ New campaign</Button>
+      </div>
+
+      <div className="grid lg:grid-cols-3 gap-4">
+        {/* LEFT — list */}
+        <div className="lg:col-span-1 space-y-2 max-h-[480px] overflow-y-auto pr-1">
+          {campaigns.map(c => {
+            const focal = focalById(c.focalId);
+            return (
+              <div
+                key={c.id}
+                onClick={() => setSelectedId(c.id)}
+                className={`p-3 border rounded-lg cursor-pointer transition-colors ${selectedId === c.id ? 'border-emerald-400 bg-emerald-50/30 ring-1 ring-emerald-200' : 'hover:bg-muted/30'}`}
+              >
+                <div className="flex items-center justify-between">
+                  <Badge variant={c.status === 'published' ? 'secondary' : 'outline'} className={`text-[8px] ${c.status === 'published' ? 'bg-emerald-100 text-emerald-700' : c.status === 'draft' ? 'border-amber-300 text-amber-700' : 'border-red-300 text-red-700'}`}>{c.status}</Badge>
+                  <span className="text-[9px] text-muted-foreground">{c.progress}%</span>
+                </div>
+                <div className="text-[11px] font-medium mt-1">{c.name}</div>
+                <div className="text-[9px] text-muted-foreground mt-0.5">{c.category}</div>
+                <div className="text-[9px] text-muted-foreground mt-0.5">Focal: {focal?.name ?? '—'}</div>
+              </div>
+            );
+          })}
+        </div>
+
+        {/* RIGHT — detail / form */}
+        <div className="lg:col-span-2">
+          {formOpen && draft ? (
+            <div className="border-2 border-emerald-200 rounded-lg p-4 bg-emerald-50/20 space-y-3">
+              <div className="flex items-center justify-between">
+                <div className="text-[11px] font-semibold">{campaigns.some(c => c.id === draft.id) ? 'Edit campaign' : 'New campaign'}</div>
+                <button onClick={() => { setFormOpen(false); setDraft(null); }} className="text-[10px] text-blue-600 underline">Cancel</button>
+              </div>
+              <div className="grid md:grid-cols-2 gap-3">
+                <div className="md:col-span-2">
+                  <Label className="text-[10px] text-muted-foreground">Campaign Name</Label>
+                  <Input value={draft.name ?? ''} onChange={e => setDraft({ ...draft, name: e.target.value })} className="h-9 text-[11px] mt-1" />
+                </div>
+                <div>
+                  <Label className="text-[10px] text-muted-foreground">Category</Label>
+                  <select value={draft.category} onChange={e => setDraft({ ...draft, category: e.target.value })} className="w-full h-9 text-[11px] border rounded-md px-2 mt-1 bg-white">
+                    {categoryConfigs.map(c => <option key={c.key} value={c.key}>{c.label}</option>)}
+                  </select>
+                </div>
+                <div>
+                  <Label className="text-[10px] text-muted-foreground">Status</Label>
+                  <select value={draft.status} onChange={e => setDraft({ ...draft, status: e.target.value as CampaignRecord['status'] })} className="w-full h-9 text-[11px] border rounded-md px-2 mt-1 bg-white">
+                    <option value="draft">Draft</option>
+                    <option value="published">Published</option>
+                    <option value="paused">Paused</option>
+                    <option value="closed">Closed</option>
+                  </select>
+                </div>
+                <div>
+                  <Label className="text-[10px] text-muted-foreground">Goal (MYR)</Label>
+                  <Input type="number" value={draft.goal ?? 0} onChange={e => setDraft({ ...draft, goal: Number(e.target.value) })} className="h-9 text-[11px] mt-1" />
+                </div>
+                <div>
+                  <Label className="text-[10px] text-muted-foreground">Raised (MYR)</Label>
+                  <Input type="number" value={draft.raised ?? 0} onChange={e => setDraft({ ...draft, raised: Number(e.target.value) })} className="h-9 text-[11px] mt-1" />
+                </div>
+                <div>
+                  <Label className="text-[10px] text-muted-foreground">Start Date</Label>
+                  <Input type="date" value={draft.startDate ?? ''} onChange={e => setDraft({ ...draft, startDate: e.target.value })} className="h-9 text-[11px] mt-1" />
+                </div>
+                <div>
+                  <Label className="text-[10px] text-muted-foreground">End Date</Label>
+                  <Input type="date" value={draft.endDate ?? ''} onChange={e => setDraft({ ...draft, endDate: e.target.value })} className="h-9 text-[11px] mt-1" />
+                </div>
+                <div className="md:col-span-2">
+                  <Label className="text-[10px] text-muted-foreground">Focal Person</Label>
+                  <select value={draft.focalId} onChange={e => setDraft({ ...draft, focalId: e.target.value })} className="w-full h-9 text-[11px] border rounded-md px-2 mt-1 bg-white">
+                    <option value="">— Select focal —</option>
+                    {focalPersons.map(f => <option key={f.id} value={f.id}>{f.name} ({f.position})</option>)}
+                  </select>
+                </div>
+                <div className="md:col-span-2">
+                  <Label className="text-[10px] text-muted-foreground">Changemakers (visible on campaign page)</Label>
+                  <div className="grid md:grid-cols-2 gap-2 mt-1 max-h-40 overflow-y-auto p-2 border rounded-md bg-white">
+                    {changemakers.map(cm => {
+                      const checked = (draft.changemakerIds ?? []).includes(cm.id);
+                      return (
+                        <label key={cm.id} className="flex items-start gap-2 p-2 rounded hover:bg-muted/30 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            onChange={() => {
+                              const next = checked
+                                ? (draft.changemakerIds ?? []).filter(x => x !== cm.id)
+                                : [...(draft.changemakerIds ?? []), cm.id];
+                              setDraft({ ...draft, changemakerIds: next });
+                            }}
+                            className="mt-0.5 w-3.5 h-3.5 accent-emerald-600"
+                          />
+                          <div className="min-w-0">
+                            <div className="text-[10px] font-medium">{cm.name}</div>
+                            <div className="text-[9px] text-muted-foreground">{cm.role} · {cm.affiliation}</div>
+                          </div>
+                        </label>
+                      );
+                    })}
+                  </div>
+                </div>
+                <div className="md:col-span-2">
+                  <Label className="text-[10px] text-muted-foreground">Narrative / Description</Label>
+                  <textarea
+                    value={draft.narrative ?? ''}
+                    onChange={e => setDraft({ ...draft, narrative: e.target.value })}
+                    className="w-full mt-1 min-h-[100px] p-2 text-[10px] border rounded-md resize-y bg-white"
+                    placeholder="Short paragraph describing the campaign's purpose and impact."
+                  />
+                </div>
+              </div>
+              <div className="flex gap-2 pt-2 border-t">
+                <Button variant="outline" size="sm" className="text-[10px] h-8 flex-1" onClick={() => { setFormOpen(false); setDraft(null); }}>Cancel</Button>
+                <Button size="sm" className="text-[10px] h-8 flex-1 bg-emerald-600 hover:bg-emerald-700" onClick={saveDraft}>Save campaign</Button>
+              </div>
+            </div>
+          ) : selected ? (
+            <div className="border rounded-lg p-4 space-y-3">
+              <div className="flex items-center justify-between">
+                <div>
+                  <Badge variant={selected.status === 'published' ? 'secondary' : 'outline'} className={`text-[8px] ${selected.status === 'published' ? 'bg-emerald-100 text-emerald-700' : 'border-amber-300 text-amber-700'}`}>{selected.status}</Badge>
+                  <h3 className="text-sm font-semibold mt-1">{selected.name}</h3>
+                  <p className="text-[10px] text-muted-foreground">{selected.category}</p>
+                </div>
+                <div className="flex gap-2">
+                  <Button variant="outline" size="sm" className="text-[10px] h-8" onClick={() => startEdit(selected)}>Edit</Button>
+                  <Button variant="outline" size="sm" className="text-[10px] h-8 border-red-300 text-red-700 hover:bg-red-50" onClick={() => deleteCampaign(selected.id)}>Delete</Button>
+                </div>
+              </div>
+              <Separator />
+              <div className="grid md:grid-cols-2 gap-3 text-[11px]">
+                <div><span className="text-muted-foreground">Goal:</span> <strong>MYR {selected.goal.toLocaleString()}</strong></div>
+                <div><span className="text-muted-foreground">Raised:</span> <strong className="text-emerald-700">MYR {selected.raised.toLocaleString()}</strong></div>
+                <div><span className="text-muted-foreground">Progress:</span> <strong>{selected.progress}%</strong></div>
+                <div><span className="text-muted-foreground">Date range:</span> {selected.startDate} → {selected.endDate || '—'}</div>
+              </div>
+              <div>
+                <div className="text-[10px] text-muted-foreground mb-1">Narrative</div>
+                <p className="text-[11px] leading-relaxed">{selected.narrative}</p>
+              </div>
+              <Separator />
+              <div>
+                <div className="text-[10px] text-muted-foreground mb-2">Focal Person</div>
+                {(() => {
+                  const f = focalById(selected.focalId);
+                  if (!f) return <div className="text-[10px] text-muted-foreground italic">No focal assigned.</div>;
+                  return (
+                    <div className="border rounded-lg p-2.5 bg-emerald-50/30">
+                      <div className="text-[11px] font-semibold">{f.name}</div>
+                      <div className="text-[9px] text-muted-foreground">{f.position}</div>
+                      <div className="text-[9px] text-muted-foreground mt-1">{f.phone} · {f.email}</div>
+                    </div>
+                  );
+                })()}
+              </div>
+              <Separator />
+              <div>
+                <div className="text-[10px] text-muted-foreground mb-2">Changemakers ({selected.changemakerIds.length})</div>
+                {selected.changemakerIds.length === 0 ? (
+                  <div className="text-[10px] text-muted-foreground italic">No changemakers linked.</div>
+                ) : (
+                  <div className="space-y-2">
+                    {selected.changemakerIds.map(id => {
+                      const cm = cmById(id);
+                      if (!cm) return null;
+                      return (
+                        <div key={id} className="border rounded-lg p-2.5">
+                          <div className="flex items-center justify-between">
+                            <div>
+                              <div className="text-[11px] font-semibold">{cm.name}</div>
+                              <div className="text-[9px] text-muted-foreground">{cm.role} · {cm.affiliation}</div>
+                            </div>
+                            <Badge variant="outline" className="text-[8px]">{cm.visible ? 'Visible' : 'Hidden'}</Badge>
+                          </div>
+                          {cm.quote && <p className="text-[10px] italic text-muted-foreground mt-1.5 leading-relaxed">"{cm.quote}"</p>}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            </div>
+          ) : (
+            <div className="border rounded-lg p-6 text-center text-[11px] text-muted-foreground">Select a campaign on the left to view its details, or click "+ New campaign" to create one.</div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/* ============================================================ */
+/* SUB-COMPONENT: FocalTab                                       */
+/* ============================================================ */
+
+function FocalTab({
+  focalPersons,
+  setFocalPersons,
+  focalEdit,
+  setFocalEdit,
+  focalFormOpen,
+  setFocalFormOpen,
+}: {
+  focalPersons: FocalPerson[];
+  setFocalPersons: React.Dispatch<React.SetStateAction<FocalPerson[]>>;
+  focalEdit: FocalPerson | null;
+  setFocalEdit: (p: FocalPerson | null) => void;
+  focalFormOpen: boolean;
+  setFocalFormOpen: (b: boolean) => void;
+}) {
+  const startNew = () => {
+    setFocalEdit({ id: 'fp-' + Date.now(), name: '', position: '', phone: '+605-368-8000 ext. ', email: '@utp.edu.my' });
+    setFocalFormOpen(true);
+  };
+  const startEdit = (f: FocalPerson) => { setFocalEdit({ ...f }); setFocalFormOpen(true); };
+  const save = () => {
+    if (!focalEdit) return;
+    setFocalPersons(prev => {
+      const exists = prev.some(f => f.id === focalEdit.id);
+      if (exists) return prev.map(f => f.id === focalEdit.id ? focalEdit : f);
+      return [...prev, focalEdit];
+    });
+    setFocalFormOpen(false);
+    setFocalEdit(null);
+  };
+  const del = (id: string) => {
+    if (!confirm('Delete this focal person? Campaigns linked to this person will need reassignment.')) return;
+    setFocalPersons(prev => prev.filter(f => f.id !== id));
+  };
+
+  return (
+    <div className="space-y-4">
+      <div className="flex items-center justify-between">
+        <p className="text-[10px] text-muted-foreground">{focalPersons.length} focal persons</p>
+        <Button size="sm" className="text-[10px] h-8 bg-emerald-600 hover:bg-emerald-700" onClick={startNew}>+ Add focal person</Button>
+      </div>
+      {focalFormOpen && focalEdit && (
+        <div className="border-2 border-emerald-200 rounded-lg p-4 bg-emerald-50/20 space-y-3">
+          <div className="flex items-center justify-between">
+            <div className="text-[11px] font-semibold">{focalPersons.some(f => f.id === focalEdit.id) ? 'Edit focal' : 'New focal'}</div>
+            <button onClick={() => { setFocalFormOpen(false); setFocalEdit(null); }} className="text-[10px] text-blue-600 underline">Cancel</button>
+          </div>
+          <div className="grid md:grid-cols-2 gap-3">
+            <div><Label className="text-[10px] text-muted-foreground">Name</Label><Input value={focalEdit.name} onChange={e => setFocalEdit({ ...focalEdit, name: e.target.value })} className="h-9 text-[11px] mt-1" /></div>
+            <div><Label className="text-[10px] text-muted-foreground">Position</Label><Input value={focalEdit.position} onChange={e => setFocalEdit({ ...focalEdit, position: e.target.value })} className="h-9 text-[11px] mt-1" /></div>
+            <div><Label className="text-[10px] text-muted-foreground">Phone</Label><Input value={focalEdit.phone} onChange={e => setFocalEdit({ ...focalEdit, phone: e.target.value })} className="h-9 text-[11px] mt-1" /></div>
+            <div><Label className="text-[10px] text-muted-foreground">Email</Label><Input type="email" value={focalEdit.email} onChange={e => setFocalEdit({ ...focalEdit, email: e.target.value })} className="h-9 text-[11px] mt-1" /></div>
+          </div>
+          <div className="flex gap-2 pt-2 border-t">
+            <Button variant="outline" size="sm" className="text-[10px] h-8 flex-1" onClick={() => { setFocalFormOpen(false); setFocalEdit(null); }}>Cancel</Button>
+            <Button size="sm" className="text-[10px] h-8 flex-1 bg-emerald-600 hover:bg-emerald-700" onClick={save}>Save focal</Button>
+          </div>
+        </div>
+      )}
+      <div className="grid md:grid-cols-2 gap-3">
+        {focalPersons.map(f => (
+          <div key={f.id} className="border rounded-lg p-3 space-y-1.5">
+            <div className="flex items-start justify-between">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="w-9 h-9 rounded-full bg-emerald-100 flex items-center justify-center text-emerald-700 font-bold flex-shrink-0">{f.name.split(' ').slice(-2, -1)[0]?.[0] ?? '?'}{f.name.split(' ').slice(-1)[0]?.[0] ?? ''}</div>
+                <div className="min-w-0">
+                  <div className="text-[11px] font-semibold truncate">{f.name}</div>
+                  <div className="text-[9px] text-muted-foreground">{f.position}</div>
+                </div>
+              </div>
+              <div className="flex gap-1 flex-shrink-0">
+                <button onClick={() => startEdit(f)} className="text-[9px] text-blue-600 underline">Edit</button>
+                <button onClick={() => del(f.id)} className="text-[9px] text-red-600 underline ml-1">Del</button>
+              </div>
+            </div>
+            <div className="text-[9px] text-muted-foreground font-mono">{f.phone}</div>
+            <div className="text-[9px] text-blue-600 underline">{f.email}</div>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/* ============================================================ */
+/* SUB-COMPONENT: ChangemakerTab                                */
+/* ============================================================ */
+
+function ChangemakerTab({
+  changemakers,
+  setChangemakers,
+}: {
+  changemakers: Changemaker[];
+  setChangemakers: React.Dispatch<React.SetStateAction<Changemaker[]>>;
+}) {
+  const [formOpen, setFormOpen] = useState(false);
+  const [draft, setDraft] = useState<Changemaker | null>(null);
+
+  const startNew = () => {
+    setDraft({ id: 'cm-' + Date.now(), name: '', role: '', affiliation: '', quote: '', visible: true });
+    setFormOpen(true);
+  };
+  const startEdit = (c: Changemaker) => { setDraft({ ...c }); setFormOpen(true); };
+  const save = () => {
+    if (!draft) return;
+    setChangemakers(prev => {
+      const exists = prev.some(c => c.id === draft.id);
+      if (exists) return prev.map(c => c.id === draft.id ? draft : c);
+      return [...prev, draft];
+    });
+    setFormOpen(false);
+    setDraft(null);
+  };
+  const del = (id: string) => {
+    if (!confirm('Delete this changemaker?')) return;
+    setChangemakers(prev => prev.filter(c => c.id !== id));
+  };
+  const toggleVisible = (id: string) => {
+    setChangemakers(prev => prev.map(c => c.id === id ? { ...c, visible: !c.visible } : c));
+  };
+
+  return (
+    <div className="space-y-4">
+      <div className="flex items-center justify-between">
+        <p className="text-[10px] text-muted-foreground">{changemakers.length} changemakers · {changemakers.filter(c => c.visible).length} visible</p>
+        <Button size="sm" className="text-[10px] h-8 bg-emerald-600 hover:bg-emerald-700" onClick={startNew}>+ Add changemaker</Button>
+      </div>
+      {formOpen && draft && (
+        <div className="border-2 border-emerald-200 rounded-lg p-4 bg-emerald-50/20 space-y-3">
+          <div className="flex items-center justify-between">
+            <div className="text-[11px] font-semibold">{changemakers.some(c => c.id === draft.id) ? 'Edit changemaker' : 'New changemaker'}</div>
+            <button onClick={() => { setFormOpen(false); setDraft(null); }} className="text-[10px] text-blue-600 underline">Cancel</button>
+          </div>
+          <div className="grid md:grid-cols-2 gap-3">
+            <div><Label className="text-[10px] text-muted-foreground">Name</Label><Input value={draft.name} onChange={e => setDraft({ ...draft, name: e.target.value })} className="h-9 text-[11px] mt-1" /></div>
+            <div><Label className="text-[10px] text-muted-foreground">Role</Label><Input value={draft.role} onChange={e => setDraft({ ...draft, role: e.target.value })} className="h-9 text-[11px] mt-1" placeholder="e.g. Scholarship Recipient, Alumna Sponsor" /></div>
+            <div className="md:col-span-2"><Label className="text-[10px] text-muted-foreground">Affiliation</Label><Input value={draft.affiliation} onChange={e => setDraft({ ...draft, affiliation: e.target.value })} className="h-9 text-[11px] mt-1" placeholder="e.g. Faculty of Computing & Informatics, Class of 2010" /></div>
+            <div className="md:col-span-2"><Label className="text-[10px] text-muted-foreground">Quote (testimonial)</Label><textarea value={draft.quote} onChange={e => setDraft({ ...draft, quote: e.target.value })} className="w-full mt-1 min-h-[80px] p-2 text-[10px] border rounded-md resize-y bg-white" placeholder="Short testimonial quote (1-2 sentences)." /></div>
+            <div className="md:col-span-2 flex items-center gap-2">
+              <input type="checkbox" id="cm-visible" checked={draft.visible} onChange={e => setDraft({ ...draft, visible: e.target.checked })} className="w-3.5 h-3.5 accent-emerald-600" />
+              <Label htmlFor="cm-visible" className="text-[10px] cursor-pointer">Visible on campaign pages</Label>
+            </div>
+          </div>
+          <div className="flex gap-2 pt-2 border-t">
+            <Button variant="outline" size="sm" className="text-[10px] h-8 flex-1" onClick={() => { setFormOpen(false); setDraft(null); }}>Cancel</Button>
+            <Button size="sm" className="text-[10px] h-8 flex-1 bg-emerald-600 hover:bg-emerald-700" onClick={save}>Save changemaker</Button>
+          </div>
+        </div>
+      )}
+      <div className="grid md:grid-cols-2 gap-3">
+        {changemakers.map(c => (
+          <div key={c.id} className={`border rounded-lg p-3 space-y-1.5 ${c.visible ? '' : 'opacity-60'}`}>
+            <div className="flex items-start justify-between">
+              <div className="min-w-0">
+                <div className="text-[11px] font-semibold">{c.name}</div>
+                <div className="text-[9px] text-muted-foreground">{c.role}</div>
+                <div className="text-[9px] text-muted-foreground">{c.affiliation}</div>
+              </div>
+              <div className="flex gap-1 flex-shrink-0">
+                <button onClick={() => startEdit(c)} className="text-[9px] text-blue-600 underline">Edit</button>
+                <button onClick={() => del(c.id)} className="text-[9px] text-red-600 underline ml-1">Del</button>
+              </div>
+            </div>
+            {c.quote && <p className="text-[10px] italic text-muted-foreground leading-relaxed border-l-2 border-muted pl-2.5">"{c.quote}"</p>}
+            <div className="flex items-center justify-between pt-1">
+              <button
+                onClick={() => toggleVisible(c.id)}
+                className={`relative inline-flex items-center w-9 h-5 rounded-full transition-colors ${c.visible ? 'bg-emerald-500' : 'bg-gray-300'}`}
+                title={c.visible ? 'Visible — click to hide' : 'Hidden — click to show'}
+              >
+                <span className={`absolute top-0.5 left-0.5 w-4 h-4 bg-white rounded-full shadow transform transition-transform ${c.visible ? 'translate-x-4' : 'translate-x-0'}`} />
+              </button>
+              <Badge variant="outline" className="text-[8px]">{c.visible ? 'Visible' : 'Hidden'}</Badge>
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/* ============================================================ */
+/* SUB-COMPONENT: EmailsTab                                     */
+/* ============================================================ */
+
+function EmailsTab({ initialTemplates }: { initialTemplates: EmailTemplate[] }) {
+  const [templates, setTemplates] = useState<EmailTemplate[]>(initialTemplates);
+  const [editId, setEditId] = useState<string | null>(templates[0]?.id ?? null);
+  const [dirty, setDirty] = useState(false);
+
+  const selected = templates.find(t => t.id === editId);
+
+  const updateField = (field: 'subject' | 'body' | 'audience' | 'active', value: any) => {
+    if (!selected) return;
+    setTemplates(prev => prev.map(t => t.id === selected.id ? { ...t, [field]: value, lastUpdated: new Date().toISOString().slice(0, 10) } : t));
+    setDirty(true);
+  };
+
+  return (
+    <div className="space-y-4">
+      <div className="flex items-center justify-between">
+        <p className="text-[10px] text-muted-foreground">{templates.length} email templates · {templates.filter(t => t.active).length} active</p>
+        <div className="flex gap-2">
+          <Button variant="outline" size="sm" className="text-[10px] h-8" onClick={() => { setTemplates(initialTemplates); setDirty(false); }} disabled={!dirty}>Reset</Button>
+          <Button size="sm" className="text-[10px] h-8 bg-emerald-600 hover:bg-emerald-700" onClick={() => { alert('Wireframe: Saved email templates.'); setDirty(false); }} disabled={!dirty}>{dirty ? 'Save changes' : 'No changes'}</Button>
+        </div>
+      </div>
+      <div className="grid lg:grid-cols-3 gap-4">
+        {/* LEFT — list */}
+        <div className="lg:col-span-1 space-y-2 max-h-[500px] overflow-y-auto pr-1">
+          {templates.map(t => (
+            <div
+              key={t.id}
+              onClick={() => setEditId(t.id)}
+              className={`p-2.5 border rounded-lg cursor-pointer transition-colors ${editId === t.id ? 'border-emerald-400 bg-emerald-50/30 ring-1 ring-emerald-200' : 'hover:bg-muted/30'} ${!t.active ? 'opacity-60' : ''}`}
+            >
+              <div className="flex items-center justify-between">
+                <Badge variant="outline" className="text-[8px]">{t.audience}</Badge>
+                <span className="text-[8px] text-muted-foreground">{t.lastUpdated}</span>
+              </div>
+              <div className="text-[10px] font-medium mt-1 truncate">{t.label}</div>
+              <div className="text-[9px] text-muted-foreground font-mono truncate">{t.key}</div>
+            </div>
+          ))}
+        </div>
+        {/* RIGHT — editor */}
+        <div className="lg:col-span-2">
+          {selected ? (
+            <div className="border rounded-lg p-4 space-y-3">
+              <div className="grid md:grid-cols-2 gap-3">
+                <div>
+                  <Label className="text-[10px] text-muted-foreground">Template Key</Label>
+                  <Input value={selected.key} disabled className="h-9 text-[11px] mt-1 font-mono bg-muted/30" />
+                </div>
+                <div>
+                  <Label className="text-[10px] text-muted-foreground">Audience</Label>
+                  <select value={selected.audience} onChange={e => updateField('audience', e.target.value)} className="w-full h-9 text-[11px] border rounded-md px-2 mt-1 bg-white">
+                    <option value="donor">Donor</option>
+                    <option value="admin">Admin</option>
+                    <option value="fundraising">Fundraising team</option>
+                    <option value="all">All</option>
+                  </select>
+                </div>
+              </div>
+              <div>
+                <Label className="text-[10px] text-muted-foreground">Label (internal name)</Label>
+                <Input value={selected.label} disabled className="h-9 text-[11px] mt-1 bg-muted/30" />
+              </div>
+              <div>
+                <Label className="text-[10px] text-muted-foreground">Subject Line</Label>
+                <Input value={selected.subject} onChange={e => updateField('subject', e.target.value)} className="h-9 text-[11px] mt-1" />
+              </div>
+              <div>
+                <Label className="text-[10px] text-muted-foreground">Body</Label>
+                <textarea
+                  value={selected.body}
+                  onChange={e => updateField('body', e.target.value)}
+                  className="w-full mt-1 min-h-[280px] p-3 text-[10px] leading-relaxed font-mono border rounded-md resize-y bg-white"
+                  spellCheck={false}
+                />
+                <p className="text-[9px] text-muted-foreground mt-1">Placeholders like [Donor Name], [Campaign Name], [Amount], [Transaction ID] are substituted at send time.</p>
+              </div>
+              <div className="flex items-center gap-2 p-2 border rounded-md bg-muted/20">
+                <input type="checkbox" id="tpl-active" checked={selected.active} onChange={e => updateField('active', e.target.checked)} className="w-3.5 h-3.5 accent-emerald-600" />
+                <Label htmlFor="tpl-active" className="text-[10px] cursor-pointer">Active (sends when triggered)</Label>
+                <span className="text-[9px] text-muted-foreground ml-auto">Last updated: {selected.lastUpdated}</span>
+              </div>
+            </div>
+          ) : (
+            <div className="border rounded-lg p-6 text-center text-[11px] text-muted-foreground">Select a template on the left to edit it.</div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/* ============================================================ */
+/* SUB-COMPONENT: NoticesTab                                    */
+/* ============================================================ */
+
+function NoticesTab({ initialNotices }: { initialNotices: NoticeRecord[] }) {
+  const [notices, setNotices] = useState<NoticeRecord[]>(initialNotices);
+  const [editId, setEditId] = useState<string | null>(notices[0]?.id ?? null);
+  const [dirty, setDirty] = useState(false);
+
+  const selected = notices.find(n => n.id === editId);
+
+  const updateField = (field: keyof NoticeRecord, value: any) => {
+    if (!selected) return;
+    setNotices(prev => prev.map(n => n.id === selected.id ? { ...n, [field]: value } : n));
+    setDirty(true);
+  };
+
+  return (
+    <div className="space-y-4">
+      <div className="flex items-center justify-between">
+        <p className="text-[10px] text-muted-foreground">{notices.length} notices · {notices.filter(n => n.active).length} active</p>
+        <div className="flex gap-2">
+          <Button variant="outline" size="sm" className="text-[10px] h-8" onClick={() => { setNotices(initialNotices); setDirty(false); }} disabled={!dirty}>Reset</Button>
+          <Button size="sm" className="text-[10px] h-8 bg-emerald-600 hover:bg-emerald-700" onClick={() => { alert('Wireframe: Saved notices.'); setDirty(false); }} disabled={!dirty}>{dirty ? 'Save changes' : 'No changes'}</Button>
+        </div>
+      </div>
+      <div className="grid lg:grid-cols-3 gap-4">
+        {/* LEFT — list */}
+        <div className="lg:col-span-1 space-y-2 max-h-[500px] overflow-y-auto pr-1">
+          {notices.map(n => (
+            <div
+              key={n.id}
+              onClick={() => setEditId(n.id)}
+              className={`p-2.5 border rounded-lg cursor-pointer transition-colors ${editId === n.id ? 'border-emerald-400 bg-emerald-50/30 ring-1 ring-emerald-200' : 'hover:bg-muted/30'} ${!n.active ? 'opacity-60' : ''}`}
+            >
+              <div className="flex items-center justify-between">
+                <Badge variant="outline" className="text-[8px]">{n.type}</Badge>
+                <span className="text-[8px] text-muted-foreground">{n.placement}</span>
+              </div>
+              <div className="text-[10px] font-medium mt-1 truncate">{n.label}</div>
+              <div className="text-[9px] text-muted-foreground font-mono truncate">{n.key}</div>
+            </div>
+          ))}
+        </div>
+        {/* RIGHT — editor */}
+        <div className="lg:col-span-2">
+          {selected ? (
+            <div className="border rounded-lg p-4 space-y-3">
+              <div className="grid md:grid-cols-2 gap-3">
+                <div>
+                  <Label className="text-[10px] text-muted-foreground">Notice Key</Label>
+                  <Input value={selected.key} disabled className="h-9 text-[11px] mt-1 font-mono bg-muted/30" />
+                </div>
+                <div>
+                  <Label className="text-[10px] text-muted-foreground">Type</Label>
+                  <select value={selected.type} onChange={e => updateField('type', e.target.value)} className="w-full h-9 text-[11px] border rounded-md px-2 mt-1 bg-white">
+                    <option value="banner">Banner</option>
+                    <option value="modal">Modal</option>
+                    <option value="inline">Inline</option>
+                  </select>
+                </div>
+                <div>
+                  <Label className="text-[10px] text-muted-foreground">Label (internal name)</Label>
+                  <Input value={selected.label} onChange={e => updateField('label', e.target.value)} className="h-9 text-[11px] mt-1" />
+                </div>
+                <div>
+                  <Label className="text-[10px] text-muted-foreground">Placement</Label>
+                  <select value={selected.placement} onChange={e => updateField('placement', e.target.value)} className="w-full h-9 text-[11px] border rounded-md px-2 mt-1 bg-white">
+                    <option value="top">Top of page</option>
+                    <option value="footer">Footer</option>
+                    <option value="modal">Modal popup</option>
+                    <option value="inline">Inline (context-specific)</option>
+                  </select>
+                </div>
+              </div>
+              <div>
+                <Label className="text-[10px] text-muted-foreground">Message (copy)</Label>
+                <textarea
+                  value={selected.message}
+                  onChange={e => updateField('message', e.target.value)}
+                  className="w-full mt-1 min-h-[140px] p-3 text-[10px] leading-relaxed border rounded-md resize-y bg-white"
+                  spellCheck={false}
+                />
+                <p className="text-[9px] text-muted-foreground mt-1">Markdown-like **bold** and [ ] checkbox syntax supported in modals.</p>
+              </div>
+              <div className="flex items-center gap-2 p-2 border rounded-md bg-muted/20">
+                <input type="checkbox" id="ntc-active" checked={selected.active} onChange={e => updateField('active', e.target.checked)} className="w-3.5 h-3.5 accent-emerald-600" />
+                <Label htmlFor="ntc-active" className="text-[10px] cursor-pointer">Active (shows on the contribution page)</Label>
+              </div>
+              {/* Preview */}
+              <div>
+                <Label className="text-[10px] text-muted-foreground">Preview</Label>
+                <div className={`mt-1 p-3 rounded-md border ${selected.type === 'banner' ? 'bg-blue-50 border-blue-200 text-blue-900' : selected.type === 'modal' ? 'bg-amber-50 border-amber-200 text-amber-900' : 'bg-muted/20 border-muted text-foreground'}`}>
+                  <div className="text-[8px] text-muted-foreground uppercase mb-1">{selected.type} · {selected.placement}</div>
+                  <div className="text-[11px] leading-relaxed">{selected.message}</div>
+                </div>
+              </div>
+            </div>
+          ) : (
+            <div className="border rounded-lg p-6 text-center text-[11px] text-muted-foreground">Select a notice on the left to edit it.</div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}

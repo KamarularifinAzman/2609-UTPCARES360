@@ -1368,6 +1368,31 @@ function CookieStatementModal({
   const [langOpen, setLangOpen] = useState(false);
   const [selectedLang, setSelectedLang] = useState(statementLangs.find(l => l.code === 'en')!);
 
+  // Language pulse-display — matches footer TCC pattern: after selecting a
+  // language, the button shows the language code (e.g. "EN") with a 5-pulse
+  // animation for ~5 seconds, then reverts to the globe icon.
+  const [langDisplayCode, setLangDisplayCode] = useState<string | null>(null);
+  const langPulseTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const startLangDisplay = (code: string) => {
+    setLangDisplayCode(code.toUpperCase());
+    if (langPulseTimer.current) clearTimeout(langPulseTimer.current);
+    langPulseTimer.current = setTimeout(() => setLangDisplayCode(null), 5000);
+  };
+
+  // Theme toggle (iOS-style sun/moon) — follows system light/dark
+  const themes = [
+    { code: 'light', label: 'Light', icon: 'sun' },
+    { code: 'dark', label: 'Dark', icon: 'moon' },
+    { code: 'system', label: 'Follow System', icon: 'auto' },
+  ];
+  const [themeOpen, setThemeOpen] = useState(false);
+  const [selectedTheme, setSelectedTheme] = useState(themes[2]); // default: follow system
+
+  // (i) balloon tooltip for "Only necessary" button — triggered on HOVER
+  // over the (i) span INSIDE the Button. The (i) is rendered as a <span>
+  // (not a nested <button>) to avoid invalid HTML + hydration errors.
+  const [showNecessaryInfo, setShowNecessaryInfo] = useState(false);
+
   return (
     <div
       className="fixed inset-0 z-[60] flex items-center justify-center bg-black/40 backdrop-blur-sm p-4"
@@ -1377,10 +1402,10 @@ function CookieStatementModal({
         className="bg-white rounded-xl shadow-2xl w-full max-w-2xl max-h-[88vh] flex flex-col"
         onClick={e => e.stopPropagation()}
       >
-        {/* Header — title + language selector + × close */}
+        {/* Header — title + language selector (globe-only, TCC style) + theme toggle + × close */}
         <div className="p-5 pb-3 flex items-center justify-between border-b">
           <div className="flex items-center gap-2 min-w-0">
-            {/* Cookie icon — reverted from fingerprint icon per user instruction */}
+            {/* Cookie icon */}
             <div className="w-8 h-8 bg-blue-100 rounded-lg flex items-center justify-center text-blue-600 flex-shrink-0">
               <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
                 <path d="M21 12a9 9 0 1 1-9-9c1.66 0 3 1.34 3 3v1.5a1.5 1.5 0 0 0 1.5 1.5H18a3 3 0 0 1 3 3z" />
@@ -1391,80 +1416,175 @@ function CookieStatementModal({
             </div>
             <div className="min-w-0">
               <h3 className="text-sm font-bold truncate">Cookies, tracking and consent</h3>
-              <p className="text-[9px] text-muted-foreground">In accordance with PDPA Act 709 (Personal Data Protection Act 2010).</p>
+              <p className="text-[9px] text-muted-foreground">In accordance with PDPA Act 701 with amendment Act A1727, GDPR, and TDDDG.</p>
             </div>
           </div>
 
-          {/* Right side: language selector (prior style — globe icon + visible
-              language label + chevron) + × close. Per user instruction, this
-              uses the previous design (with text label visible), not the
-              globe-only style used in the homepage top nav. */}
+          {/* Right side: language selector (globe-only, TCC style) + theme toggle + × close */}
           <div className="flex items-center gap-2 flex-shrink-0">
+            {/* Language selector — matches footer TCC pattern: globe icon,
+                but on selection shows the language code (e.g. "EN") for ~5
+                seconds with a 5-pulse animation, then reverts to the globe. */}
             <div className="relative">
               <button
                 onClick={() => setLangOpen(!langOpen)}
-                className="flex items-center gap-1.5 px-2 py-1.5 rounded-md border hover:bg-muted/50 text-[10px] text-muted-foreground"
-                title="Change language"
+                className="flex items-center justify-center w-7 h-7 rounded-md border hover:bg-muted/50 text-muted-foreground"
                 aria-label="Change language"
+                title={`Language: ${selectedLang.label}`}
               >
-                <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                  <circle cx="12" cy="12" r="10" />
-                  <path d="M2 12h20" />
-                  <path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z" />
-                </svg>
-                <span>{selectedLang.label}</span>
-                <svg className={`w-3 h-3 transition-transform ${langOpen ? 'rotate-180' : ''}`} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M6 9l6 6 6-6" /></svg>
+                {langDisplayCode ? (
+                  <span
+                    key={langDisplayCode + '-' + Date.now()}
+                    className="text-[10px] font-bold text-emerald-600 animate-pulse"
+                  >
+                    {langDisplayCode}
+                  </span>
+                ) : (
+                  <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                    <circle cx="12" cy="12" r="10" />
+                    <path d="M2 12h20" />
+                    <path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z" />
+                  </svg>
+                )}
               </button>
               {langOpen && (
                 <div className="absolute right-0 top-full mt-1 w-52 bg-white border rounded-lg shadow-lg z-50 py-1">
                   {statementLangs.map(lang => (
                     <button
                       key={lang.code}
-                      onClick={() => { setSelectedLang(lang); setLangOpen(false); }}
+                      onClick={() => {
+                        setSelectedLang(lang);
+                        setLangOpen(false);
+                        startLangDisplay(lang.code);
+                      }}
                       className={`w-full text-left px-3 py-2 text-[11px] hover:bg-muted/50 flex items-center justify-between ${selectedLang.code === lang.code ? 'font-semibold text-foreground' : 'text-muted-foreground'}`}
                     >
                       <span>{lang.label}</span>
-                      {selectedLang.code === lang.code && <span className="text-blue-600">{'\u2713'}</span>}
+                      {selectedLang.code === lang.code && <span className="text-emerald-600">{'\u2713'}</span>}
                     </button>
                   ))}
                 </div>
               )}
             </div>
+
+            {/* Theme toggle — iOS-style sun/moon icon */}
+            <div className="relative">
+              <button
+                onClick={() => setThemeOpen(!themeOpen)}
+                className="flex items-center justify-center w-7 h-7 rounded-md border hover:bg-muted/50 text-muted-foreground"
+                aria-label="Change theme"
+                title={`Theme: ${selectedTheme.label}`}
+              >
+                {selectedTheme.icon === 'sun' && (
+                  <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                    <circle cx="12" cy="12" r="5" />
+                    <line x1="12" y1="1" x2="12" y2="3" />
+                    <line x1="12" y1="21" x2="12" y2="23" />
+                    <line x1="4.22" y1="4.22" x2="5.64" y2="5.64" />
+                    <line x1="18.36" y1="18.36" x2="19.78" y2="19.78" />
+                    <line x1="1" y1="12" x2="3" y2="12" />
+                    <line x1="21" y1="12" x2="23" y2="12" />
+                    <line x1="4.22" y1="19.78" x2="5.64" y2="18.36" />
+                    <line x1="18.36" y1="5.64" x2="19.78" y2="4.22" />
+                  </svg>
+                )}
+                {selectedTheme.icon === 'moon' && (
+                  <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                    <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" />
+                  </svg>
+                )}
+                {selectedTheme.icon === 'auto' && (
+                  <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                    <circle cx="12" cy="12" r="9" />
+                    <path d="M12 3a9 9 0 0 0 0 18z" fill="currentColor" />
+                  </svg>
+                )}
+              </button>
+              {themeOpen && (
+                <div className="absolute right-0 top-full mt-1 w-44 bg-white border rounded-lg shadow-lg z-50 py-1">
+                  {themes.map(t => (
+                    <button
+                      key={t.code}
+                      onClick={() => { setSelectedTheme(t); setThemeOpen(false); }}
+                      className={`w-full text-left px-3 py-2 text-[11px] hover:bg-muted/50 flex items-center gap-2 ${selectedTheme.code === t.code ? 'font-semibold text-foreground' : 'text-muted-foreground'}`}
+                    >
+                      {t.icon === 'sun' && <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="5" /><line x1="12" y1="1" x2="12" y2="3" /><line x1="12" y1="21" x2="12" y2="23" /><line x1="4.22" y1="4.22" x2="5.64" y2="5.64" /><line x1="18.36" y1="18.36" x2="19.78" y2="19.78" /><line x1="1" y1="12" x2="3" y2="12" /><line x1="21" y1="12" x2="23" y2="12" /><line x1="4.22" y1="19.78" x2="5.64" y2="18.36" /><line x1="18.36" y1="5.64" x2="19.78" y2="4.22" /></svg>}
+                      {t.icon === 'moon' && <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" /></svg>}
+                      {t.icon === 'auto' && <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="9" /><path d="M12 3a9 9 0 0 0 0 18z" fill="currentColor" /></svg>}
+                      <span>{t.label}</span>
+                      {selectedTheme.code === t.code && <span className="ml-auto text-blue-600">{'\u2713'}</span>}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+
             <button onClick={onClose} className="text-muted-foreground hover:text-foreground text-sm p-1" aria-label="Close">{'\u2715'}</button>
           </div>
         </div>
 
-        {/* Body — cookie statement text (per user spec, §A.3) */}
+        {/* Body — cookie statement text (minimal, per user spec) */}
         <div className="flex-1 overflow-y-auto px-5 py-4 space-y-3 text-[11px] leading-relaxed">
           <p className="text-muted-foreground">
-            We attach great importance to transparent information on the subject of data protection. Depending on your individual selection, our website uses cookies and similar functions to process device information and personal data. Some cookies/functions are technically necessary, others help us to improve this website and analyze your usage behavior on the website.
+            We use necessary cookies to keep this website secure, accessible and functioning properly.
           </p>
           <p className="text-muted-foreground">
-            By clicking on <strong>&ldquo;Accept all&rdquo;</strong> you agree to the use of all cookies/functions listed in the data protection information or below, including tracking via Google Analytics/Microsoft Clarity and the use of YouTube or Google cookies/functions. In addition, you agree to the processing of data stored on your device or terminal equipment, such as personal identifiers or IP addresses, for these processing purposes in accordance with Section 25 Para. 1 TDDDG and Art. 6 Para. 1 lit. a GDPR. By making this selection you also expressly consent to your data collected through these cookies/functions being processed by Google/YouTube, Inc./Microsoft in the USA and possibly other countries outside the EU in accordance with Art. 49 Para. 1 lit. a GDPR.
+            With your permission, we may also use optional analytics technologies to understand how the website is used and improve your experience with us.
           </p>
           <p className="text-muted-foreground">
-            By clicking on <strong>&ldquo;Settings&rdquo;</strong> you can then individually select under categories/services which cookies/functions are activated. Here you will also find an overview of all cookies/functions used. Further information can be found in our <span onClick={onOpenSettings} className="text-blue-600 cursor-pointer underline">data protection information</span>.
-          </p>
-          <p className="text-muted-foreground">
-            You can change your choices at any time (via the cookie button at the bottom of the website, which is designed as a blue <strong>&ldquo;cookie icon&rdquo;</strong>). You may need to restart your browser for these changes to take effect.
+            You are in control. You can accept all cookies, continue with necessary cookies only, or review and customise your preferences. You can change your choices at any time through Cookie Settings.
           </p>
 
-          {/* PDPA Act 709 callout */}
-          <div className="p-2.5 bg-blue-50 border border-blue-200 rounded-lg text-[10px] text-blue-900 leading-relaxed">
-            <strong>PDPA Act 709:</strong> This consent collection is performed in accordance with the Personal Data Protection Act 2010 (Act 709) of Malaysia. Your consent and cookie preferences are stored by the Usercentrics Consent Management Platform and may be reviewed or withdrawn at any time.
+          {/* Privacy & Transparency section */}
+          <div className="p-3 bg-muted/20 border rounded-lg space-y-1.5">
+            <div className="text-[10px] font-semibold text-foreground">Privacy &amp; Transparency</div>
+            <p className="text-[10px] text-muted-foreground leading-relaxed">
+              Learn how we collect, use, protect, and govern your information with us in our{' '}
+              <span onClick={onOpenSettings} className="text-blue-600 cursor-pointer underline">Trust &amp; Compliance Centre</span>
+              {' '}(accessible via the footer link — Privacy, Data, &amp; AI)
+            </p>
           </div>
 
+          {/* Consent ID */}
           <p className="text-[8px] text-muted-foreground">Consent ID: fff53acfc4ef248184d4e8746346beb543350daee80c688b270ef58dfcb098f8</p>
         </div>
 
-        {/* Footer — 3 buttons */}
-        <div className="p-5 pt-3 border-t flex gap-2">
+        {/* Footer — 3 buttons. The (i) is rendered INSIDE the "Only necessary"
+            Button as a styled <span> (NOT a nested <button> — that would be
+            invalid HTML and cause a hydration error). Hovering the (i) span
+            triggers the balloon tooltip above the button. Clicking the (i)
+            only stops propagation so it does not dismiss the modal. */}
+        <div className="p-5 pt-3 border-t flex gap-2 items-center">
           <Button variant="outline" onClick={onOpenSettings} className="text-[10px] flex-1 h-9">
             Settings
           </Button>
-          <Button variant="outline" onClick={onClose} className="text-[10px] flex-1 h-9">
-            Only necessary cookie
-          </Button>
+          <div className="relative flex-1">
+            <Button
+              variant="outline"
+              onClick={onClose}
+              className="text-[10px] w-full h-9 flex items-center justify-center gap-1.5"
+            >
+              <span>Only necessary</span>
+              {/* (i) span INSIDE the Button — hover triggers balloon. */}
+              <span
+                onMouseEnter={() => setShowNecessaryInfo(true)}
+                onMouseLeave={() => setShowNecessaryInfo(false)}
+                onClick={(e) => e.stopPropagation()}
+                className="w-4 h-4 rounded-full border border-muted-foreground/40 flex items-center justify-center flex-shrink-0 hover:bg-muted/50 bg-white cursor-help"
+                title="What are necessary cookies?"
+                aria-label="What are necessary cookies?"
+              >
+                <span className="text-[9px] text-muted-foreground font-bold">i</span>
+              </span>
+            </Button>
+            {/* Balloon tooltip — anchored above the "Only necessary" button. */}
+            {showNecessaryInfo && (
+              <div className="absolute bottom-full left-1/2 -translate-x-1/2 mb-2 w-72 p-2.5 bg-blue-50 border border-blue-200 rounded-lg text-[9px] text-blue-900 leading-relaxed shadow-lg z-50">
+                <div className="absolute -bottom-1 left-1/2 -translate-x-1/2 w-2 h-2 bg-blue-50 border-r border-b border-blue-200 transform rotate-45"></div>
+                Necessary technologies support essential functions such as security, accessibility, session management and remembering your privacy preferences. They cannot be disabled through this consent interface.
+              </div>
+            )}
+          </div>
           <Button onClick={onClose} className="bg-blue-600 hover:bg-blue-700 text-white text-[10px] flex-1 h-9">
             Accept all
           </Button>
@@ -1530,6 +1650,15 @@ function TrustComplianceCentre({
     setTimeout(() => setTccLangDisplayCode(null), 5000);
   };
 
+  // Theme toggle (iOS-style sun/moon) — same as cookie statement modal
+  const tccThemes = [
+    { code: 'light', label: 'Light', icon: 'sun' },
+    { code: 'dark', label: 'Dark', icon: 'moon' },
+    { code: 'system', label: 'Follow System', icon: 'auto' },
+  ];
+  const [tccThemeOpen, setTccThemeOpen] = useState(false);
+  const [tccTheme, setTccTheme] = useState(tccThemes[2]);
+
   const tabs: { id: TCCView; label: string }[] = [
     { id: 'privacy', label: 'Privacy' },
     { id: 'data', label: 'Data' },
@@ -1589,6 +1718,32 @@ function TrustComplianceCentre({
                     >
                       <span>{lang.label}</span>
                       {tccLang.code === lang.code && <span className="text-blue-600">{'\u2713'}</span>}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+            {/* Theme toggle — iOS-style sun/moon icon */}
+            <div className="relative">
+              <button
+                onClick={() => setTccThemeOpen(!tccThemeOpen)}
+                className="flex items-center justify-center w-7 h-7 rounded-md border hover:bg-muted/50 text-muted-foreground"
+                aria-label="Change theme"
+                title={`Theme: ${tccTheme.label}`}
+              >
+                {tccTheme.icon === 'sun' && (<svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="5" /><line x1="12" y1="1" x2="12" y2="3" /><line x1="12" y1="21" x2="12" y2="23" /><line x1="4.22" y1="4.22" x2="5.64" y2="5.64" /><line x1="18.36" y1="18.36" x2="19.78" y2="19.78" /><line x1="1" y1="12" x2="3" y2="12" /><line x1="21" y1="12" x2="23" y2="12" /><line x1="4.22" y1="19.78" x2="5.64" y2="18.36" /><line x1="18.36" y1="5.64" x2="19.78" y2="4.22" /></svg>)}
+                {tccTheme.icon === 'moon' && (<svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" /></svg>)}
+                {tccTheme.icon === 'auto' && (<svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="9" /><path d="M12 3a9 9 0 0 0 0 18z" fill="currentColor" /></svg>)}
+              </button>
+              {tccThemeOpen && (
+                <div className="absolute right-0 top-full mt-1 w-44 bg-white border rounded-lg shadow-lg z-50 py-1">
+                  {tccThemes.map(t => (
+                    <button key={t.code} onClick={() => { setTccTheme(t); setTccThemeOpen(false); }} className={`w-full text-left px-3 py-2 text-[11px] hover:bg-muted/50 flex items-center gap-2 ${tccTheme.code === t.code ? 'font-semibold text-foreground' : 'text-muted-foreground'}`}>
+                      {t.icon === 'sun' && <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="5" /><line x1="12" y1="1" x2="12" y2="3" /><line x1="12" y1="21" x2="12" y2="23" /><line x1="4.22" y1="4.22" x2="5.64" y2="5.64" /><line x1="18.36" y1="18.36" x2="19.78" y2="19.78" /><line x1="1" y1="12" x2="3" y2="12" /><line x1="21" y1="12" x2="23" y2="12" /><line x1="4.22" y1="19.78" x2="5.64" y2="18.36" /><line x1="18.36" y1="5.64" x2="19.78" y2="4.22" /></svg>}
+                      {t.icon === 'moon' && <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" /></svg>}
+                      {t.icon === 'auto' && <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="9" /><path d="M12 3a9 9 0 0 0 0 18z" fill="currentColor" /></svg>}
+                      <span>{t.label}</span>
+                      {tccTheme.code === t.code && <span className="ml-auto text-blue-600">{'\u2713'}</span>}
                     </button>
                   ))}
                 </div>
@@ -1895,7 +2050,13 @@ function TrustComplianceCentre({
                 <div className="border rounded-lg p-3">
                   <div className="text-[10px] font-semibold mb-1">Human Oversight</div>
                   <p className="text-[9px] text-muted-foreground leading-relaxed">
-                    AI-generated recommendations are reviewed by authorised human operators before action is taken. AI does not autonomously finalise decisions affecting donor relationships, financial transactions, or legal commitments.
+                    AI does not independently make final decisions affecting donor relationships, financial transactions or legal commitments.
+                  </p>
+                </div>
+                <div className="border rounded-lg p-3">
+                  <div className="text-[10px] font-semibold mb-1">Purpose of AI Functionality</div>
+                  <p className="text-[9px] text-muted-foreground leading-relaxed">
+                    AI features are designed to enhance user experience, improve operational efficiency, provide insights and not to process special category personal data. Controls are applied (anonymisation) to minimise the information made available to AI services.
                   </p>
                 </div>
                 <div className="border rounded-lg p-3">
