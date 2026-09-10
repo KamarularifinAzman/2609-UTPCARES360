@@ -384,11 +384,12 @@ export function WFContributionBackend() {
       <Tabs defaultValue="categories" className="w-full">
         <TabsList className="mb-4 w-full justify-start flex-wrap h-auto gap-1">
           <TabsTrigger value="categories"    className="text-[10px]">1. Category Min Amounts</TabsTrigger>
-          <TabsTrigger value="campaigns"     className="text-[10px]">2. Campaigns</TabsTrigger>
-          <TabsTrigger value="focal"         className="text-[10px]">3. Focal Persons</TabsTrigger>
-          <TabsTrigger value="changemakers" className="text-[10px]">4. Changemakers</TabsTrigger>
-          <TabsTrigger value="emails"       className="text-[10px]">5. Default Emails</TabsTrigger>
-          <TabsTrigger value="notices"      className="text-[10px]">6. Notices & Banners</TabsTrigger>
+          <TabsTrigger value="priority"      className="text-[10px]">2. Current Priority Campaign</TabsTrigger>
+          <TabsTrigger value="campaigns"     className="text-[10px]">3. Campaigns</TabsTrigger>
+          <TabsTrigger value="focal"         className="text-[10px]">4. Focal Persons</TabsTrigger>
+          <TabsTrigger value="changemakers" className="text-[10px]">5. Changemakers</TabsTrigger>
+          <TabsTrigger value="emails"       className="text-[10px]">6. Default Emails</TabsTrigger>
+          <TabsTrigger value="notices"      className="text-[10px]">7. Notices & Banners</TabsTrigger>
         </TabsList>
 
         {/* ============================================================ */}
@@ -469,7 +470,24 @@ export function WFContributionBackend() {
         </TabsContent>
 
         {/* ============================================================ */}
-        {/* TAB 2 — CAMPAIGNS CRUD                                        */}
+        {/* TAB 2 — CURRENT PRIORITY CAMPAIGN MANAGEMENT                  */}
+        {/* ============================================================ */}
+        <TabsContent value="priority" className="space-y-4">
+          <Card className="border-dashed">
+            <CardHeader className="pb-2">
+              <CardTitle className="text-sm">Current Priority Campaign — Selection Management</CardTitle>
+              <p className="text-[10px] text-muted-foreground">
+                Select three (or more) categories that represent UTP&apos;s current highest-priority funding needs. This selection is shown to donors on the Contribution page Help tab as the &quot;Current priority funding needs&quot; list. Whenever the selection changes — categories added, removed, or maintained as-is — click <strong>Push refresh selection</strong> to update the displayed list and the &quot;Last updated on&quot; timestamp on the donor-facing Help tab.
+              </p>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              <CurrentPriorityTab categories={categoryConfigs.map(c => c.label)} />
+            </CardContent>
+          </Card>
+        </TabsContent>
+
+        {/* ============================================================ */}
+        {/* TAB 3 — CAMPAIGNS CRUD                                        */}
         {/* ============================================================ */}
         <TabsContent value="campaigns" className="space-y-4">
           <Card className="border-dashed">
@@ -1199,6 +1217,156 @@ function NoticesTab({ initialNotices }: { initialNotices: NoticeRecord[] }) {
             <div className="border rounded-lg p-6 text-center text-[11px] text-muted-foreground">Select a notice on the left to edit it.</div>
           )}
         </div>
+      </div>
+    </div>
+  );
+}
+
+/* ============================================================ */
+/* SUB-COMPONENT: CurrentPriorityTab                            */
+/* ============================================================ */
+
+function CurrentPriorityTab({ categories }: { categories: string[] }) {
+  // §Default seed list — matches the donor-facing Help tab fallback.
+  const DEFAULT_NEEDS = ['Library', 'Grants', 'Capital Projects'];
+
+  // §Read the existing selection + last-updated timestamp from
+  // sessionStorage on mount. If none, fall back to the default seed list
+  // and an empty timestamp. The "Push refresh selection" button writes
+  // the current selection + a fresh timestamp back to sessionStorage so
+  // the donor-facing Contribution page Help tab can pick it up.
+  const [selected, setSelected] = useState<string[]>(() => {
+    try {
+      const raw = sessionStorage.getItem('contribution_priority_needs');
+      if (raw) {
+        const d = JSON.parse(raw);
+        if (Array.isArray(d.needs)) return d.needs;
+      }
+    } catch (e) {}
+    return DEFAULT_NEEDS;
+  });
+  const [lastUpdated, setLastUpdated] = useState<string>(() => {
+    try {
+      const raw = sessionStorage.getItem('contribution_priority_needs');
+      if (raw) {
+        const d = JSON.parse(raw);
+        if (typeof d.lastUpdated === 'string') return d.lastUpdated;
+      }
+    } catch (e) {}
+    return '—';
+  });
+  const [justPushed, setJustPushed] = useState(false);
+
+  // §Format timestamp as "ddd-mmm-yyyy HH:MM AM/PM" — e.g. "10-Sep-2026 08:49 PM".
+  const formatTimestamp = (d: Date) => {
+    const days = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+    const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    const day = days[d.getDay()];
+    const date = String(d.getDate()).padStart(2, '0');
+    const month = months[d.getMonth()];
+    const year = d.getFullYear();
+    let hours = d.getHours();
+    const minutes = String(d.getMinutes()).padStart(2, '0');
+    const ampm = hours >= 12 ? 'PM' : 'AM';
+    hours = hours % 12 || 12;
+    return `${day}-${month}-${year} ${String(hours).padStart(2, '0')}:${minutes} ${ampm}`;
+  };
+
+  const toggle = (cat: string) => {
+    setSelected(prev => prev.includes(cat) ? prev.filter(c => c !== cat) : [...prev, cat]);
+  };
+
+  // §Push refresh selection — write the current selection + a fresh
+  // timestamp to sessionStorage. The donor-facing Contribution page Help
+  // tab reads this on its next mount and displays the updated list + date.
+  // This applies whether the selection changed OR was maintained as-is —
+  // per user spec "whenever the category are changed or maintained as is
+  // a refresh selection can be pushed to update the date".
+  const pushRefresh = () => {
+    const ts = formatTimestamp(new Date());
+    const payload = JSON.stringify({ needs: selected, lastUpdated: ts });
+    try { sessionStorage.setItem('contribution_priority_needs', payload); } catch (e) {}
+    setLastUpdated(ts);
+    setJustPushed(true);
+    setTimeout(() => setJustPushed(false), 2500);
+  };
+
+  const resetDefaults = () => {
+    if (!confirm('Reset to default priority needs (Library, Grants, Special Projects)? This does NOT push the refresh — click "Push refresh selection" afterwards to update the donor-facing page.')) return;
+    setSelected(DEFAULT_NEEDS);
+  };
+
+  return (
+    <div className="space-y-4">
+      {/* Status row */}
+      <div className="flex items-center justify-between flex-wrap gap-2">
+        <p className="text-[10px] text-muted-foreground">
+          {selected.length} categor{selected.length === 1 ? 'y' : 'ies'} selected · Last updated: <span className="font-mono font-semibold">{lastUpdated}</span>
+        </p>
+        <div className="flex gap-2">
+          <Button variant="outline" size="sm" className="text-[10px] h-8" onClick={resetDefaults}>Reset to defaults</Button>
+          <Button
+            size="sm"
+            className="text-[10px] h-8 bg-emerald-600 hover:bg-emerald-700"
+            onClick={pushRefresh}
+          >
+            {justPushed ? '✓ Refresh pushed' : 'Push refresh selection'}
+          </Button>
+        </div>
+      </div>
+
+      {/* Selection grid — checkbox list of all categories */}
+      <div>
+        <Label className="text-[10px] text-muted-foreground mb-2 block">
+          Select the categories that represent UTP&apos;s current priority funding needs (shown to donors on the Help tab):
+        </Label>
+        <div className="grid md:grid-cols-3 gap-2">
+          {categories.map(cat => {
+            const checked = selected.includes(cat);
+            return (
+              <label
+                key={cat}
+                className={`flex items-center gap-2 p-2.5 rounded-md border text-[11px] cursor-pointer transition-colors ${
+                  checked
+                    ? 'border-emerald-400 bg-emerald-50/40 font-medium'
+                    : 'border-muted hover:bg-muted/30'
+                }`}
+              >
+                <input
+                  type="checkbox"
+                  checked={checked}
+                  onChange={() => toggle(cat)}
+                  className="w-3.5 h-3.5 accent-emerald-600"
+                />
+                <span className="flex-1">{cat}</span>
+                {checked && <span className="text-emerald-600 text-[10px]">{'\u2713'}</span>}
+              </label>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* Current selection preview */}
+      <div className="p-3 border rounded-lg bg-muted/20 space-y-2">
+        <div className="text-[11px] font-semibold text-foreground">Current selection preview (donor-facing)</div>
+        <div className="flex flex-wrap gap-1.5">
+          {selected.length > 0 ? (
+            selected.map((n, i) => (
+              <span key={n + i} className="px-2 py-1 rounded-full border border-emerald-300 text-emerald-700 bg-emerald-50/40 text-[10px] font-medium">
+                {n}
+              </span>
+            ))
+          ) : (
+            <span className="text-[10px] text-muted-foreground italic">No categories selected — the donor-facing Help tab will fall back to its default list.</span>
+          )}
+        </div>
+        <p className="text-[9px] text-muted-foreground italic">Priorities are reviewed and updated by the University as needs evolve.</p>
+        <p className="text-[9px] text-muted-foreground">Last updated on: <span className="font-mono">{lastUpdated}</span></p>
+      </div>
+
+      {/* Info note */}
+      <div className="p-2.5 border-l-2 border-emerald-300 bg-emerald-50/30 text-[10px] text-emerald-900 leading-relaxed">
+        <strong>How this works.</strong> The donor-facing Contribution page Help tab reads <code className="font-mono">contribution_priority_needs</code> from sessionStorage on mount. Clicking <em>Push refresh selection</em> writes the current selection + a fresh timestamp to sessionStorage — this applies whether the selection changed OR was maintained as-is. The donor will see the updated list + timestamp the next time they open the Contribution page (or after a page refresh).
       </div>
     </div>
   );

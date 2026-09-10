@@ -54,7 +54,7 @@ const AMOUNT_PRESETS_BY_CATEGORY: Record<string, number[]> = {
 type IdType = 'nric' | 'passport' | 'mykad' | 'mykas' | 'mypr' | 'mytentera';
 const ID_TYPES: { value: IdType; label: string; placeholder: string; isLocal: boolean }[] = [
   { value: 'nric',      label: 'NIRC',      placeholder: 'YYMMDD-PB-###G (e.g. 901234-56-7890)', isLocal: true  },
-  { value: 'passport',  label: 'Passport',  placeholder: 'As per passport document',            isLocal: false },
+  { value: 'passport',  label: 'Passport',  placeholder: 'A12345678',                            isLocal: false },
   { value: 'mykad',     label: 'MyKad',     placeholder: 'YYMMDD-PB-###G (e.g. 901234-56-7890)', isLocal: true  },
   { value: 'mykas',     label: 'MyKAS',     placeholder: 'YYMMDD-PB-###G (e.g. 901234-56-7890)', isLocal: false },
   { value: 'mypr',      label: 'MyPR',      placeholder: 'YYMMDD-PB-###G (e.g. 901234-56-7890)', isLocal: false },
@@ -160,6 +160,14 @@ export function WFContribution() {
   // allocated across these three priorities based on institutional need.
   const [priorityCampaigns, setPriorityCampaigns] = useState<string[]>([]);
 
+  // §Current Priority Funding Needs — shown on the Help tab "Not sure where
+  // to give?" card. Managed in the Contribution Management backend (Current
+  // Priority Campaign management tab). The backend writes the selection +
+  // last-updated timestamp to sessionStorage; this component reads it on
+  // mount so the front-end reflects the latest backend selection.
+  const [priorityFundingNeeds, setPriorityFundingNeeds] = useState<string[]>([]);
+  const [priorityLastUpdated, setPriorityLastUpdated] = useState<string>('—');
+
   // §2 Amount & Frequency
   const [amount, setAmount] = useState(100);
   const [frequency, setFrequency] = useState('one-off');
@@ -255,6 +263,22 @@ export function WFContribution() {
       if (ps) { const d = JSON.parse(ps);
         if (d.supportType === 'campaign') { setSupportType('campaign'); if (d.category) setSelectedCategory(d.category); if (d.campaign) setSelectedCampaign(d.campaign); }
         sessionStorage.removeItem('contribution_preselect');
+      }
+    } catch (e) {}
+  }, []);
+
+  // §Read the Current Priority Funding Needs selection + last-updated
+  // timestamp from sessionStorage on mount. Written by the Contribution
+  // Management backend's "Current Priority Campaign" management tab when
+  // the admin pushes a refresh selection. Falls back to defaults
+  // (['Library', 'Grants', 'Special Projects'] + '—') if no entry exists.
+  useEffect(() => {
+    try {
+      const raw = sessionStorage.getItem('contribution_priority_needs');
+      if (raw) {
+        const d = JSON.parse(raw);
+        if (Array.isArray(d.needs)) setPriorityFundingNeeds(d.needs);
+        if (typeof d.lastUpdated === 'string') setPriorityLastUpdated(d.lastUpdated);
       }
     } catch (e) {}
   }, []);
@@ -1072,15 +1096,45 @@ export function WFContribution() {
           <Card className="border-2 border-emerald-200">
             <CardHeader className="pb-2"><CardTitle className="text-sm flex items-center gap-2"><span className="w-6 h-6 rounded-full bg-emerald-600 text-white flex items-center justify-center text-[10px] font-bold">?</span>Not sure where to give?</CardTitle></CardHeader>
             <CardContent className="space-y-3 text-[11px] leading-relaxed">
-              <p className="text-muted-foreground">Not sure where to direct your contribution? You can support UTP&apos;s <strong>Current Priority Campaign</strong>. Your contribution will be allocated across the University&apos;s three highest-priority funding needs.</p>
+              {/* §Help — "Not sure where to direct your contribution?" card.
+                  Copy + priority list + last-updated date are pulled from the
+                  Contribution Management backend (Current Priority Campaign
+                  management tab) via sessionStorage so the backend can push a
+                  refresh selection to update the displayed list + date. */}
+              <div className="space-y-2">
+                <p className="text-foreground font-medium">Not sure where to direct your contribution?</p>
+                <p className="text-muted-foreground">
+                  Support UTP&apos;s <strong>Current Priority Campaign</strong>.
+                  Your contribution will be directed towards the University&apos;s three highest-priority funding needs, helping UTP respond where support is needed most.
+                </p>
+              </div>
+
               <div className="p-3 bg-emerald-50/40 border border-emerald-200 rounded-lg space-y-1.5">
-                <div className="text-[11px] font-semibold text-foreground">Why this campaign?</div>
+                <div className="text-[11px] font-semibold text-foreground">Why support this campaign?</div>
                 <ul className="text-[10px] text-muted-foreground list-disc pl-5 space-y-0.5">
-                  <li>Current institutional priority</li>
-                  <li>Funds are distributed according to identified need</li>
-                  <li>You don&apos;t need to choose a specific fund</li>
+                  <li>Supports current institutional priorities</li>
+                  <li>Funds are allocated according to identified needs</li>
+                  <li>No need to choose a specific fund</li>
                 </ul>
               </div>
+
+              <div className="p-3 border rounded-lg space-y-2">
+                <div className="text-[11px] font-semibold text-foreground">Current priority funding needs</div>
+                {/* §Priority list — read from sessionStorage if available, else
+                    fall back to the default seed list. Each item is a category
+                    name managed in the wf-contribution-backend Current Priority
+                    Campaign tab. */}
+                <div className="flex flex-wrap gap-1.5">
+                  {(priorityFundingNeeds.length > 0 ? priorityFundingNeeds : ['Library', 'Grants', 'Special Projects']).map((n, i) => (
+                    <Badge key={n + i} variant="outline" className="text-[10px] border-emerald-300 text-emerald-700 bg-emerald-50/40">
+                      {n}
+                    </Badge>
+                  ))}
+                </div>
+                <p className="text-[9px] text-muted-foreground italic">Priorities are reviewed and updated by the University as needs evolve.</p>
+                <p className="text-[9px] text-muted-foreground">Last updated on: <span className="font-mono">{priorityLastUpdated}</span></p>
+              </div>
+
               <Button
                 className="w-full bg-emerald-600 hover:bg-emerald-700 text-white h-10 text-[11px] font-semibold"
                 onClick={() => {
@@ -1216,10 +1270,57 @@ Kind regards,
 
           <Card className="border-dashed"><CardHeader className="pb-2"><CardTitle className="text-sm">Help &amp; Donor Assurance</CardTitle></CardHeader>
             <CardContent className="space-y-4 text-[11px] text-muted-foreground leading-relaxed">
-              <div className="p-3 bg-muted/20 border rounded-lg"><h4 className="text-[11px] font-semibold text-foreground mb-1">Audit &amp; Governance Assurance</h4><p>All contributions and payment activities are subject to UTP&apos;s appropriate audit and governance checks. Contributions are processed by Yayasan UTP (YUTP) under the institutional governance framework of Universiti Teknologi PETRONAS, a wholly owned subsidiary of PETRONAS.</p><p className="mt-1.5">UTP is accredited by MOHE, MQA, BEM, and holds ISO 9001:2015 certification. All financial transactions are subject to annual external audit.</p></div>
-              <div className="p-3 bg-emerald-50/30 border rounded-lg"><h4 className="text-[11px] font-semibold text-foreground mb-2">Focal Contact — Contribution &amp; Payment Function</h4><FocalPersonCard focal={{ name: 'Ms. Nurul Huda binti Abdullah', position: 'Head, UTP Development Office', phone: '+605-368-8000 ext. 8503', email: 'giving@utp.edu.my' }} /><div className="mt-2 text-[10px]"><p><strong>Office:</strong> UTP Development Office, Block A, Level 3</p><p><strong>Address:</strong> Universiti Teknologi PETRONAS, 32610 Seri Iskandar, Perak Darul Ridzuan, Malaysia</p><p><strong>Office Hours:</strong> Monday – Friday, 8:30 AM – 5:00 PM (MYT)</p></div></div>
-              <div className="p-3 border rounded-lg"><h4 className="text-[11px] font-semibold text-foreground mb-1">General Enquiries</h4><p>Email: <span className="text-blue-600 underline cursor-pointer">giving@utp.edu.my</span> | Phone: <span className="font-mono">+605-368-8000</span> (ext. 8503) | UCS Portal: <a href="https://ucs.utp.edu.my" target="_blank" rel="noopener noreferrer" className="text-blue-600 underline">ucs.utp.edu.my</a></p></div>
-            </CardContent>
+                <div className="p-3 bg-emerald-50/30 border rounded-lg">
+  <h4 className="text-[11px] font-semibold text-foreground mb-2">
+    Focal Contacts
+  </h4>
+
+  <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+    <div>
+      <div className="text-[10px] font-semibold text-foreground mb-1">
+        Contribution & Collaboration Enquiries
+      </div>
+
+      <FocalPersonCard
+        focal={{
+          name: 'En. Sareen Bin Risham',
+          position: 'SVP, Office of Advancement, Strategic Communications & Alumni Relations',
+          phone: '+605-368-8000 ext. 8503',
+          email: 'giving@utp.edu.my',
+        }}
+      />
+    </div>
+
+    <div>
+      <div className="text-[10px] font-semibold text-foreground mb-1">
+        Donor & Fundraising Enquiries
+      </div>
+
+      <FocalPersonCard
+        focal={{
+          name: 'En. Ahmad Wardi Bin Abdullah',
+          position: 'Manager, Advancement & Fundraising',
+          phone: '+605-368-8000 ext. [XXXX]',
+          email: 'giving@utp.edu.my',
+        }}
+      />
+    </div>
+  </div>
+
+  <div className="mt-2 text-[10px]">
+    <p>
+      <strong>Office:</strong> OSCAR Office, Block L, Level 1
+    </p>
+    <p>
+      <strong>Address:</strong> Universiti Teknologi PETRONAS, 32610 Seri
+      Iskandar, Perak Darul Ridzuan, Malaysia
+    </p>
+    <p>
+      <strong>Office Hours:</strong> Monday – Friday, 8:30 AM – 5:00 PM (MYT)
+    </p>
+  </div>
+</div>
+</CardContent>
           </Card>
         </TabsContent>
       </Tabs>
