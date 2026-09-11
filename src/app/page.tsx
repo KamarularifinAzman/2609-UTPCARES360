@@ -22,6 +22,7 @@ import {
   ChevronRight,
   FileText,
   Moon, // zakat icon
+  Gift, // yutp / foundation icon
 } from 'lucide-react';
 
 import { WFHomepage } from '@/components/wireframe/wf-homepage';
@@ -29,6 +30,7 @@ import { WFContribution } from '@/components/wireframe/wf-contribution';
 import { WFCampaignDetail } from '@/components/wireframe/wf-campaign-detail';
 import { WFAlumniPortal } from '@/components/wireframe/wf-alumni-portal';
 import { WFTazu } from '@/components/wireframe/wf-tazu';
+import { WFYutp } from '@/components/wireframe/wf-yutp';
 import { WFAdminDashboard } from '@/components/wireframe/wf-admin-dashboard';
 import { WFDonationLedger } from '@/components/wireframe/wf-donation-ledger';
 import { WFCRMKanban } from '@/components/wireframe/wf-crm-kanban';
@@ -59,6 +61,7 @@ const screens: Screen[] = [
   { id: 'homepage', label: 'Donor Landing Page', group: 'frontend', icon: Globe, component: WFHomepage, refTags: 'GC004 · Appendix A · DP006' },
   { id: 'contribution', label: 'Contribution Journey (4-Step)', group: 'frontend', icon: Heart, component: WFContribution, refTags: 'GC004 · GC005 · GC006 · GC008 · GC014 · GC015 · GC016' },
   { id: 'tazu', label: 'TAZU Zakat Portal', group: 'frontend', icon: Moon, component: WFTazu, refTags: 'Zakat · TAZU · Section D' },
+  { id: 'yutp', label: 'Yayasan UTP (YUTP) Portal', group: 'frontend', icon: Gift, component: WFYutp, refTags: 'YUTP · Foundation · Scholarships · Research' },
   { id: 'campaign', label: 'Campaign Detail Page', group: 'frontend', icon: Target, component: WFCampaignDetail, refTags: 'GC009 · GC012 · DP002' },
   { id: 'alumni', label: 'Alumni Portal', group: 'frontend', icon: Users, component: WFAlumniPortal, refTags: 'BR011-1 to BR011-11' },
   { id: 'dashboard', label: 'Admin Dashboard', group: 'backend', icon: LayoutDashboard, component: WFAdminDashboard, refTags: 'GC002 · GC007 · GC012 · DP002 · DP003' },

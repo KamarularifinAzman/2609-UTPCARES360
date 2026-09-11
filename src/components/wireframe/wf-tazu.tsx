@@ -86,7 +86,7 @@ export function WFTazu() {
   //   1. Make a Zakat Contribution (intro, background, objectives, dalil, annual report, stories)
   //   2. Zakat Payment Methods
   //   3. Apply for Zakat Benefits
-  const [activeTab, setActiveTab] = useState<'contribution' | 'payment' | 'application'>('contribution');
+  const [activeTab, setActiveTab] = useState<'contribution' | 'application'>('contribution');
   const [selectedSemester, setSelectedSemester] = useState(semesters[semesters.length - 1]);
   const [paymentMethod, setPaymentMethod] = useState<string | null>(null);
   const [showMyCareerX, setShowMyCareerX] = useState(false);
@@ -147,11 +147,15 @@ export function WFTazu() {
         </CardContent>
       </Card>
 
-      {/* Main Tabs: §C — reordered: Make Zakat Contribution → Payment → Apply */}
-      <Tabs value={activeTab} onValueChange={(v) => setActiveTab(v as 'contribution' | 'payment' | 'application')}>
+      {/* §Main Tabs: per user spec, the middle "Zakat Payment Methods" tab
+          has been removed (the Zakat payment is now handled natively on the
+          contribution page when the donor enters Zakat mode via the
+          "Zakat (TAZU)" button). Only two tabs remain:
+            1. Make a Zakat Contribution (intro, background, objectives, dalil, annual report, stories)
+            2. Apply for Zakat Benefits */}
+      <Tabs value={activeTab} onValueChange={(v) => setActiveTab(v as 'contribution' | 'application')}>
         <TabsList className="mb-4 w-full justify-start flex-wrap h-auto gap-1">
           <TabsTrigger value="contribution" className="text-[10px]">Make a Zakat Contribution</TabsTrigger>
-          <TabsTrigger value="payment" className="text-[10px]">Zakat Payment Methods</TabsTrigger>
           <TabsTrigger value="application" className="text-[10px]">Apply for Zakat Benefits</TabsTrigger>
         </TabsList>
 
@@ -180,9 +184,15 @@ export function WFTazu() {
               <div className="flex flex-col sm:flex-row gap-2">
                 <Button
                   className="bg-amber-600 hover:bg-amber-700 text-white text-[11px] flex-1 h-9"
-                  onClick={() => setActiveTab('payment')}
+                  onClick={() => {
+                    // §Payment tab has been removed — Zakat payment is now
+                    // handled natively on the contribution page (via the
+                    // "Zakat (TAZU)" button that toggles Zakat mode). Send
+                    // the user there.
+                    navigateTo('contribution');
+                  }}
                 >
-                  Continue to Payment Methods →
+                  Continue to Payment →
                 </Button>
                 <Button
                   variant="outline"
@@ -344,161 +354,6 @@ export function WFTazu() {
 
           {/* §C — Energising Futures Stories moved OUTSIDE the tabs (below) so it
               is visible on all tabs. Removed from this location per user request. */}
-        </TabsContent>
-
-        {/* ============================================================ */}
-        {/* TAB 2: ZAKAT PAYMENT METHODS                                 */}
-        {/* ============================================================ */}
-        <TabsContent value="payment" className="space-y-4">
-          <p className="text-[10px] text-muted-foreground">There are three (3) methods of payment for zakat:</p>
-
-          <div className="grid md:grid-cols-3 gap-4">
-            {/* Method 1: myCareerX */}
-            <Card className={`border-2 overflow-hidden cursor-pointer transition-all ${paymentMethod === 'mycareerx' ? 'border-amber-400 ring-2 ring-amber-200' : 'border-amber-200 hover:border-amber-300'}`}
-              onClick={() => setPaymentMethod('mycareerx')}>
-              <CardContent className="p-0">
-                <div className="bg-amber-500 text-white p-4">
-                  <div className="flex items-center gap-2">
-                    <div className="w-10 h-10 bg-white/20 rounded-lg flex items-center justify-center text-lg font-bold">1</div>
-                    <div>
-                      <h3 className="text-sm font-bold">myCareerX</h3>
-                      <p className="text-[9px] text-amber-100">Salary Deduction</p>
-                    </div>
-                  </div>
-                </div>
-                <div className="p-4 space-y-3">
-                  <p className="text-[11px] text-muted-foreground leading-relaxed">
-                    Pay zakat through <strong>monthly salary deduction</strong> via myCareerX.
-                  </p>
-                  <div className="p-2.5 bg-amber-50 border border-amber-200 rounded-lg text-[9px] text-amber-800 leading-relaxed">
-                    <strong>Eligibility:</strong> This option is available exclusively for <strong>UTP, PETRONAS, and its subsidiary personnel</strong> only.
-                  </div>
-                  <Button
-                    className="w-full bg-amber-600 hover:bg-amber-700 text-white text-[11px]"
-                    onClick={(e) => { e.stopPropagation(); setShowMyCareerX(true); }}
-                  >
-                    Step-by-Step Guide &rarr;
-                  </Button>
-                </div>
-              </CardContent>
-            </Card>
-
-            {/* Method 2: Cash via Amil */}
-            <Card className={`border-2 overflow-hidden cursor-pointer transition-all ${paymentMethod === 'amil' ? 'border-amber-400 ring-2 ring-amber-200' : 'border-amber-200 hover:border-amber-300'}`}
-              onClick={() => setPaymentMethod('amil')}>
-              <CardContent className="p-0">
-                <div className="bg-amber-500 text-white p-4">
-                  <div className="flex items-center gap-2">
-                    <div className="w-10 h-10 bg-white/20 rounded-lg flex items-center justify-center text-lg font-bold">2</div>
-                    <div>
-                      <h3 className="text-sm font-bold">Payment by Cash</h3>
-                      <p className="text-[9px] text-amber-100">via Appointed Amil</p>
-                    </div>
-                  </div>
-                </div>
-                <div className="p-4 space-y-3">
-                  <p className="text-[11px] text-muted-foreground leading-relaxed">
-                    Contribute to TAZU via cash payment through our <strong>appointed Amil</strong> (authorised zakat collection representatives).
-                  </p>
-                  <div className="p-2.5 bg-amber-50 border border-amber-200 rounded-lg text-[9px] text-amber-800 leading-relaxed">
-                    <strong>Open to:</strong> Muslim PETRONAS & UTP Staff, UTP Alumni, and Parents of UTP Students.
-                  </div>
-                  {/* §C — Accepted Zakat types note */}
-                  <div className="p-2.5 bg-emerald-50 border border-emerald-200 rounded-lg text-[9px] text-emerald-800 leading-relaxed">
-                    <strong>We accept all types of zakat payment:</strong> pendapatan, perniagaan, wang simpanan, saham, emas, perak, KWSP, tanaman, ternakan. <strong>MAIPk official receipt</strong> will be provided for tax-rebate purposes.
-                  </div>
-                  <div className="text-[9px] text-muted-foreground leading-relaxed">
-                    <p className="font-semibold text-foreground mb-1">Contact our appointed Amil:</p>
-                    <p>Click below to view the list of appointed Amil with their contact details.</p>
-                  </div>
-                  <Button
-                    variant="outline"
-                    className="w-full border-amber-300 text-amber-700 hover:bg-amber-50 text-[11px]"
-                    onClick={(e) => { e.stopPropagation(); setShowAmilModal(true); }}
-                  >
-                    Contact Amil →
-                  </Button>
-                </div>
-              </CardContent>
-            </Card>
-
-            {/* Method 3: Online Transfer */}
-            <Card className={`border-2 overflow-hidden cursor-pointer transition-all ${paymentMethod === 'online' ? 'border-amber-400 ring-2 ring-amber-200' : 'border-amber-200 hover:border-amber-300'}`}
-              onClick={() => setPaymentMethod('online')}>
-              <CardContent className="p-0">
-                <div className="bg-amber-500 text-white p-4">
-                  <div className="flex items-center gap-2">
-                    <div className="w-10 h-10 bg-white/20 rounded-lg flex items-center justify-center text-lg font-bold">3</div>
-                    <div>
-                      <h3 className="text-sm font-bold">Online Transfer</h3>
-                      <p className="text-[9px] text-amber-100">DuitNow QR & Online Banking</p>
-                    </div>
-                  </div>
-                </div>
-                <div className="p-4 space-y-3">
-                  <p className="text-[11px] text-muted-foreground leading-relaxed">
-                    Transfer directly to TAZU&apos;s bank account via <strong>DuitNow QR</strong> or <strong>Online Banking</strong>.
-                  </p>
-
-                  <Separator />
-
-                  {/* DuitNow QR */}
-                  <div>
-                    <h4 className="text-[10px] font-semibold mb-2">DuitNow QR</h4>
-                    <div className="border rounded-lg p-3 flex items-center justify-center bg-white">
-                      <div className="w-32 h-32 bg-muted rounded-lg flex items-center justify-center text-[10px] text-muted-foreground text-center leading-relaxed">
-                        DUITNOW QR<br />Placeholder<br /><span className="text-[8px]">Scan to pay</span>
-                      </div>
-                    </div>
-                  </div>
-
-                  <Separator />
-
-                  {/* Online Banking Details */}
-                  <div>
-                    <h4 className="text-[10px] font-semibold mb-2">Online Banking</h4>
-                    <div className="p-3 bg-muted/30 rounded-lg space-y-1.5 text-[10px]">
-                      <div className="flex justify-between"><span className="text-muted-foreground">Bank</span><span className="font-semibold">Bank Islam Berhad</span></div>
-                      <div className="flex justify-between"><span className="text-muted-foreground">Account Name</span><span className="font-semibold">TABUNG AMANAH ZAKAT UTP</span></div>
-                      <div className="flex justify-between"><span className="text-muted-foreground">Account No.</span><span className="font-mono font-bold text-amber-700">08086010016936</span></div>
-                    </div>
-                  </div>
-
-                  {/* §C — Tax rebate note for online transfer */}
-                  <div className="p-2.5 bg-amber-100/80 border border-amber-300 rounded-lg text-[9px] text-amber-900 leading-relaxed">
-                    <strong>* Kindly email your Full Name, NRIC, Phone Number, Home Address and Proof of Payment to <span className="underline">zakat@utp.edu.my</span> for tax rebate purposes.</strong>
-                  </div>
-                </div>
-              </CardContent>
-            </Card>
-          </div>
-
-          {/* Tax Rebate Notice */}
-          <div className="p-3 bg-amber-50 border border-amber-200 rounded-lg text-[9px] text-amber-800 leading-relaxed">
-            <strong>Important:</strong> Kindly email your <strong>Full Name, NRIC, Phone Number, Home Address</strong> and <strong>Proof of Payment</strong> to <span className="font-semibold underline">zakat@utp.edu.my</span> for tax rebate purposes.
-          </div>
-
-          {/* Action / information button linking to TAZU portal (§2.1) */}
-          <div className="flex flex-col sm:flex-row gap-2 p-3 bg-amber-50/60 border border-amber-300 rounded-lg">
-            <div className="text-[10px] text-amber-900 leading-relaxed flex-1">
-              <strong>Need more information about Zakat contributions?</strong>
-              Visit the TAZU portal for further information and details regarding Zakat contributions, eligibility, and the application process.
-            </div>
-            <Button
-              className="bg-amber-600 hover:bg-amber-700 text-white text-[11px] h-9"
-              onClick={() => alert('Wireframe: Opens the TAZU portal (https://tazu.utp.edu.my) for further information.')}
-            >
-              Open TAZU Portal &rarr;
-            </Button>
-          </div>
-
-          {/* TAZU Scope Note */}
-          <div className="p-3 bg-muted/20 border rounded-lg text-[9px] text-muted-foreground space-y-1">
-            <p><strong>TAZU Scope Decision (Section D):</strong></p>
-            <p>&#8226; Zakat payment &rarr; out of scope for this platform (redirect to mycareerX, Amil, or bank transfer)</p>
-            <p>&#8226; Non-Zakat endowment &rarr; tracked in the main contribution platform</p>
-            <Badge variant="outline" className="text-[8px] border-amber-300 text-amber-700">PENDING: Legal confirmation required</Badge>
-          </div>
         </TabsContent>
 
         {/* ============================================================ */}

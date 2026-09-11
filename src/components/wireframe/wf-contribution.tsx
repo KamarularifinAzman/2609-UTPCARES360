@@ -171,6 +171,43 @@ export function WFContribution() {
   const [isZakatMode, setIsZakatMode] = useState(false);
   const [showZakatCalculator, setShowZakatCalculator] = useState(false);
 
+  // §Zakat Calculator presets — defaults match the JAWHAR / MAIPk formula
+  // provided in the user spec. Each preset is editable in the Contribution
+  // Management backend (Current Priority Campaign tab → Calculator
+  // Presets sub-section). The backend writes a fresh preset snapshot to
+  // sessionStorage (key: 'contribution_zakat_calc_presets'); this component
+  // reads it on mount so the calculator reflects the backend's latest
+  // configuration.
+  const [zakatCalculatorPresets, setZakatCalculatorPresets] = useState(() => {
+    try {
+      const raw = sessionStorage.getItem('contribution_zakat_calc_presets');
+      if (raw) {
+        const d = JSON.parse(raw);
+        if (d && typeof d === 'object') return d;
+      }
+    } catch (e) {}
+    return {
+      // §Section A — income sources. gajiPokok defaults to 0 (per user spec
+      // — should not be pre-filled with 120000 in the donor-facing flow).
+      gajiPokok: 0, elaun: 0, komisyen: 0, bonus: 0, lainLain: 0,
+      // Section B — allowed deductions per year.
+      diriMax: 10800,        // Self allowance cap
+      isteri: 5000,          // Wife allowance
+      anakBawahTanggungan: 0, // per child × RM2,300
+      anakIPT: 0,             // per child × RM2,800
+      ibuBapaMax: 3000,      // Parents gift cap
+      rawatanMax: 500,       // Medical expense cap
+      kesihatanKronikMax: 2400, // Chronic illness cap
+      kwspLtat: 2800,        // EPF / LTAT actual deduction
+      // Section D — current Nisab threshold.
+      nisab: 45385.90,
+      // Section F — Tabung Haji annual contribution.
+      tabungHaji: 111,
+      // Section H — Zakat rate (2.5%).
+      zakatRate: 0.025,
+    };
+  });
+
   // §Wherever Needed Most — "Current Priority Campaign" picks.
   // User selects exactly 3 campaigns from across all categories. Funds are
   // allocated across these three priorities based on institutional need.
@@ -489,7 +526,23 @@ export function WFContribution() {
                     <div className="grid md:grid-cols-2 gap-3">
                       {/* §"Wherever Needed Most" radio card — with (i) hover balloon
                           that explains the fund-allocation policy. */}
-                      <div className={`border-2 rounded-lg p-4 cursor-pointer transition-all relative ${supportType === 'where-needed' ? 'border-emerald-400 bg-emerald-50/50 ring-2 ring-emerald-200' : 'hover:bg-muted/30'}`} onClick={() => { setSupportType('where-needed'); setSelectedCategory(null); setSelectedCampaign(null); }}>
+                      <div className={`border-2 rounded-lg p-4 cursor-pointer transition-all relative ${supportType === 'where-needed' ? 'border-emerald-400 bg-emerald-50/50 ring-2 ring-emerald-200' : 'hover:bg-muted/30'}`} onClick={() => {
+                        // §If user was in Zakat mode, exit it (per user spec —
+                        // "going or exiting zakat mode by clicking other
+                        // category and contributes wherever needed most doest
+                        // revert the payment route to the prior").
+                        if (isZakatMode) {
+                          setIsZakatMode(false);
+                          setFrequency('one-off');
+                          setPaymentMethod('mastercard');
+                          setDonorType('anonymous');
+                          setAgreedToTC(false);
+                          setRequestTaxReceipt(false);
+                        }
+                        setSupportType('where-needed');
+                        setSelectedCategory(null);
+                        setSelectedCampaign(null);
+                      }}>
                         <div className="flex items-center gap-2">
                           <input type="radio" checked={supportType === 'where-needed'} onChange={() => setSupportType('where-needed')} className="w-4 h-4 accent-emerald-600" />
                           <span className="text-xs font-semibold">Wherever Needed Most</span>
@@ -510,7 +563,19 @@ export function WFContribution() {
                         </div>
                         <p className="text-[10px] text-muted-foreground mt-1">UTP&apos;s highest-priority needs</p>
                       </div>
-                      <div className={`border-2 rounded-lg p-4 cursor-pointer transition-all ${supportType === 'campaign' ? 'border-emerald-400 bg-emerald-50/50 ring-2 ring-emerald-200' : 'hover:bg-muted/30'}`} onClick={() => setSupportType('campaign')}>
+                      <div className={`border-2 rounded-lg p-4 cursor-pointer transition-all ${supportType === 'campaign' ? 'border-emerald-400 bg-emerald-50/50 ring-2 ring-emerald-200' : 'hover:bg-muted/30'}`} onClick={() => {
+                        // §Exit Zakat mode if active (clicking "Specific Area
+                        // / Campaign" should revert to standard mode).
+                        if (isZakatMode) {
+                          setIsZakatMode(false);
+                          setFrequency('one-off');
+                          setPaymentMethod('mastercard');
+                          setDonorType('anonymous');
+                          setAgreedToTC(false);
+                          setRequestTaxReceipt(false);
+                        }
+                        setSupportType('campaign');
+                      }}>
                         <div className="flex items-center gap-2"><input type="radio" checked={supportType === 'campaign'} onChange={() => setSupportType('campaign')} className="w-4 h-4 accent-emerald-600" /><span className="text-xs font-semibold">Specific Area / Campaign</span></div><p className="text-[10px] text-muted-foreground mt-1">Direct your contribution</p>
                       </div>
                     </div>
@@ -518,16 +583,70 @@ export function WFContribution() {
                       <div className="border rounded-lg p-3 bg-muted/20 space-y-3">
                         <div><Label className="text-[10px] text-muted-foreground">Select an area:</Label>
                           <div className="grid grid-cols-2 md:grid-cols-4 gap-2 mt-2">
-                            {Object.keys(CAMPAIGNS_BY_CATEGORY).map(cat => <button key={cat} onClick={() => { setSelectedCategory(cat); setSelectedCampaign(null); setCategoryChangeCount(c => c + 1); }} className={`px-3 py-2 rounded-md text-[10px] border transition-colors ${selectedCategory === cat ? 'bg-emerald-600 text-white border-emerald-600' : 'hover:bg-muted/50'}`}>{cat}</button>)}
+                            {Object.keys(CAMPAIGNS_BY_CATEGORY).map(cat => <button key={cat} onClick={() => {
+                              // §Exit Zakat mode if active when clicking any
+                              // category — clicking a category should revert
+                              // the form to the standard non-Zakat mode.
+                              if (isZakatMode) {
+                                setIsZakatMode(false);
+                                setFrequency('one-off');
+                                setPaymentMethod('mastercard');
+                                setDonorType('anonymous');
+                                setAgreedToTC(false);
+                                setRequestTaxReceipt(false);
+                              }
+                              setSelectedCategory(cat);
+                              setSelectedCampaign(null);
+                              setCategoryChangeCount(c => c + 1);
+                            }} className={`px-3 py-2 rounded-md text-[10px] border transition-colors ${selectedCategory === cat ? 'bg-emerald-600 text-white border-emerald-600' : 'hover:bg-muted/50'}`}>{cat}</button>)}
                           </div>
                           {/* §Zakat button — toggles Zakat mode directly (no
                               more redirect to TAZU). Per user spec, the
                               button no longer leaves the page; instead, the
                               About Me + Amount + Payment sections adapt to
-                              Zakat-specific rules below. */}
+                              Zakat-specific rules below.
+                              §When entering Zakat mode, KEEP the supportType
+                              on 'campaign' so the "Specific Area / Campaign"
+                              radio indicator stays selected and the Zakat
+                              button remains visible under Select-an-area.
+                              Previously we were switching supportType to
+                              'where-needed' which moved the indicator to
+                              "Wherever Needed Most" — per user spec that
+                              should NOT happen. Only the payment route
+                              changes; the support-type indicator stays put.
+                              §Clear any previously-selected category/campaign
+                              so the active campaigns panel closes (per user
+                              spec "the previously selected area active
+                              campaigns doesn't close").
+                              §When exiting Zakat mode, reset the form inputs
+                              so the user returns to a clean standard mode. */}
                           <div className="mt-2">
                             <button
-                              onClick={() => setIsZakatMode(!isZakatMode)}
+                              onClick={() => {
+                                const newMode = !isZakatMode;
+                                setIsZakatMode(newMode);
+                                if (newMode) {
+                                  // §Entering Zakat mode — keep supportType on
+                                  // 'campaign' so the Zakat button stays
+                                  // visible under Select-an-area (per user
+                                  // spec — "clicking on zakat moves the
+                                  // indicator to Wherever Needed Most instead
+                                  // of where it is by category zakat" — the
+                                  // fix is to NOT switch supportType).
+                                  setSupportType('campaign');
+                                  setSelectedCategory(null);
+                                  setSelectedCampaign(null);
+                                } else {
+                                  // §Exiting Zakat mode — reset all Zakat-specific
+                                  // form inputs so reverting returns a clean
+                                  // standard-mode form.
+                                  setFrequency('one-off');
+                                  setPaymentMethod('mastercard');
+                                  setDonorType('anonymous');
+                                  setAgreedToTC(false);
+                                  setRequestTaxReceipt(false);
+                                }
+                              }}
                               className={`w-full px-3 py-2 rounded-md text-[10px] border-2 transition-colors font-medium ${isZakatMode ? 'border-amber-500 bg-amber-100 text-amber-800' : 'border-amber-300 text-amber-700 hover:bg-amber-50'}`}
                             >
                               {isZakatMode ? '✓ Zakat (TAZU) mode active — click to exit' : 'Zakat (TAZU) — Click to enter Zakat mode →'}
@@ -554,41 +673,94 @@ export function WFContribution() {
                   </CardContent>
                 </Card>
 
-                {/* §2 — AMOUNT (and Frequency for non-Zakat). In Zakat mode
-                    the title becomes "Amount" only — no frequency, no
-                    recurring duration. A Zakat Calculator show/hide text
-                    placeholder is added below (calculator to be added later). */}
+                {/* §2 — AMOUNT (and Frequency for non-Zakat).
+                    §In Zakat mode: replace the preset-amount buttons with a
+                    single MYR number input field, and offer a simple
+                    frequency toggle between "Once-Off" and "Continuous
+                    Monthly" (per user spec). Below that, a "Show/Hide Zakat
+                    Calculator" link reveals the full income-based Zakat
+                    calculator (sections A–I per JAWHAR / MAIPk formula). */}
                 <Card className="border-2 border-emerald-200"><CardHeader className="pb-2"><CardTitle className="text-sm flex items-center gap-2"><span className="w-6 h-6 rounded-full bg-emerald-600 text-white flex items-center justify-center text-[10px] font-bold">2</span>{isZakatMode ? 'Amount' : 'Amount &amp; Frequency'}</CardTitle></CardHeader>
                   <CardContent className="space-y-4">
-                    <div className="flex items-center gap-3 flex-wrap">
-                      <div className="flex gap-1.5 flex-wrap">{amountPresets.map(p => <button key={p} onClick={() => setAmount(p)} className={`px-3 py-1.5 text-[10px] border rounded-md ${amount === p ? 'bg-emerald-600 text-white border-emerald-600' : 'hover:bg-muted/50'}`}>RM {p.toLocaleString()}</button>)}</div>
-                      <Input type="number" min={1} value={amount} onChange={e => setAmount(Math.max(0, Number(e.target.value)))} className="h-9 text-sm font-semibold w-28" />
-                    </div>
-                    {/* §Zakat mode — no frequency selector. Show "Zakat Calculator"
-                        show/hide text placeholder (calculator added later). */}
-                    {isZakatMode ? (
-                      <div>
-                        <button
-                          onClick={() => setShowZakatCalculator(!showZakatCalculator)}
-                          className="text-[10px] text-amber-700 underline font-medium flex items-center gap-1"
-                        >
-                          <svg className="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><rect x="4" y="2" width="16" height="20" rx="2" /><line x1="8" y1="6" x2="16" y2="6" /><circle cx="12" cy="14" r="4" /></svg>
-                          {showZakatCalculator ? 'Hide Zakat Calculator' : 'Show Zakat Calculator'}
-                        </button>
-                        {showZakatCalculator && (
-                          <div className="mt-2 p-4 border-2 border-dashed border-amber-300 bg-amber-50/30 rounded-lg text-center">
-                            <p className="text-[10px] text-amber-800 font-medium">Zakat Calculator</p>
-                            <p className="text-[9px] text-muted-foreground italic mt-1">Calculator widget will be added here in a future iteration. For now, manually enter your Zakat amount above.</p>
-                          </div>
-                        )}
-                      </div>
-                    ) : (
-                      <div><Label className="text-[10px] text-muted-foreground mb-1.5 block">Frequency</Label>
+                    {/* §Non-Zakat: preset quick-pick buttons + custom amount +
+                        frequency selector (monthly/quarterly/yearly). */}
+                    {!isZakatMode && (
+                      <>
                         <div className="flex items-center gap-3 flex-wrap">
-                          <select value={frequency} onChange={e => setFrequency(e.target.value)} className="h-9 text-[11px] border rounded-md px-3 bg-white">{FREQUENCIES.map(f => <option key={f.value} value={f.value}>{f.label}</option>)}</select>
-                          {isRecurring && <div className="flex items-center gap-1.5"><span className="text-[10px] text-muted-foreground">for</span><Input type="number" min={1} value={recurringCount} onChange={e => setRecurringCount(Math.max(1, Number(e.target.value)))} className="h-9 text-[11px] w-20" /><span className="text-[10px] text-muted-foreground">{frequency === 'monthly' ? 'months' : frequency === 'quarterly' ? 'quarters' : 'years'}</span></div>}
+                          <div className="flex gap-1.5 flex-wrap">{amountPresets.map(p => <button key={p} onClick={() => setAmount(p)} className={`px-3 py-1.5 text-[10px] border rounded-md ${amount === p ? 'bg-emerald-600 text-white border-emerald-600' : 'hover:bg-muted/50'}`}>RM {p.toLocaleString()}</button>)}</div>
+                          <Input type="number" min={1} value={amount} onChange={e => setAmount(Math.max(0, Number(e.target.value)))} className="h-9 text-sm font-semibold w-28" />
                         </div>
-                        {isRecurring && <div className="flex items-center gap-1.5 mt-2 text-[9px] text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-md px-2 py-1"><svg className="w-3 h-3 text-emerald-500" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M9 12l2 2 4-4" /><circle cx="12" cy="12" r="10" /></svg><span>You can adjust or cancel your recurring donation at any time.</span></div>}
+                        <div><Label className="text-[10px] text-muted-foreground mb-1.5 block">Frequency</Label>
+                          <div className="flex items-center gap-3 flex-wrap">
+                            <select value={frequency} onChange={e => setFrequency(e.target.value)} className="h-9 text-[11px] border rounded-md px-3 bg-white">{FREQUENCIES.map(f => <option key={f.value} value={f.value}>{f.label}</option>)}</select>
+                            {isRecurring && <div className="flex items-center gap-1.5"><span className="text-[10px] text-muted-foreground">for</span><Input type="number" min={1} value={recurringCount} onChange={e => setRecurringCount(Math.max(1, Number(e.target.value)))} className="h-9 text-[11px] w-20" /><span className="text-[10px] text-muted-foreground">{frequency === 'monthly' ? 'months' : frequency === 'quarterly' ? 'quarters' : 'years'}</span></div>}
+                          </div>
+                          {isRecurring && <div className="flex items-center gap-1.5 mt-2 text-[9px] text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-md px-2 py-1"><svg className="w-3 h-3 text-emerald-500" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M9 12l2 2 4-4" /><circle cx="12" cy="12" r="10" /></svg><span>You can adjust or cancel your recurring donation at any time.</span></div>}
+                        </div>
+                      </>
+                    )}
+
+                    {/* §Zakat mode — single MYR amount input + simple frequency
+                        toggle (Once-Off or Continuous Monthly) + Zakat
+                        Calculator show/hide link. */}
+                    {isZakatMode && (
+                      <div className="space-y-3">
+                        <div>
+                          <Label className="text-[10px] text-muted-foreground">Amount (MYR)</Label>
+                          <div className="relative mt-1">
+                            <span className="absolute left-3 top-2.5 text-[11px] font-semibold text-muted-foreground">RM</span>
+                            <Input
+                              type="number"
+                              min={0}
+                              step="0.01"
+                              value={amount}
+                              onChange={e => setAmount(Math.max(0, Number(e.target.value)))}
+                              className="h-9 text-sm font-semibold pl-10"
+                              placeholder="0.00"
+                            />
+                          </div>
+                        </div>
+                        <div>
+                          <Label className="text-[10px] text-muted-foreground mb-1.5 block">Frequency</Label>
+                          <div className="grid grid-cols-2 gap-2">
+                            <button
+                              onClick={() => setFrequency('one-off')}
+                              className={`px-3 py-2 rounded-md text-[10px] border-2 transition-colors ${frequency === 'one-off' ? 'bg-amber-500 text-white border-amber-500 font-semibold' : 'border-amber-300 text-amber-700 hover:bg-amber-50'}`}
+                            >
+                              Once-Off
+                            </button>
+                            <button
+                              onClick={() => setFrequency('monthly')}
+                              className={`px-3 py-2 rounded-md text-[10px] border-2 transition-colors ${frequency === 'monthly' ? 'bg-amber-500 text-white border-amber-500 font-semibold' : 'border-amber-300 text-amber-700 hover:bg-amber-50'}`}
+                            >
+                              Continuous Monthly
+                            </button>
+                          </div>
+                          {frequency === 'monthly' && (
+                            <p className="text-[9px] text-muted-foreground mt-1.5 italic">Your Zakat will be deducted monthly until you cancel. You can adjust or cancel at any time.</p>
+                          )}
+                        </div>
+
+                        {/* §Show/Hide Zakat Calculator link + full calculator
+                            widget (sections A–I). Calculator presets in B
+                            and the calculator pyscript are managed in the
+                            Contribution Management backend. */}
+                        <div>
+                          <button
+                            onClick={() => setShowZakatCalculator(!showZakatCalculator)}
+                            className="text-[10px] text-amber-700 underline font-medium flex items-center gap-1"
+                          >
+                            <svg className="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><rect x="4" y="2" width="16" height="20" rx="2" /><line x1="8" y1="6" x2="16" y2="6" /><circle cx="12" cy="14" r="4" /></svg>
+                            {showZakatCalculator ? 'Hide Zakat Calculator' : 'Show Zakat Calculator'}
+                          </button>
+                        </div>
+
+                        {showZakatCalculator && (
+                          <ZakatCalculator
+                            presets={zakatCalculatorPresets}
+                            onApplyAmount={(v) => setAmount(v)}
+                          />
+                        )}
                       </div>
                     )}
                   </CardContent>
@@ -1179,10 +1351,20 @@ export function WFContribution() {
                       <div className="flex justify-between"><span className="text-muted-foreground">Donor</span><span className="font-medium text-right">{donorDisplayName}</span></div>
                       {(behalfMode === 'behalf' || behalfMode === 'honour') && behalfName && <div className="flex justify-between"><span className="text-muted-foreground">{behalfMode === 'behalf' ? 'On behalf of' : 'In honour of'}</span><span className="font-medium">{behalfName}</span></div>}
                       <div className="flex justify-between"><span className="text-muted-foreground">Purpose</span><span className="font-medium text-right">{getSupportLabel()}</span></div>
-                      <div className="flex justify-between"><span className="text-muted-foreground">Amount</span><span className="font-medium">MYR {amount.toFixed(2)}</span></div>
+                      {/* §Amount — always shows the monthly amount when in Zakat
+                          continuous-monthly mode (per user spec "the amount to
+                          be shown is not the full amount on the right side
+                          even if its set to continuously monthly it should
+                          just show monthly contribution amount"). For non-
+                          Zakat monthly/quarterly/yearly, the total is still
+                          shown. */}
+                      <div className="flex justify-between"><span className="text-muted-foreground">Amount</span><span className="font-medium">{isZakatMode && isRecurring ? 'MYR ' + amount.toFixed(2) + ' / month' : 'MYR ' + amount.toFixed(2)}</span></div>
                       <div className="flex justify-between"><span className="text-muted-foreground">Frequency</span><span className="font-medium">{freqLabel}</span></div>
-                      {isRecurring && <div className="flex justify-between"><span className="text-muted-foreground">Duration</span><span className="font-medium">{recurringCount} {frequency === 'monthly' ? 'months' : frequency === 'quarterly' ? 'quarters' : 'years'}</span></div>}
-                      {isRecurring && <div className="flex justify-between"><span className="text-muted-foreground">Total</span><span className="font-medium text-emerald-600">MYR {recurringTotal.toFixed(2)}</span></div>}
+                      {/* §Duration + Total — hidden in Zakat mode (per user
+                          spec, only the monthly contribution amount should
+                          be shown, not the multiplied total). */}
+                      {!isZakatMode && isRecurring && <div className="flex justify-between"><span className="text-muted-foreground">Duration</span><span className="font-medium">{recurringCount} {frequency === 'monthly' ? 'months' : frequency === 'quarterly' ? 'quarters' : 'years'}</span></div>}
+                      {!isZakatMode && isRecurring && <div className="flex justify-between"><span className="text-muted-foreground">Total</span><span className="font-medium text-emerald-600">MYR {recurringTotal.toFixed(2)}</span></div>}
                       <div className="flex justify-between"><span className="text-muted-foreground">Payment</span><span className="font-medium">{paymentMethod === 'mastercard' ? 'Mastercard/Visa' : paymentMethod === 'qr' ? 'QR Payment' : paymentMethod === 'fpx' ? 'FPX' : paymentMethod === 'setel' ? 'Setel' : paymentMethod === 'tng' ? 'Touch \'n Go' : 'Standing Instructions'}</span></div>
                     </div>
                     <Separator />
@@ -1625,6 +1807,13 @@ Kind regards,
                     <div className="text-[10px] font-semibold text-foreground mb-1">Donor &amp; Fundraising Enquiries</div>
                     <FocalPersonCard focal={{ name: 'En. Ahmad Wardi Bin Abdullah', position: 'Manager, Advancement & Fundraising', phone: '+605-368-8000 ext. [XXXX]', email: 'giving@utp.edu.my' }} />
                   </div>
+                  {/* §Third focal contact — handles Zakat enquiries (TAZU).
+                      Per user spec, this is Muhammad Syahzlan Bin Abdullah,
+                      Manager (Zakat & Donor Management). */}
+                  <div className="md:col-span-2">
+                    <div className="text-[10px] font-semibold text-foreground mb-1">Zakat Enquiries (TAZU)</div>
+                    <FocalPersonCard focal={{ name: 'Muhammad Syahzlan Bin Abdullah', position: 'Manager (Zakat & Donor Management), Tabung Amanah Zakat UTP (TAZU)', phone: '+605-368-8000 ext. 8505', email: 'zakat@utp.edu.my' }} />
+                  </div>
                 </div>
                 <div className="mt-2 text-[10px]">
                   <p><strong>Office:</strong> OSCAR Office, Block L, Level 1</p>
@@ -1808,6 +1997,427 @@ Kind regards,
           </div>
         </div>
       )}
+    </div>
+  );
+}
+
+/* ============================================================ */
+/* SUB-COMPONENT: ZakatCalculator                                */
+/*                                                              */
+/* Implements the JAWHAR / MAIPk Zakat Pendapatan formula with   */
+/* sections A–I per the user spec. All sections use the same     */
+/* table layout (formula column + computed result column).       */
+/*                                                              */
+/* Behaviour per latest user spec:                               */
+/*  - B.1 Diri (self) — fixed RM 10,800 cap (NOT user-editable). */
+/*  - B.2 Isteri (wife) — count-based (1–4 wives × RM 5,000 max  */
+/*    each), similar to 3a (children).                          */
+/*  - "Calculate Zakat" button — sections C–I only compute on    */
+/*    click.                                                    */
+/*  - Refresh icon button next to G — resets ALL user inputs to  */
+/*    0 (fixed amounts like diri max are preserved).              */
+/*  - If computed amount is negative, show "not required to pay  */
+/*    zakat" message.                                            */
+/*  - NOTA 1–5 explanatory notes shown at the bottom.            */
+/* ============================================================ */
+function ZakatCalculator({
+  presets,
+  onApplyAmount,
+}: {
+  presets: {
+    gajiPokok: number; elaun: number; komisyen: number; bonus: number; lainLain: number;
+    diriMax: number; isteri: number;
+    anakBawahTanggungan: number; anakIPT: number;
+    ibuBapaMax: number; rawatanMax: number; kesihatanKronikMax: number;
+    kwspLtat: number; nisab: number; tabungHaji: number; zakatRate: number;
+    anakBawahPerChild?: number; anakIPTPerChild?: number;
+  };
+  onApplyAmount: (v: number) => void;
+}) {
+  // §Section A — income sources. User-editable.
+  const [gajiPokok, setGajiPokok] = useState(presets.gajiPokok);
+  const [elaun, setElaun] = useState(presets.elaun);
+  const [komisyen, setKomisyen] = useState(presets.komisyen);
+  const [bonus, setBonus] = useState(presets.bonus);
+  const [lainLain, setLainLain] = useState(presets.lainLain);
+
+  // §Section B — deductions. Diri is FIXED at the cap (not editable). Isteri
+  // is count-based (1–4) × RM 5,000 per wife. Anak rows are count-based like
+  // before. Others are user-editable with caps.
+  const [isteriCount, setIsteriCount] = useState(0);
+  const [anakBawahCount, setAnakBawahCount] = useState(0);
+  const [anakIPTCount, setAnakIPTCount] = useState(0);
+  const [ibuBapa, setIbuBapa] = useState(0);
+  const [rawatan, setRawatan] = useState(0);
+  const [kesihatanKronik, setKesihatanKronik] = useState(0);
+  const [kwspLtat, setKwspLtat] = useState(presets.kwspLtat);
+  // §Section F — Tabung Haji annual contribution. Per user spec, this is
+  // now user-editable (default 0, instead of the read-only backend default).
+  const [tabungHaji, setTabungHaji] = useState(0);
+
+  // §Fixed amounts (NOT reset by the refresh button).
+  const ANAK_BAWAH_PER_CHILD = presets.anakBawahPerChild ?? 2300;
+  const ANAK_IPT_PER_CHILD = presets.anakIPTPerChild ?? 2800;
+  const ISTERI_PER_WIFE = 5000; // fixed by JAWHAR formula
+  const DIRI_MAX = presets.diriMax; // fixed at 10,800 per user spec
+
+  // §Computation state — sections C–I are only computed when "Calculate
+  // Zakat" is clicked. Until then, they show "—" placeholders.
+  const [calculated, setCalculated] = useState<{
+    A: number; B: number; C: number; D: number; E: number; F: number; G: number;
+    H_unrounded: number; annualZakat: number; monthlyZakat: number;
+  } | null>(null);
+
+  // §Section A — total annual income (live sum — displayed even before
+  // calculate is clicked, since A is just an input sum).
+  const A_live = (gajiPokok || 0) + (elaun || 0) + (komisyen || 0) + (bonus || 0) + (lainLain || 0);
+
+  // §Section B — live sum (also displayed before calculate, since B is
+  // just an input sum). Diri is fixed at DIRI_MAX.
+  const B_live = DIRI_MAX
+    + (isteriCount * ISTERI_PER_WIFE)
+    + (anakBawahCount * ANAK_BAWAH_PER_CHILD)
+    + (anakIPTCount * ANAK_IPT_PER_CHILD)
+    + Math.min(ibuBapa, presets.ibuBapaMax)
+    + Math.min(rawatan, presets.rawatanMax)
+    + Math.min(kesihatanKronik, presets.kesihatanKronikMax)
+    + (kwspLtat || 0);
+
+  // §Calculate Zakat — compute sections C–I per JAWHAR formula. The monthly
+  // amount is computed from the UNROUNDED annual H value (per user spec).
+  const calculateZakat = () => {
+    const A = A_live;
+    const B = B_live;
+    const C = A - B;
+    const D = presets.nisab;
+    const E = C >= D ? C : 0;
+    const F = tabungHaji || 0; // §user-editable, default 0
+    const G = E - F;
+    const H_unrounded = G * presets.zakatRate;
+    const annualZakat = Number(H_unrounded.toFixed(2));
+    const monthlyZakat = Number((H_unrounded / 12).toFixed(2));
+    setCalculated({ A, B, C, D, E, F, G, H_unrounded, annualZakat, monthlyZakat });
+  };
+
+  // §Refresh — reset all USER INPUTS to 0 (fixed amounts like diri max
+  // are preserved). Clears the calculation.
+  const resetInputs = () => {
+    setGajiPokok(0); setElaun(0); setKomisyen(0); setBonus(0); setLainLain(0);
+    setIsteriCount(0); setAnakBawahCount(0); setAnakIPTCount(0);
+    setIbuBapa(0); setRawatan(0); setKesihatanKronik(0); setKwspLtat(0);
+    setTabungHaji(0); // §reset F too
+    setCalculated(null);
+  };
+
+  const fmt = (n: number) => `RM ${Number(n).toLocaleString('en-MY', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  const dash = '—';
+
+  return (
+    <div className="mt-2 border-2 border-amber-300 bg-amber-50/30 rounded-lg p-4 space-y-4">
+      {/* Title */}
+      <div>
+        <h5 className="text-[12px] font-bold text-amber-900">Income Zakat Calculation (Had Kifayah Method)</h5>
+        <p className="text-[9px] text-muted-foreground italic mt-0.5">Calculate your annual / monthly Zakat Pendapatan based on the JAWHAR / MAIPk formula.</p>
+      </div>
+
+      {/* §A — Income from all sources (table layout) */}
+      <div className="space-y-2">
+        <div className="text-[10px] font-bold text-amber-800 border-b border-amber-300 pb-1">A. Income from All Sources</div>
+        <table className="w-full text-[10px]">
+          <thead>
+            <tr className="text-muted-foreground text-[9px]">
+              <th className="text-left font-medium py-1">Component</th>
+              <th className="text-left font-medium py-1">Formula / Input</th>
+              <th className="text-right font-medium py-1">Amount (RM)</th>
+            </tr>
+          </thead>
+          <tbody>
+            {[
+              { label: 'Basic Salary',     val: gajiPokok, set: setGajiPokok },
+              { label: 'Allowance',        val: elaun,    set: setElaun },
+              { label: 'Commission',       val: komisyen, set: setKomisyen },
+              { label: 'Bonus',            val: bonus,    set: setBonus },
+              { label: 'Others',           val: lainLain, set: setLainLain },
+            ].map(row => (
+              <tr key={row.label} className="border-t border-amber-200/50">
+                <td className="py-1">{row.label}</td>
+                <td className="py-1 text-muted-foreground text-[9px]">Annual income</td>
+                <td className="py-1 text-right">
+                  <Input type="number" min={0} step="0.01" value={row.val} onChange={e => row.set(Math.max(0, Number(e.target.value)))} className="h-7 text-[10px] text-right w-28 ml-auto" />
+                </td>
+              </tr>
+            ))}
+            <tr className="bg-amber-100/50 font-bold border-t-2 border-amber-300">
+              <td className="py-1.5" colSpan={2}>TOTAL INCOME (A)</td>
+              <td className="py-1.5 text-right font-mono">{fmt(A_live)}</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      {/* §B — Less allowed expenses (table layout) */}
+      <div className="space-y-2">
+        <div className="text-[10px] font-bold text-amber-800 border-b border-amber-300 pb-1">B. Less Allowed Expenses</div>
+        <table className="w-full text-[10px]">
+          <thead>
+            <tr className="text-muted-foreground text-[9px]">
+              <th className="text-left font-medium py-1">Component</th>
+              <th className="text-left font-medium py-1">Calculation Method</th>
+              <th className="text-right font-medium py-1">Amount (RM)</th>
+            </tr>
+          </thead>
+          <tbody>
+            {/* §1. Diri — fixed at DIRI_MAX, NOT user-editable per user spec */}
+            <tr className="border-t border-amber-200/50 bg-amber-100/30">
+              <td className="py-1">1. Self <span className="text-[8px] text-amber-700 ml-1">(fixed)</span></td>
+              <td className="py-1 text-muted-foreground text-[9px]">Up to maximum {fmt(DIRI_MAX)} per year</td>
+              <td className="py-1 text-right font-mono">{fmt(DIRI_MAX)}</td>
+            </tr>
+            {/* §2. Isteri — count-based (1–4) × RM 5,000 max each, similar to 3a */}
+            <tr className="border-t border-amber-200/50">
+              <td className="py-1">2. Wife</td>
+              <td className="py-1 text-muted-foreground text-[9px]">{fmt(ISTERI_PER_WIFE)} × number of wives (max 4)</td>
+              <td className="py-1 text-right">
+                <div className="flex items-center justify-end gap-1">
+                  <Input type="number" min={0} max={4} step="1" value={isteriCount} onChange={e => setIsteriCount(Math.min(4, Math.max(0, Math.floor(Number(e.target.value)))))} className="h-7 text-[10px] text-right w-16" />
+                  <span className="text-[9px] text-muted-foreground">×{fmt(ISTERI_PER_WIFE)}</span>
+                </div>
+                <div className="text-[9px] text-right font-mono mt-0.5">{fmt(isteriCount * ISTERI_PER_WIFE)}</div>
+              </td>
+            </tr>
+            <tr className="border-t border-amber-200/50">
+              <td className="py-1">3a. Dependent Children</td>
+              <td className="py-1 text-muted-foreground text-[9px]">{fmt(ANAK_BAWAH_PER_CHILD)} × number of children</td>
+              <td className="py-1 text-right">
+                <div className="flex items-center justify-end gap-1">
+                  <Input type="number" min={0} step="1" value={anakBawahCount} onChange={e => setAnakBawahCount(Math.max(0, Math.floor(Number(e.target.value))))} className="h-7 text-[10px] text-right w-16" />
+                  <span className="text-[9px] text-muted-foreground">×{fmt(ANAK_BAWAH_PER_CHILD)}</span>
+                </div>
+                <div className="text-[9px] text-right font-mono mt-0.5">{fmt(anakBawahCount * ANAK_BAWAH_PER_CHILD)}</div>
+              </td>
+            </tr>
+            <tr className="border-t border-amber-200/50">
+              <td className="py-1">3b. Children in Higher Education (IPT)</td>
+              <td className="py-1 text-muted-foreground text-[9px]">{fmt(ANAK_IPT_PER_CHILD)} × number of children</td>
+              <td className="py-1 text-right">
+                <div className="flex items-center justify-end gap-1">
+                  <Input type="number" min={0} step="1" value={anakIPTCount} onChange={e => setAnakIPTCount(Math.max(0, Math.floor(Number(e.target.value))))} className="h-7 text-[10px] text-right w-16" />
+                  <span className="text-[9px] text-muted-foreground">×{fmt(ANAK_IPT_PER_CHILD)}</span>
+                </div>
+                <div className="text-[9px] text-right font-mono mt-0.5">{fmt(anakIPTCount * ANAK_IPT_PER_CHILD)}</div>
+              </td>
+            </tr>
+            <tr className="border-t border-amber-200/50">
+              <td className="py-1">4. Contribution to Parents</td>
+              <td className="py-1 text-muted-foreground text-[9px]">Up to maximum {fmt(presets.ibuBapaMax)} per year</td>
+              <td className="py-1 text-right">
+                <Input type="number" min={0} max={presets.ibuBapaMax} step="0.01" value={ibuBapa} onChange={e => setIbuBapa(Math.min(Math.max(0, Number(e.target.value)), presets.ibuBapaMax))} className="h-7 text-[10px] text-right w-28 ml-auto" />
+              </td>
+            </tr>
+            <tr className="border-t border-amber-200/50">
+              <td className="py-1">5a. Medical Expenses</td>
+              <td className="py-1 text-muted-foreground text-[9px]">Up to {fmt(presets.rawatanMax)}</td>
+              <td className="py-1 text-right">
+                <Input type="number" min={0} max={presets.rawatanMax} step="0.01" value={rawatan} onChange={e => setRawatan(Math.min(Math.max(0, Number(e.target.value)), presets.rawatanMax))} className="h-7 text-[10px] text-right w-28 ml-auto" />
+              </td>
+            </tr>
+            <tr className="border-t border-amber-200/50">
+              <td className="py-1">5b. Chronic Illness</td>
+              <td className="py-1 text-muted-foreground text-[9px]">Up to {fmt(presets.kesihatanKronikMax)}</td>
+              <td className="py-1 text-right">
+                <Input type="number" min={0} max={presets.kesihatanKronikMax} step="0.01" value={kesihatanKronik} onChange={e => setKesihatanKronik(Math.min(Math.max(0, Number(e.target.value)), presets.kesihatanKronikMax))} className="h-7 text-[10px] text-right w-28 ml-auto" />
+              </td>
+            </tr>
+            <tr className="border-t border-amber-200/50">
+              <td className="py-1">6. EPF / LTAT</td>
+              <td className="py-1 text-muted-foreground text-[9px]">Actual deduction</td>
+              <td className="py-1 text-right">
+                <Input type="number" min={0} step="0.01" value={kwspLtat} onChange={e => setKwspLtat(Math.max(0, Number(e.target.value)))} className="h-7 text-[10px] text-right w-28 ml-auto" />
+              </td>
+            </tr>
+            <tr className="bg-amber-100/50 font-bold border-t-2 border-amber-300">
+              <td className="py-1.5" colSpan={2}>TOTAL ALLOWED EXPENSES (B)</td>
+              <td className="py-1.5 text-right font-mono">{fmt(B_live)}</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+
+      {/* §C — Net Income (no table header, just formula + result) */}
+      <div className="space-y-1.5">
+        <div className="text-[10px] font-bold text-amber-800 border-b border-amber-300 pb-1">C. Net Income</div>
+        <div className="flex items-center justify-between text-[10px] py-1">
+          <div className="text-muted-foreground font-mono text-[9px]">C = A − B</div>
+          <div className="text-right font-mono">
+            {calculated ? (
+              <span>
+                {fmt(calculated.A)} − {fmt(calculated.B)} = <strong className="text-amber-900">{fmt(calculated.C)}</strong>
+              </span>
+            ) : dash}
+          </div>
+        </div>
+      </div>
+
+      {/* §D — Current Nisab Threshold (no table header) */}
+      <div className="space-y-1.5">
+        <div className="text-[10px] font-bold text-amber-800 border-b border-amber-300 pb-1">D. Current Nisab Threshold</div>
+        <div className="flex items-center justify-between text-[10px] py-1">
+          <div className="text-muted-foreground text-[9px]">Backend-managed threshold</div>
+          <div className="text-right font-mono font-bold text-amber-900">{fmt(presets.nisab)}</div>
+        </div>
+      </div>
+
+      {/* §E — Eligible Zakat Income (no table header) */}
+      <div className="space-y-1.5">
+        <div className="text-[10px] font-bold text-amber-800 border-b border-amber-300 pb-1">E. Eligible Zakat Income</div>
+        <div className="flex items-center justify-between text-[10px] py-1">
+          <div className="text-muted-foreground font-mono text-[9px]">E = C if C ≥ D, else 0</div>
+          <div className="text-right font-mono">
+            {calculated ? (
+              calculated.E > 0 ? (
+                <span>
+                  {fmt(calculated.C)} ≥ {fmt(calculated.D)} ⇒ <strong className="text-amber-900">{fmt(calculated.E)}</strong>
+                </span>
+              ) : (
+                <span className="text-red-700">
+                  {fmt(calculated.C)} &lt; {fmt(calculated.D)} ⇒ <strong>0 (below Nisab)</strong>
+                </span>
+              )
+            ) : dash}
+          </div>
+        </div>
+      </div>
+
+      {/* §F — Tabung Haji Deduction — user-editable, default 0 per user spec (no table header) */}
+      <div className="space-y-1.5">
+        <div className="text-[10px] font-bold text-amber-800 border-b border-amber-300 pb-1">F. Tabung Haji Deduction</div>
+        <div className="flex items-center justify-between text-[10px] py-1">
+          <div className="text-muted-foreground text-[9px]">Annual Tabung Haji contribution</div>
+          <div className="text-right">
+            <Input
+              type="number"
+              min={0}
+              step="0.01"
+              value={tabungHaji}
+              onChange={e => setTabungHaji(Math.max(0, Number(e.target.value)))}
+              className="h-7 text-[10px] text-right w-28 ml-auto"
+            />
+          </div>
+        </div>
+      </div>
+
+      {/* §Calculate Zakat button + Reset icon button — side by side per user
+          spec ("move the refresh button next to the calculate zakat"). */}
+      <div className="flex items-center gap-2 pt-1">
+        <Button
+          size="sm"
+          className="text-[11px] h-9 bg-amber-600 hover:bg-amber-700 text-white font-semibold flex-1"
+          onClick={calculateZakat}
+        >
+          Calculate Zakat
+        </Button>
+        <button
+          onClick={resetInputs}
+          title="Reset all fields to 0 (fixed amounts preserved)"
+          aria-label="Reset calculator fields"
+          className="flex items-center gap-1.5 px-2.5 h-9 rounded-md border border-amber-300 text-amber-700 hover:bg-amber-100 text-[10px] font-medium flex-shrink-0"
+        >
+          <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+            <polyline points="23 4 23 10 17 10" />
+            <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10" />
+          </svg>
+          Reset
+        </button>
+      </div>
+
+      {/* §G — Net Income after Tabung Haji Deduction (no table header) */}
+      <div className="space-y-1.5">
+        <div className="text-[10px] font-bold text-amber-800 border-b border-amber-300 pb-1">G. Net Income after Tabung Haji Deduction</div>
+        <div className="flex items-center justify-between text-[10px] py-1">
+          <div className="text-muted-foreground font-mono text-[9px]">G = E − F</div>
+          <div className="text-right font-mono">
+            {calculated ? (
+              <span>
+                {fmt(calculated.E)} − {fmt(calculated.F)} = <strong className="text-amber-900">{fmt(calculated.G)}</strong>
+              </span>
+            ) : dash}
+          </div>
+        </div>
+      </div>
+
+      {/* §H — Annual Zakat (no table header) */}
+      <div className="space-y-1.5">
+        <div className="text-[10px] font-bold text-amber-800 border-b border-amber-300 pb-1">H. Annual Zakat</div>
+        <div className="flex items-center justify-between text-[10px] py-1">
+          <div className="text-muted-foreground font-mono text-[9px]">H = G × {(presets.zakatRate * 100).toFixed(1)}% (unrounded)</div>
+          <div className="text-right font-mono">
+            {calculated ? (
+              <span>
+                {fmt(calculated.G)} × {presets.zakatRate} = <strong className="text-amber-900">{fmt(calculated.annualZakat)}</strong>
+                <div className="text-[8px] text-muted-foreground">unrounded: {calculated.H_unrounded.toFixed(3)}</div>
+              </span>
+            ) : dash}
+          </div>
+        </div>
+      </div>
+
+      {/* §I — Monthly Zakat Deduction (from UNROUNDED H, no table header) */}
+      <div className="space-y-1.5">
+        <div className="text-[10px] font-bold text-emerald-800 border-b border-emerald-300 pb-1">I. Monthly Zakat Deduction</div>
+        <div className="flex items-center justify-between text-[10px] py-1 bg-emerald-50/40 -mx-1 px-1 rounded">
+          <div className="text-muted-foreground font-mono text-[9px]">I = H (unrounded) ÷ 12</div>
+          <div className="text-right font-mono font-bold text-emerald-900">
+            {calculated ? (
+              <span>
+                {calculated.H_unrounded.toFixed(3)} ÷ 12 = <strong>{fmt(calculated.monthlyZakat)}</strong>
+              </span>
+            ) : dash}
+          </div>
+        </div>
+      </div>
+
+      {/* §Negative-amount / below-Nisab notice — English */}
+      {calculated && (calculated.C < 0 || calculated.E === 0) && (
+        <div className="p-3 bg-red-50 border-2 border-red-300 rounded-md text-[11px] text-red-900 leading-relaxed">
+          <strong>Not required to pay Zakat.</strong>{' '}
+          {calculated.C < 0
+            ? <>Net income (C = {fmt(calculated.C)}) is negative. There is no Zakat Pendapatan obligation for this year.</>
+            : <>Net income (C = {fmt(calculated.C)}) does not exceed the Current Nisab Threshold (D = {fmt(calculated.D)}). There is no Zakat Pendapatan obligation for this year.</>}
+        </div>
+      )}
+
+      {/* §Apply buttons — only enabled when calculation succeeds + amount > 0 */}
+      {calculated && calculated.annualZakat > 0 && (
+        <div className="flex flex-col sm:flex-row gap-2 pt-2 border-t border-amber-300">
+          <Button variant="outline" size="sm" className="text-[10px] h-8 flex-1 border-amber-300 text-amber-700 hover:bg-amber-50" onClick={() => onApplyAmount(calculated.monthlyZakat)}>
+            Apply Monthly Amount — RM {calculated.monthlyZakat.toFixed(2)}
+          </Button>
+          <Button variant="outline" size="sm" className="text-[10px] h-8 flex-1 border-amber-300 text-amber-700 hover:bg-amber-50" onClick={() => onApplyAmount(calculated.annualZakat)}>
+            Apply Annual Amount — RM {calculated.annualZakat.toFixed(2)}
+          </Button>
+        </div>
+      )}
+
+      {/* §NOTES 1-5 — translated to English per user spec */}
+      <div className="p-3 bg-amber-50 border border-amber-200 rounded-md space-y-1.5">
+        <div className="text-[10px] font-bold text-amber-900 mb-1">NOTES</div>
+        <ol className="text-[9px] text-amber-900 leading-relaxed list-decimal pl-4 space-y-1">
+          <li>The self deduction takes into account a minimum monthly income of RM 900.00 based on the expenditure for the basic needs of an individual.</li>
+          <li>Dependent children are allowed a deduction of RM 2,300.00 per person per year, including children who are not yet working, while children still studying at higher-education institutions (IPT) are allowed a deduction of RM 2,800.00 per year.</li>
+          <li>Deduction is only allowed if there is a contribution to parents, and is limited to RM 3,000.00 per year.</li>
+          <li>The deduction for medical treatment is only allowed for oneself and household members up to RM 500.00. If the cost of treatment is borne by the employer or takaful, the deduction is not allowed.</li>
+          <li>For those with dependants who have chronic health problems, an additional deduction of RM 2,400.00 per year per individual is allowed.</li>
+        </ol>
+      </div>
+
+      {/* §Contact our Amil / Zakat representative */}
+      <div className="p-2.5 bg-amber-50 border border-amber-200 rounded-md text-[10px] text-amber-900 leading-relaxed">
+        <div className="font-semibold mb-0.5">For clarity or guidance on your Zakat calculation, contact our Amil or Zakat representative:</div>
+        <div className="text-[10px] font-mono">📞 +605-368-8000 ext. 8505</div>
+        <div className="text-[10px]"><a href="mailto:zakat@utp.edu.my" className="text-blue-600 underline">✉ zakat@utp.edu.my</a></div>
+        <div className="text-[9px] text-muted-foreground italic mt-1">Office hours: Monday – Friday, 8:30 AM – 5:00 PM (MYT).</div>
+      </div>
     </div>
   );
 }

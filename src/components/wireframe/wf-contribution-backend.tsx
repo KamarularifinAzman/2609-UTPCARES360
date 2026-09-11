@@ -390,6 +390,7 @@ export function WFContributionBackend() {
           <TabsTrigger value="changemakers" className="text-[10px]">5. Changemakers</TabsTrigger>
           <TabsTrigger value="emails"       className="text-[10px]">6. Default Emails</TabsTrigger>
           <TabsTrigger value="notices"      className="text-[10px]">7. Notices & Banners</TabsTrigger>
+          <TabsTrigger value="zakat-calc"   className="text-[10px]">8. Zakat Calculator Presets</TabsTrigger>
         </TabsList>
 
         {/* ============================================================ */}
@@ -573,6 +574,23 @@ export function WFContributionBackend() {
             </CardHeader>
             <CardContent className="space-y-4">
               <NoticesTab initialNotices={initialNotices} />
+            </CardContent>
+          </Card>
+        </TabsContent>
+
+        {/* ============================================================ */}
+        {/* TAB 8 — ZAKAT CALCULATOR PRESETS                              */}
+        {/* ============================================================ */}
+        <TabsContent value="zakat-calc" className="space-y-4">
+          <Card className="border-dashed">
+            <CardHeader className="pb-2">
+              <CardTitle className="text-sm">Zakat Calculator Presets (KIRAAN ZAKAT PENDAPATAN)</CardTitle>
+              <p className="text-[10px] text-muted-foreground">
+                Edit the default amounts and caps used in the donor-facing Zakat Calculator (sections A–I per JAWHAR / MAIPk formula). The calculator pyscript definition (formulas + per-child amounts + Zakat rate) is also editable here. Click <strong>Push refresh presets</strong> to write the current configuration to sessionStorage — the donor-facing calculator will reflect the new values on its next mount.
+              </p>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              <ZakatCalcPresetsTab />
             </CardContent>
           </Card>
         </TabsContent>
@@ -1228,7 +1246,7 @@ function NoticesTab({ initialNotices }: { initialNotices: NoticeRecord[] }) {
 
 function CurrentPriorityTab({ categories }: { categories: string[] }) {
   // §Default seed list — matches the donor-facing Help tab fallback.
-  const DEFAULT_NEEDS = ['Library', 'Grants', 'Capital Projects'];
+  const DEFAULT_NEEDS = ['Library', 'Grants', 'Special Projects'];
 
   // §Read the existing selection + last-updated timestamp from
   // sessionStorage on mount. If none, fall back to the default seed list
@@ -1367,6 +1385,230 @@ function CurrentPriorityTab({ categories }: { categories: string[] }) {
       {/* Info note */}
       <div className="p-2.5 border-l-2 border-emerald-300 bg-emerald-50/30 text-[10px] text-emerald-900 leading-relaxed">
         <strong>How this works.</strong> The donor-facing Contribution page Help tab reads <code className="font-mono">contribution_priority_needs</code> from sessionStorage on mount. Clicking <em>Push refresh selection</em> writes the current selection + a fresh timestamp to sessionStorage — this applies whether the selection changed OR was maintained as-is. The donor will see the updated list + timestamp the next time they open the Contribution page (or after a page refresh).
+      </div>
+    </div>
+  );
+}
+
+/* ============================================================ */
+/* SUB-COMPONENT: ZakatCalcPresetsTab                            */
+/*                                                              */
+/* Backend editor for the Zakat Calculator presets. Admin can   */
+/* edit:                                                        */
+/*   - Section A defaults (gaji pokok, elaun, komisyen, bonus,   */
+/*     lain-lain)                                                */
+/*   - Section B caps (diri max, isteri, ibu bapa, rawatan,      */
+/*     kesihatan kronik, kwsp/ltat default)                     */
+/*   - Section D (Nisab threshold)                              */
+/*   - Section F (Tabung Haji default)                          */
+/*   - Section H (Zakat rate, e.g. 2.5%)                        */
+/*   - Per-child amounts (anak bawah tanggungan × RM2,300; anak  */
+/*     IPT × RM2,800) — editable for future changes              */
+/*   - Calculator pyscript — a code-block editor that defines    */
+/*     the formula as a Python-like script (for future-proofing  */
+/*     when the formula needs to be updated without code changes)*/
+/*                                                              */
+/* All presets are written to sessionStorage (key:               */
+/* 'contribution_zakat_calc_presets') on "Push refresh presets"  */
+/* click — the donor-facing ZakatCalculator reads it on mount.  */
+/* ============================================================ */
+
+function ZakatCalcPresetsTab() {
+  // §Default presets — match the JAWHAR / MAIPk formula provided in the
+  // user spec. Read from sessionStorage on initial render so admin sees
+  // the same configuration the donor sees.
+  const DEFAULT_PRESETS = {
+    // §gajiPokok defaults to 0 per user spec — should not be pre-filled with 120000.
+    gajiPokok: 0, elaun: 0, komisyen: 0, bonus: 0, lainLain: 0,
+    diriMax: 10800, isteri: 5000,
+    anakBawahTanggungan: 0, anakIPT: 0,
+    ibuBapaMax: 3000, rawatanMax: 500, kesihatanKronikMax: 2400,
+    kwspLtat: 2800, nisab: 45385.90, tabungHaji: 111, zakatRate: 0.025,
+    // §Per-child amounts — editable in case JAWHAR revises the formula.
+    anakBawahPerChild: 2300, anakIPTPerChild: 2800,
+  };
+
+  const [presets, setPresets] = useState(() => {
+    try {
+      const raw = sessionStorage.getItem('contribution_zakat_calc_presets');
+      if (raw) {
+        const d = JSON.parse(raw);
+        if (d && typeof d === 'object') return { ...DEFAULT_PRESETS, ...d };
+      }
+    } catch (e) {}
+    return DEFAULT_PRESETS;
+  });
+  const [pyscript, setPyscript] = useState(() => {
+    try {
+      const raw = sessionStorage.getItem('contribution_zakat_calc_pyscript');
+      if (raw) return raw;
+    } catch (e) {}
+    return `# Zakat Pendapatan calculator — pyscript definition
+# Used by the donor-facing Zakat Calculator (sections A-I).
+# Edit this script when the formula needs to be updated without
+# code changes. The live system evaluates this script server-side
+# and returns the computed Zakat amount.
+
+def calculate_zakat(income_a, deductions_b, nisab, tabung_haji, rate, anak_bawah_count, anak_ipt_count, anak_bawah_per_child, anak_ipt_per_child):
+    # A — total annual income
+    A = income_a
+    # B — total allowed deductions
+    B = deductions_b
+    # C — net income
+    C = A - B
+    # D — current Nisab
+    D = nisab
+    # E — eligible Zakat income (only if C >= D)
+    E = C if C >= D else 0
+    # F — Tabung Haji annual contribution
+    F = tabung_haji
+    # G — net income after Tabung Haji deduction
+    G = E - F
+    # H — annual Zakat (UNROUNDED — kept as float for monthly division)
+    H_unrounded = G * rate
+    annual_zakat = round(H_unrounded, 2)
+    # I — monthly Zakat (computed from UNROUNDED H value, per user spec)
+    monthly_zakat = round(H_unrounded / 12, 2)
+    return {
+        'A': A, 'B': B, 'C': C, 'D': D, 'E': E, 'F': F, 'G': G,
+        'H_unrounded': H_unrounded, 'annual_zakat': annual_zakat,
+        'monthly_zakat': monthly_zakat,
+    }`;
+  });
+  const [dirty, setDirty] = useState(false);
+  const [justPushed, setJustPushed] = useState(false);
+
+  const updateField = (field: string, value: number) => {
+    setPresets(prev => ({ ...prev, [field]: value }));
+    setDirty(true);
+  };
+
+  // §Push refresh presets — write the current preset snapshot + pyscript
+  // to sessionStorage. The donor-facing ZakatCalculator reads it on next
+  // mount, so the admin's changes appear after the donor refreshes the
+  // page.
+  const pushRefresh = () => {
+    try {
+      sessionStorage.setItem('contribution_zakat_calc_presets', JSON.stringify(presets));
+      sessionStorage.setItem('contribution_zakat_calc_pyscript', pyscript);
+    } catch (e) {}
+    setDirty(false);
+    setJustPushed(true);
+    setTimeout(() => setJustPushed(false), 2500);
+  };
+
+  const resetDefaults = () => {
+    if (!confirm('Reset all calculator presets to JAWHAR / MAIPk defaults? This does NOT push the refresh — click "Push refresh presets" afterwards to update the donor-facing calculator.')) return;
+    setPresets(DEFAULT_PRESETS);
+    setDirty(true);
+  };
+
+  const fmt = (n: number) => `RM ${Number(n).toLocaleString('en-MY', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+
+  return (
+    <div className="space-y-4">
+      <div className="flex items-center justify-between flex-wrap gap-2">
+        <p className="text-[10px] text-muted-foreground">{Object.keys(presets).length} preset fields · {dirty ? 'Unsaved changes' : 'No changes'}</p>
+        <div className="flex gap-2">
+          <Button variant="outline" size="sm" className="text-[10px] h-8" onClick={resetDefaults}>Reset to defaults</Button>
+          <Button size="sm" className="text-[10px] h-8 bg-emerald-600 hover:bg-emerald-700" onClick={pushRefresh} disabled={!dirty}>
+            {justPushed ? '✓ Refresh pushed' : 'Push refresh presets'}
+          </Button>
+        </div>
+      </div>
+
+      {/* §Section A — Income source defaults */}
+      <div>
+        <div className="text-[11px] font-semibold text-foreground mb-2">A. Pendapatan dari semua sumber — defaults</div>
+        <div className="grid grid-cols-2 md:grid-cols-5 gap-2">
+          {[
+            { key: 'gajiPokok', label: 'Gaji Pokok' },
+            { key: 'elaun',     label: 'Elaun' },
+            { key: 'komisyen',  label: 'Komisyen' },
+            { key: 'bonus',     label: 'Bonus' },
+            { key: 'lainLain',  label: 'Lain-Lain' },
+          ].map(f => (
+            <div key={f.key}>
+              <Label className="text-[10px] text-muted-foreground">{f.label}</Label>
+              <Input type="number" min={0} step="0.01" value={presets[f.key as keyof typeof presets] as number} onChange={e => updateField(f.key, Math.max(0, Number(e.target.value)))} className="h-8 text-[11px] mt-1" />
+            </div>
+          ))}
+        </div>
+      </div>
+
+      {/* §Section B — Allowed deduction caps */}
+      <div>
+        <div className="text-[11px] font-semibold text-foreground mb-2">B. Tolak perbelanjaan yang dibenarkan — caps &amp; defaults</div>
+        <div className="grid grid-cols-2 md:grid-cols-4 gap-2">
+          {[
+            { key: 'diriMax',           label: 'Diri max (setahun)' },
+            { key: 'isteri',            label: 'Isteri default' },
+            { key: 'ibuBapaMax',        label: 'Ibu Bapa max (setahun)' },
+            { key: 'rawatanMax',        label: 'Rawatan max' },
+            { key: 'kesihatanKronikMax', label: 'Kesihatan Kronik max' },
+            { key: 'kwspLtat',          label: 'KWSP / LTAT default' },
+            { key: 'anakBawahPerChild', label: 'Anak bawah tanggungan per child' },
+            { key: 'anakIPTPerChild',   label: 'Anak IPT per child' },
+          ].map(f => (
+            <div key={f.key}>
+              <Label className="text-[10px] text-muted-foreground">{f.label}</Label>
+              <Input type="number" min={0} step="0.01" value={presets[f.key as keyof typeof presets] as number} onChange={e => updateField(f.key, Math.max(0, Number(e.target.value)))} className="h-8 text-[11px] mt-1" />
+            </div>
+          ))}
+        </div>
+      </div>
+
+      {/* §Sections D, F, H — Nisab, Tabung Haji, Zakat rate */}
+      <div>
+        <div className="text-[11px] font-semibold text-foreground mb-2">D / F / H — Nisab, Tabung Haji, Zakat rate</div>
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-2">
+          <div>
+            <Label className="text-[10px] text-muted-foreground">D. Nisab Semasa (current threshold)</Label>
+            <Input type="number" min={0} step="0.01" value={presets.nisab} onChange={e => updateField('nisab', Math.max(0, Number(e.target.value)))} className="h-8 text-[11px] mt-1" />
+          </div>
+          <div>
+            <Label className="text-[10px] text-muted-foreground">F. Tabung Haji (annual default)</Label>
+            <Input type="number" min={0} step="0.01" value={presets.tabungHaji} onChange={e => updateField('tabungHaji', Math.max(0, Number(e.target.value)))} className="h-8 text-[11px] mt-1" />
+          </div>
+          <div>
+            <Label className="text-[10px] text-muted-foreground">H. Zakat rate (e.g. 0.025 for 2.5%)</Label>
+            <Input type="number" min={0} step="0.001" value={presets.zakatRate} onChange={e => updateField('zakatRate', Math.max(0, Number(e.target.value)))} className="h-8 text-[11px] mt-1" />
+          </div>
+        </div>
+      </div>
+
+      {/* §Preview — computed Zakat with current presets */}
+      <div className="p-3 border rounded-lg bg-muted/20 space-y-1">
+        <div className="text-[11px] font-semibold text-foreground">Preview — default calculation with current presets</div>
+        <p className="text-[10px] text-muted-foreground">Income A: <span className="font-mono">{fmt(presets.gajiPokok + presets.elaun + presets.komisyen + presets.bonus + presets.lainLain)}</span> · Deductions B: <span className="font-mono">{fmt(presets.diriMax + presets.isteri + presets.ibuBapaMax + presets.kesihatanKronikMax + presets.kwspLtat)}</span> · Nisab: <span className="font-mono">{fmt(presets.nisab)}</span></p>
+        {(() => {
+          const A = presets.gajiPokok + presets.elaun + presets.komisyen + presets.bonus + presets.lainLain;
+          const B = presets.diriMax + presets.isteri + presets.ibuBapaMax + presets.kesihatanKronikMax + presets.kwspLtat;
+          const C = A - B;
+          const E = C >= presets.nisab ? C : 0;
+          const G = E - presets.tabungHaji;
+          const H = G * presets.zakatRate;
+          const monthly = Number((H / 12).toFixed(2));
+          return (
+            <p className="text-[10px] text-amber-900">Annual Zakat: <span className="font-mono font-bold">{fmt(Number(H.toFixed(2)))}</span> · Monthly Zakat (from unrounded H): <span className="font-mono font-bold">{fmt(monthly)}</span></p>
+          );
+        })()}
+      </div>
+
+      {/* §Calculator pyscript editor — for future-proofing the formula. */}
+      <div>
+        <Label className="text-[10px] text-muted-foreground mb-1.5 block">Calculator Pyscript (Python definition)</Label>
+        <textarea
+          value={pyscript}
+          onChange={e => { setPyscript(e.target.value); setDirty(true); }}
+          className="w-full min-h-[280px] p-3 text-[10px] leading-relaxed font-mono border rounded-md resize-y bg-white"
+          spellCheck={false}
+        />
+        <p className="text-[9px] text-muted-foreground mt-1 italic">This script is evaluated server-side when computing Zakat for the donor. Edit it only when the formula needs to be revised (e.g. when JAWHAR updates the per-child amounts or the Zakat rate).</p>
+      </div>
+
+      <div className="p-2.5 border-l-2 border-emerald-300 bg-emerald-50/30 text-[10px] text-emerald-900 leading-relaxed">
+        <strong>How this works.</strong> The donor-facing Zakat Calculator reads <code className="font-mono">contribution_zakat_calc_presets</code> from sessionStorage on mount. Clicking <em>Push refresh presets</em> writes the current preset snapshot + pyscript to sessionStorage — the donor will see the updated values the next time they open the Zakat Calculator (or after a page refresh).
       </div>
     </div>
   );

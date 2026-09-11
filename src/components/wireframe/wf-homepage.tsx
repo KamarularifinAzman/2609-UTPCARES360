@@ -226,6 +226,128 @@ function getFirstDayOfWeek(year: number, month: number) {
 }
 const MONTH_NAMES = ['January','February','March','April','May','June','July','August','September','October','November','December'];
 
+/* ============================================================ */
+/* CHANGEMAKER SEED DATA — used by CurrentCampaignsGrid below   */
+/* to render the image holder + changemaker name on each card.  */
+/* Each entry is keyed by the campaign name (matches `c.name`   */
+/* from the imported campaigns array). For campaigns without a  */
+/* matching entry, a default placeholder is used.              */
+/* ============================================================ */
+interface CampaignChangemaker {
+  name: string;
+  role: string;
+  initials: string;
+}
+const campaignChangemakers: Record<string, CampaignChangemaker> = {
+  'Digital Futures Scholarship':           { name: 'Yusuf bin Ahmad',     role: 'Scholarship Recipient, Class of 2024', initials: 'YA' },
+  'Merit Scholarship for Underprivileged Students': { name: 'Aishah binti Karim', role: 'Alumna Sponsor, Class of 2010', initials: 'AK' },
+  'Endowed Chair in AI & Data Science':    { name: 'Dr. Looi Jing Yang',  role: 'Endowed Chair Beneficiary',          initials: 'LJ' },
+  'Endowed Chair in Sustainable Energy':   { name: 'Dr. Priya Menon',     role: 'Sustainable Energy Research Lead',   initials: 'PM' },
+  'Carbon Capture Research Initiative':    { name: 'Dr. Rajesh Kumar',    role: 'CCUS Lead Researcher',               initials: 'RK' },
+  'Petroleum Engineering Excellence Fund': { name: 'Dr. Mohd Azrin',      role: 'Head, Petroleum Engineering',        initials: 'MA' },
+  'Student Wellness & Counselling Fund':   { name: 'Lim Chee Wah',        role: 'Student Wellness Volunteer',        initials: 'LC' },
+  'Faculty Research Grant Pool':           { name: 'Dr. Tan Boon Kiat',   role: 'Research Grant Coordinator',        initials: 'TB' },
+  'Library Digital Transformation':        { name: 'Ms. Siti Aminah',     role: 'University Librarian',               initials: 'SA' },
+  'New Research Laboratory Building':      { name: 'Ir. Hassan bin Othman', role: 'Director, Facilities & Capital Projects', initials: 'HO' },
+};
+const defaultChangemaker: CampaignChangemaker = { name: 'UTP Beneficiary', role: 'Changemaker', initials: 'UT' };
+
+/* ============================================================ */
+/* SUB-COMPONENT: CurrentCampaignsGrid                          */
+/*                                                              */
+/* Renders the campaigns as a 6-9 placecard grid per user spec. */
+/* Each card has:                                                */
+/*   - Campaign image holder (16:9 placeholder at the top)       */
+/*   - Category badge + Active badge                             */
+/*   - Campaign title                                            */
+/*   - Progress bar (raised / goal + %)                          */
+/*   - Donor count + end date                                    */
+/*   - Changemaker image (small circular avatar) + name + role  */
+/*   - Contribute button                                         */
+/*                                                              */
+/* "Show more options" toggle expands from 6 to 9 cards.        */
+/* ============================================================ */
+function CurrentCampaignsGrid({ campaigns, navigateTo }: { campaigns: any[]; navigateTo: (id: string) => void }) {
+  const [showAll, setShowAll] = useState(false);
+  // §Active campaigns — slice to 6 by default, 9 when "Show more options"
+  // is clicked. Per user spec the grid is 6-9 placecards.
+  const activeCampaigns = campaigns.filter(c => c.status === 'Active');
+  const visibleCampaigns = showAll ? activeCampaigns.slice(0, 9) : activeCampaigns.slice(0, 6);
+  const hasMore = activeCampaigns.length > 6;
+
+  return (
+    <div className="space-y-3">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+        {visibleCampaigns.map(c => {
+          const pct = Math.round(c.raised / c.goal * 100);
+          const cm = campaignChangemakers[c.name] ?? defaultChangemaker;
+          return (
+            <div key={c.id} className="border rounded-lg overflow-hidden hover:shadow-md transition-shadow cursor-pointer flex flex-col bg-white">
+              {/* §Campaign image holder — 16:9 placeholder at the top of the card */}
+              <div className="aspect-video bg-gradient-to-br from-emerald-100 to-blue-100 flex items-center justify-center text-[10px] text-emerald-700 font-semibold uppercase tracking-wide relative">
+                <div className="text-center">
+                  <svg className="w-8 h-8 mx-auto mb-1 opacity-40" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5"><rect x="3" y="3" width="18" height="18" rx="2" /><circle cx="8.5" cy="8.5" r="1.5" /><path d="M21 15l-5-5L5 21" /></svg>
+                  <div>Campaign Image</div>
+                  <div className="text-[8px] text-emerald-600 mt-0.5">{c.category}</div>
+                </div>
+                {/* Status badge in the top-right of the image */}
+                <Badge variant="secondary" className="absolute top-2 right-2 text-[8px] bg-emerald-100 text-emerald-700 border-0">Active</Badge>
+              </div>
+
+              <div className="p-3 flex-1 flex flex-col gap-2">
+                {/* Category badge */}
+                <Badge variant="outline" className="text-[8px] w-fit">{c.category}</Badge>
+                {/* Title */}
+                <h4 className="text-xs font-semibold leading-snug line-clamp-2">{c.name}</h4>
+                {/* Progress */}
+                <div>
+                  <div className="flex justify-between text-[10px] mb-1">
+                    <span className="text-muted-foreground">RM {c.raised.toLocaleString()} of RM {c.goal.toLocaleString()}</span>
+                    <span className="font-medium text-emerald-600">{pct}%</span>
+                  </div>
+                  <Progress value={pct} className="h-1.5" />
+                  <div className="text-[9px] text-muted-foreground mt-1">{c.donors} donors · Ends {c.endDate}</div>
+                </div>
+
+                {/* §Changemaker row — small circular avatar + name + role */}
+                <div className="flex items-center gap-2 pt-2 border-t">
+                  <div className="w-8 h-8 rounded-full bg-emerald-600 text-white flex items-center justify-center text-[10px] font-bold flex-shrink-0">{cm.initials}</div>
+                  <div className="min-w-0 flex-1">
+                    <div className="text-[10px] font-medium text-foreground truncate">{cm.name}</div>
+                    <div className="text-[9px] text-muted-foreground truncate">{cm.role}</div>
+                  </div>
+                </div>
+
+                {/* Contribute button */}
+                <Button
+                  className="bg-emerald-600 hover:bg-emerald-700 text-white text-[10px] h-7 w-full mt-auto"
+                  onClick={() => navigateTo('contribution')}
+                >
+                  Contribute
+                </Button>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+
+      {/* §Show more options toggle — expands from 6 to 9 cards per user spec */}
+      {hasMore && (
+        <div className="flex justify-center pt-2">
+          <Button
+            variant="outline"
+            size="sm"
+            className="text-[10px] h-8 border-emerald-300 text-emerald-700 hover:bg-emerald-50"
+            onClick={() => setShowAll(s => !s)}
+          >
+            {showAll ? 'Show less ↑' : `Show more options (${activeCampaigns.length - 6} more) ↓`}
+          </Button>
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function WFHomepage() {
   const { navigateTo } = useNav();
   const [videoExpanded, setVideoExpanded] = useState(false);
@@ -708,6 +830,11 @@ export function WFHomepage() {
 
       {/* ============================================================ */}
       {/* CURRENT CAMPAIGNS                                            */}
+      {/* §Per user spec: 6–9 placecard grid (instead of the previous 3-  */}
+      {/* item list). Each card shows: image holder, campaign image       */}
+      {/* placeholder, focal/changemaker image + name, category badge,   */}
+      {/* title, progress bar, donor count + end date, Contribute button.*/}
+      {/* "Show more options" toggle expands from 6 to 9 cards.          */}
       {/* ============================================================ */}
       <Card className="border-dashed">
         <CardHeader className="pb-2">
@@ -720,31 +847,11 @@ export function WFHomepage() {
           </div>
         </CardHeader>
         <CardContent className="space-y-3">
-          {campaigns.filter(c => c.status === 'Active').slice(0, 3).map(c => {
-            const pct = Math.round(c.raised / c.goal * 100);
-            return (
-              <div key={c.id} className="border rounded-lg p-4 hover:bg-muted/30 cursor-pointer">
-                <div className="flex items-start justify-between">
-                  <div className="flex-1">
-                    <div className="flex items-center gap-2 mb-1">
-                      <Badge variant="outline" className="text-[9px]">{c.category}</Badge>
-                      <Badge variant="secondary" className="text-[9px]">Active</Badge>
-                    </div>
-                    <h4 className="text-xs font-semibold">{c.name}</h4>
-                    <div className="mt-2">
-                      <div className="flex justify-between text-[10px] mb-1">
-                        <span className="text-muted-foreground">RM {c.raised.toLocaleString()} of RM {c.goal.toLocaleString()}</span>
-                        <span className="font-medium text-emerald-600">{pct}%</span>
-                      </div>
-                      <Progress value={pct} className="h-2" />
-                      <div className="text-[9px] text-muted-foreground mt-1">{c.donors} donors · Ends {c.endDate}</div>
-                    </div>
-                  </div>
-                  <Button className="bg-emerald-600 hover:bg-emerald-700 text-white text-[10px] h-7 ml-4" onClick={() => navigateTo('contribution')}>Contribute</Button>
-                </div>
-              </div>
-            );
-          })}
+          {/* §Helper state for the show-more toggle — show 6 cards by
+              default, expand to 9 when "Show more options" is clicked.
+              The state lives in the parent component (see below) but
+              here we read from the inline state declaration. */}
+          <CurrentCampaignsGrid campaigns={campaigns} navigateTo={navigateTo} />
         </CardContent>
       </Card>
 
@@ -1416,7 +1523,7 @@ function CookieStatementModal({
             </div>
             <div className="min-w-0">
               <h3 className="text-sm font-bold truncate">Cookies, tracking and consent</h3>
-              <p className="text-[9px] text-muted-foreground">In accordance with PDPA Act 701 with amendment Act A1727, GDPR, and TDDDG.</p>
+              <p className="text-[9px] text-muted-foreground">In accordance with PDPA Act 701 with amendment Act A1727, GDPR, TDDDG, and Art. 49 (1) (a).</p>
             </div>
           </div>
 
