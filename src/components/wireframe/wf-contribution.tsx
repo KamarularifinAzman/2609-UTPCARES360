@@ -54,7 +54,7 @@ const AMOUNT_PRESETS_BY_CATEGORY: Record<string, number[]> = {
 type IdType = 'nric' | 'passport' | 'mykad' | 'mykas' | 'mypr' | 'mytentera';
 const ID_TYPES: { value: IdType; label: string; placeholder: string; isLocal: boolean }[] = [
   { value: 'nric',      label: 'NIRC',      placeholder: 'YYMMDD-PB-###G (e.g. 901234-56-7890)', isLocal: true  },
-  { value: 'passport',  label: 'Passport',  placeholder: 'A12345678',                            isLocal: false },
+  { value: 'passport',  label: 'Passport',  placeholder: 'As per passport document',            isLocal: false },
   { value: 'mykad',     label: 'MyKad',     placeholder: 'YYMMDD-PB-###G (e.g. 901234-56-7890)', isLocal: true  },
   { value: 'mykas',     label: 'MyKAS',     placeholder: 'YYMMDD-PB-###G (e.g. 901234-56-7890)', isLocal: false },
   { value: 'mypr',      label: 'MyPR',      placeholder: 'YYMMDD-PB-###G (e.g. 901234-56-7890)', isLocal: false },
@@ -155,6 +155,22 @@ export function WFContribution() {
   const [selectedCampaign, setSelectedCampaign] = useState<string | null>(null);
   const [showZakatRedirect, setShowZakatRedirect] = useState(false);
 
+  // §Zakat mode — when the user clicks the Zakat (TAZU) button in "Select an
+  // area", this toggles on. Per user spec, the Zakat button no longer redirects
+  // to the TAZU page; instead, the About Me + Amount + Payment sections adapt
+  // to the Zakat-specific layout:
+  //   - About Me: "I am paying zakat as" Individual / Company (no Anonymous)
+  //     + no "This contribution is" radio + no tax exemption checkbox.
+  //   - Amount & Frequency → "Amount" only (no frequency), + Zakat Calculator
+  //     show/hide placeholder text.
+  //   - Payment options: Mastercard/VISA, QR Payment Slip, FPX only (no Setel,
+  //     TNG, Standing Instructions).
+  //   - T&C checkbox replaced with: tax-rebate email note + Zakat declaration.
+  //   - Thank-you page shows the post-payment prayer (Arabic + transliteration
+  //     + translation).
+  const [isZakatMode, setIsZakatMode] = useState(false);
+  const [showZakatCalculator, setShowZakatCalculator] = useState(false);
+
   // §Wherever Needed Most — "Current Priority Campaign" picks.
   // User selects exactly 3 campaigns from across all categories. Funds are
   // allocated across these three priorities based on institutional need.
@@ -204,11 +220,18 @@ export function WFContribution() {
   const [requestTaxReceipt, setRequestTaxReceipt] = useState(false);
   const [newsletter, setNewsletter] = useState(false);
 
+  // §Company "create account" opt-in — shown in the Malaysian Co. section.
+  // Helper note makes clear the donor can continue without creating an account.
+  const [createCompanyAccount, setCreateCompanyAccount] = useState(false);
+
+  // §Primary contact title for the company contact person.
+  const [primaryContactTitle, setPrimaryContactTitle] = useState('');
+
   // Payment method (green — selection only)
-  const [paymentMethod, setPaymentMethod] = useState<'mastercard'|'fpx'|'qr'>('mastercard');
+  const [paymentMethod, setPaymentMethod] = useState<'mastercard'|'fpx'|'qr'|'setel'|'tng'|'standing-instructions'>('mastercard');
   const [cardNumber, setCardNumber] = useState(''); const [cardExpiry, setCardExpiry] = useState(''); const [cardCvc, setCardCvc] = useState('');
   const [fpxBank, setFpxBank] = useState(''); const [showFpxModal, setShowFpxModal] = useState(false);
-  const [qrBank, setQrBank] = useState('');
+  const [qrBank, setQrBank] = useState(''); const [showQrModal, setShowQrModal] = useState(false);
   const [showSecurityNote, setShowSecurityNote] = useState(false);
   const [showCvcHelp, setShowCvcHelp] = useState(false);
 
@@ -240,7 +263,7 @@ export function WFContribution() {
   const [paymentResult, setPaymentResult] = useState<'success'|'failed'|null>(null);
 
   // Manage tab
-  const [manageAction, setManageAction] = useState<'amend'|'extend'|null>(null);
+  const [manageAction, setManageAction] = useState<'amend'|'extend'|'amend-zakat'|null>(null);
   const [cancelTxnId, setCancelTxnId] = useState(''); const [cancelReceiptNo, setCancelReceiptNo] = useState('');
   const [cancelContactName, setCancelContactName] = useState(''); const [cancelContactEmail, setCancelContactEmail] = useState(''); const [cancelContactPhone, setCancelContactPhone] = useState('');
   const [extendTxnId, setExtendTxnId] = useState(''); const [extendReceiptNo, setExtendReceiptNo] = useState('');
@@ -497,10 +520,17 @@ export function WFContribution() {
                           <div className="grid grid-cols-2 md:grid-cols-4 gap-2 mt-2">
                             {Object.keys(CAMPAIGNS_BY_CATEGORY).map(cat => <button key={cat} onClick={() => { setSelectedCategory(cat); setSelectedCampaign(null); setCategoryChangeCount(c => c + 1); }} className={`px-3 py-2 rounded-md text-[10px] border transition-colors ${selectedCategory === cat ? 'bg-emerald-600 text-white border-emerald-600' : 'hover:bg-muted/50'}`}>{cat}</button>)}
                           </div>
-                          {/* Zakat moved under "Select an area" */}
+                          {/* §Zakat button — toggles Zakat mode directly (no
+                              more redirect to TAZU). Per user spec, the
+                              button no longer leaves the page; instead, the
+                              About Me + Amount + Payment sections adapt to
+                              Zakat-specific rules below. */}
                           <div className="mt-2">
-                            <button onClick={() => setShowZakatRedirect(true)} className="w-full px-3 py-2 rounded-md text-[10px] border-2 border-amber-300 text-amber-700 hover:bg-amber-50 transition-colors font-medium">
-                              Zakat (TAZU) — Separate Process →
+                            <button
+                              onClick={() => setIsZakatMode(!isZakatMode)}
+                              className={`w-full px-3 py-2 rounded-md text-[10px] border-2 transition-colors font-medium ${isZakatMode ? 'border-amber-500 bg-amber-100 text-amber-800' : 'border-amber-300 text-amber-700 hover:bg-amber-50'}`}
+                            >
+                              {isZakatMode ? '✓ Zakat (TAZU) mode active — click to exit' : 'Zakat (TAZU) — Click to enter Zakat mode →'}
                             </button>
                           </div>
                         </div>
@@ -524,45 +554,135 @@ export function WFContribution() {
                   </CardContent>
                 </Card>
 
-                {/* §2 — AMOUNT & FREQUENCY */}
-                <Card className="border-2 border-emerald-200"><CardHeader className="pb-2"><CardTitle className="text-sm flex items-center gap-2"><span className="w-6 h-6 rounded-full bg-emerald-600 text-white flex items-center justify-center text-[10px] font-bold">2</span>Amount &amp; Frequency</CardTitle></CardHeader>
+                {/* §2 — AMOUNT (and Frequency for non-Zakat). In Zakat mode
+                    the title becomes "Amount" only — no frequency, no
+                    recurring duration. A Zakat Calculator show/hide text
+                    placeholder is added below (calculator to be added later). */}
+                <Card className="border-2 border-emerald-200"><CardHeader className="pb-2"><CardTitle className="text-sm flex items-center gap-2"><span className="w-6 h-6 rounded-full bg-emerald-600 text-white flex items-center justify-center text-[10px] font-bold">2</span>{isZakatMode ? 'Amount' : 'Amount &amp; Frequency'}</CardTitle></CardHeader>
                   <CardContent className="space-y-4">
                     <div className="flex items-center gap-3 flex-wrap">
                       <div className="flex gap-1.5 flex-wrap">{amountPresets.map(p => <button key={p} onClick={() => setAmount(p)} className={`px-3 py-1.5 text-[10px] border rounded-md ${amount === p ? 'bg-emerald-600 text-white border-emerald-600' : 'hover:bg-muted/50'}`}>RM {p.toLocaleString()}</button>)}</div>
                       <Input type="number" min={1} value={amount} onChange={e => setAmount(Math.max(0, Number(e.target.value)))} className="h-9 text-sm font-semibold w-28" />
                     </div>
-                    <div><Label className="text-[10px] text-muted-foreground mb-1.5 block">Frequency</Label>
-                      <div className="flex items-center gap-3 flex-wrap">
-                        <select value={frequency} onChange={e => setFrequency(e.target.value)} className="h-9 text-[11px] border rounded-md px-3 bg-white">{FREQUENCIES.map(f => <option key={f.value} value={f.value}>{f.label}</option>)}</select>
-                        {isRecurring && <div className="flex items-center gap-1.5"><span className="text-[10px] text-muted-foreground">for</span><Input type="number" min={1} value={recurringCount} onChange={e => setRecurringCount(Math.max(1, Number(e.target.value)))} className="h-9 text-[11px] w-20" /><span className="text-[10px] text-muted-foreground">{frequency === 'monthly' ? 'months' : frequency === 'quarterly' ? 'quarters' : 'years'}</span></div>}
+                    {/* §Zakat mode — no frequency selector. Show "Zakat Calculator"
+                        show/hide text placeholder (calculator added later). */}
+                    {isZakatMode ? (
+                      <div>
+                        <button
+                          onClick={() => setShowZakatCalculator(!showZakatCalculator)}
+                          className="text-[10px] text-amber-700 underline font-medium flex items-center gap-1"
+                        >
+                          <svg className="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><rect x="4" y="2" width="16" height="20" rx="2" /><line x1="8" y1="6" x2="16" y2="6" /><circle cx="12" cy="14" r="4" /></svg>
+                          {showZakatCalculator ? 'Hide Zakat Calculator' : 'Show Zakat Calculator'}
+                        </button>
+                        {showZakatCalculator && (
+                          <div className="mt-2 p-4 border-2 border-dashed border-amber-300 bg-amber-50/30 rounded-lg text-center">
+                            <p className="text-[10px] text-amber-800 font-medium">Zakat Calculator</p>
+                            <p className="text-[9px] text-muted-foreground italic mt-1">Calculator widget will be added here in a future iteration. For now, manually enter your Zakat amount above.</p>
+                          </div>
+                        )}
                       </div>
-                      {isRecurring && <div className="flex items-center gap-1.5 mt-2 text-[9px] text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-md px-2 py-1"><svg className="w-3 h-3 text-emerald-500" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M9 12l2 2 4-4" /><circle cx="12" cy="12" r="10" /></svg><span>You can adjust or cancel your recurring donation at any time.</span></div>}
-                    </div>
+                    ) : (
+                      <div><Label className="text-[10px] text-muted-foreground mb-1.5 block">Frequency</Label>
+                        <div className="flex items-center gap-3 flex-wrap">
+                          <select value={frequency} onChange={e => setFrequency(e.target.value)} className="h-9 text-[11px] border rounded-md px-3 bg-white">{FREQUENCIES.map(f => <option key={f.value} value={f.value}>{f.label}</option>)}</select>
+                          {isRecurring && <div className="flex items-center gap-1.5"><span className="text-[10px] text-muted-foreground">for</span><Input type="number" min={1} value={recurringCount} onChange={e => setRecurringCount(Math.max(1, Number(e.target.value)))} className="h-9 text-[11px] w-20" /><span className="text-[10px] text-muted-foreground">{frequency === 'monthly' ? 'months' : frequency === 'quarterly' ? 'quarters' : 'years'}</span></div>}
+                        </div>
+                        {isRecurring && <div className="flex items-center gap-1.5 mt-2 text-[9px] text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-md px-2 py-1"><svg className="w-3 h-3 text-emerald-500" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M9 12l2 2 4-4" /><circle cx="12" cy="12" r="10" /></svg><span>You can adjust or cancel your recurring donation at any time.</span></div>}
+                      </div>
+                    )}
                   </CardContent>
                 </Card>
 
                 {/* §3 — ABOUT ME */}
                 <Card className="border-2 border-emerald-200"><CardHeader className="pb-2"><CardTitle className="text-sm flex items-center gap-2"><span className="w-6 h-6 rounded-full bg-emerald-600 text-white flex items-center justify-center text-[10px] font-bold">3</span>About Me</CardTitle></CardHeader>
                   <CardContent className="space-y-4">
-                    {/* Donor type */}
-                    <div><Label className="text-[10px] text-muted-foreground mb-1.5 block">I am donating as:</Label>
+                    {/* §Donor type — In Zakat mode the label changes to "I am
+                        paying zakat as:" and only Individual / Company options
+                        are shown (no Anonymous). */}
+                    <div><Label className="text-[10px] text-muted-foreground mb-1.5 block">{isZakatMode ? 'I am paying zakat as:' : 'I am donating as:'}</Label>
                       <div className="grid grid-cols-3 gap-2">
-                        {[{v:'anonymous',l:'Anonymous'},{v:'individual',l:'Individual'},{v:'company',l:'Company'}].map(o => <div key={o.v} onClick={() => setDonorType(o.v as any)} className={`border-2 rounded-lg p-3 cursor-pointer transition-all ${donorType === o.v ? 'border-emerald-400 bg-emerald-50/50' : 'hover:bg-muted/30'}`}><div className="flex items-center gap-2"><input type="radio" checked={donorType === o.v} onChange={() => setDonorType(o.v as any)} className="w-3.5 h-3.5 accent-emerald-600" /><span className="text-[11px] font-semibold">{o.l}</span></div></div>)}
+                        {(isZakatMode
+                          ? [{v:'individual',l:'Individual'},{v:'company',l:'Company'}]
+                          : [{v:'anonymous',l:'Anonymous'},{v:'individual',l:'Individual'},{v:'company',l:'Company'}]
+                        ).map(o => <div key={o.v} onClick={() => setDonorType(o.v as any)} className={`border-2 rounded-lg p-3 cursor-pointer transition-all ${donorType === o.v ? 'border-emerald-400 bg-emerald-50/50' : 'hover:bg-muted/30'}`}><div className="flex items-center gap-2"><input type="radio" checked={donorType === o.v} onChange={() => setDonorType(o.v as any)} className="w-3.5 h-3.5 accent-emerald-600" /><span className="text-[11px] font-semibold">{o.l}</span></div></div>)}
                       </div>
                     </div>
-                    {donorType === 'anonymous' && <div className="p-3 bg-amber-50 border border-amber-200 rounded-lg text-[10px] text-amber-900"><strong>Note:</strong> You will not receive a tax exemption receipt for anonymous donations.</div>}
+                    {/* §If user enters Zakat mode with anonymous selected,
+                        auto-switch to individual so the form stays usable. */}
+                    {isZakatMode && donorType === 'anonymous' && (
+                      <div className="p-3 bg-amber-50 border border-amber-200 rounded-lg text-[10px] text-amber-900">Anonymous is not available for Zakat contributions. Please select Individual or Company.</div>
+                    )}
+                    {!isZakatMode && donorType === 'anonymous' && <div className="p-3 bg-amber-50 border border-amber-200 rounded-lg text-[10px] text-amber-900"><strong>Note:</strong> You will not receive a tax exemption receipt for anonymous donations.</div>}
 
-                    {/* Tax exemption checkbox — toggles fields */}
-                    {donorType !== 'anonymous' && (
-                      <div className="flex items-center gap-3 p-3 border-2 rounded-lg bg-emerald-50/30">
-                        <Checkbox id="tax-exempt" checked={requestTaxReceipt} onCheckedChange={c => setRequestTaxReceipt(c === true)} />
-                        <Label htmlFor="tax-exempt" className="text-[10px] cursor-pointer font-medium">I would like to receive <strong>tax exemption instructions</strong> for this donation.</Label>
-                        <span className="text-[8px] text-muted-foreground ml-auto">{requestTaxReceipt ? 'Full details required' : 'Minimal details only'}</span>
+                    {/* §Zakat mode banner — confirms Zakat mode is active and
+                        provides a clear exit. Also shows the Zakat declaration
+                        that replaces the standard T&C checkbox below. */}
+                    {isZakatMode && (
+                      <div className="p-3 border-2 border-amber-300 bg-amber-50/40 rounded-lg text-[10px] text-amber-900 space-y-1">
+                        <div className="font-semibold flex items-center gap-2">
+                          <span className="w-5 h-5 rounded-full bg-amber-500 text-white flex items-center justify-center text-[9px] font-bold">Z</span>
+                          Zakat (TAZU) mode is active
+                        </div>
+                        <p className="text-[9px] text-muted-foreground">Amount field is now Zakat-specific (no frequency). Payment options limited to Mastercard/VISA, QR Payment Slip, FPX. Tax-exemption instructions are replaced with the Zakat declaration below.</p>
                       </div>
                     )}
 
-                    {/* On Behalf Of — different options for Individual vs Company */}
-                    {donorType !== 'anonymous' && (
+                    {/* §Title + Full Name + Contact No + Email — shown only
+                        when donorType === 'individual'. When Company is
+                        selected, this block is hidden — the company block
+                        below (Company Name + SSM/ROS sign-in + BRN New + TIN +
+                        Primary Contact Title/Name/Contact/Email) takes its
+                        place instead.
+                        Only Name is mandatory; all other fields are optional.
+                        Next to the Full Name field, an inline [Alumni - human
+                        icon] button replaces the long "I am a UTP Alumnus"
+                        checkbox + Sign In button. Clicking it opens the Entra
+                        ID sign-in flow directly (handleAlumniSignIn). */}
+                    {donorType === 'individual' && (
+                      <div className="space-y-3 pt-2 border-t">
+                        <div className="grid md:grid-cols-3 gap-3">
+                          <div><Label className="text-[10px] text-muted-foreground">Title</Label><select value={title} onChange={e => setTitle(e.target.value)} className="w-full h-9 text-[11px] border rounded-md px-2 mt-1 bg-white"><option value="">Select</option>{TITLES.map(t => <option key={t} value={t}>{t}</option>)}</select></div>
+                          <div className="md:col-span-2">
+                            <Label className="text-[10px] text-muted-foreground">
+                              Full Name (As per NIRC/Passport/MyKad/MyKAS/MyPR/MyTentera) <span className="text-red-500">*</span>
+                            </Label>
+                            <div className="flex gap-2 mt-1">
+                              <Input value={fullName} onChange={e => setFullName(e.target.value)} className="h-9 text-[11px] flex-1 border-red-400 focus:border-red-500" placeholder="As per NIRC/Passport/MyKad/MyKAS/MyPR/MyTentera" />
+                              {/* §Alumni Entra ID sign-in — small inline button
+                                  with human icon. Replaces the long alumni
+                                  checkbox + Sign In button combo. */}
+                              <Button
+                                variant="outline"
+                                size="sm"
+                                className="h-9 text-[10px] flex items-center gap-1.5 flex-shrink-0"
+                                onClick={handleAlumniSignIn}
+                                title="I am a UTP Alumnus — Sign in with Microsoft Entra ID to pre-fill your details"
+                              >
+                                <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" /><circle cx="12" cy="7" r="4" /></svg>
+                                <span>{alumniSignedIn ? '✓ Alumni' : 'Alumni'}</span>
+                              </Button>
+                            </div>
+                            <p className="text-[8px] text-red-600 mt-0.5">Mandatory.</p>
+                          </div>
+                        </div>
+                        <div className="grid md:grid-cols-3 gap-3">
+                          <div><Label className="text-[10px] text-muted-foreground">Country Code</Label><select value={countryCode} onChange={e => setCountryCode(e.target.value)} className="w-full h-9 text-[11px] border rounded-md px-2 mt-1 bg-white">{COUNTRY_CODES.map(cc => <option key={cc} value={cc}>{cc}</option>)}</select></div>
+                          <div className="md:col-span-2"><Label className="text-[10px] text-muted-foreground">Contact No.</Label><Input value={contactNo} onChange={e => setContactNo(e.target.value)} className="h-9 text-[11px] mt-1" /></div>
+                        </div>
+                        <div>
+                          <Label className="text-[10px] text-muted-foreground">Email</Label>
+                          <Input type="email" value={email} onChange={e => setEmail(e.target.value)} className="h-9 text-[11px] mt-1" placeholder="your@email.com" />
+                        </div>
+                      </div>
+                    )}
+
+                    {/* §On Behalf Of — radio: As myself / On behalf of / In
+                        honour of. Shown for non-anonymous donors, before tax
+                        exemption. In Zakat mode this entire block is hidden
+                        (Zakat contributions don't have an "on behalf of" or
+                        "in honour of" attribution). */}
+                    {donorType !== 'anonymous' && !isZakatMode && (
                       <div className="space-y-2"><Label className="text-[10px] text-muted-foreground mb-1 block">This contribution is:</Label>
                         <div className="grid grid-cols-3 gap-2">
                           {(donorType === 'individual'
@@ -574,97 +694,80 @@ export function WFContribution() {
                       </div>
                     )}
 
-                    {/* INDIVIDUAL */}
-                    {donorType === 'individual' && (
-                      <div className="space-y-3 pt-2 border-t">
-                        <div className="flex items-center gap-3 p-3 border rounded-lg bg-amber-50/30"><Checkbox id="is-alumni" checked={isAlumni} onCheckedChange={c => { setIsAlumni(c === true); if (!c) setAlumniSignedIn(false); }} /><Label htmlFor="is-alumni" className="text-[11px] font-medium cursor-pointer">I am a UTP Alumnus</Label>{isAlumni && !alumniSignedIn && <Button variant="outline" size="sm" className="text-[10px] h-7 ml-auto" onClick={handleAlumniSignIn}>Sign In (Entra ID)</Button>}{alumniSignedIn && <Badge className="bg-emerald-100 text-emerald-700 border-0 text-[8px] ml-auto">{'\u2713'} Pre-filled</Badge>}</div>
+                    {/* §Tax exemption checkbox — toggles the ID/TIN + address
+                        fields below. Hidden in Zakat mode (Zakat contributions
+                        use the tax-rebate declaration instead). */}
+                    {donorType !== 'anonymous' && !isZakatMode && (
+                      <div className="flex items-center gap-3 p-3 border-2 rounded-lg bg-emerald-50/30">
+                        <Checkbox id="tax-exempt" checked={requestTaxReceipt} onCheckedChange={c => setRequestTaxReceipt(c === true)} />
+                        <Label htmlFor="tax-exempt" className="text-[10px] cursor-pointer font-medium">I would like to receive <strong>tax exemption instructions</strong> for this donation.</Label>
+                        <span className="text-[8px] text-muted-foreground ml-auto">{requestTaxReceipt ? 'Full details required' : 'Minimal details only'}</span>
+                      </div>
+                    )}
 
-                        {/* Minimal: Title + Name + Email (always shown) */}
+                    {/* INDIVIDUAL — tax-exemption details block */}
+                    {donorType === 'individual' && showFullFields && (
+                      <div className="space-y-3 pt-2 border-t border-emerald-200">
+                        <div className="text-[9px] text-emerald-700 font-medium">Tax exemption details (selective mandatory: NIRC <em>or</em> TIN — either/or or both):</div>
                         <div className="grid md:grid-cols-3 gap-3">
-                          <div><Label className="text-[10px] text-muted-foreground">Title</Label><select value={title} onChange={e => setTitle(e.target.value)} className="w-full h-9 text-[11px] border rounded-md px-2 mt-1 bg-white"><option value="">Select</option>{TITLES.map(t => <option key={t} value={t}>{t}</option>)}</select></div>
-                          <div className="md:col-span-2">
+                          <div>
+                            <Label className="text-[10px] text-muted-foreground">ID Type</Label>
+                            <select value={idType} onChange={e => { setIdType(e.target.value as IdType); setTinValidation('idle'); }} className="w-full h-9 text-[11px] border rounded-md px-2 mt-1 bg-white">
+                              {ID_TYPES.map(t => <option key={t.value} value={t.value}>{t.label}</option>)}
+                            </select>
+                          </div>
+                          <div>
                             <Label className="text-[10px] text-muted-foreground">
-                              Full Name (As per NIRC/Passport/MyKad/MyKAS/MyPR)
-                              {individualNameMandatory && !fullName && <span className="text-red-500 ml-0.5">*</span>}
+                              ID Number
+                              {individualIdMandatory && <span className="text-red-500 ml-0.5">*</span>}
+                              {individualIdMandatory && <EitherOrMandatoryBadge siblingLabel="TIN" />}
                             </Label>
-                            <Input value={fullName} onChange={e => setFullName(e.target.value)} className={`h-9 text-[11px] mt-1 ${individualNameMandatory && !fullName ? 'border-red-400 focus:border-red-500' : ''}`} placeholder="As per NIRC/Passport/MyKad/MyKAS/MyPR" />
-                            {individualNameMandatory && !fullName && <p className="text-[8px] text-red-600 mt-0.5">Mandatory because &quot;Sign me up for news and updates&quot; is ticked.</p>}
+                            <Input
+                              value={idNumber}
+                              onChange={e => setIdNumber(e.target.value)}
+                              className={`h-9 text-[11px] mt-1 ${individualIdMandatory ? 'border-red-400 focus:border-red-500' : ''}`}
+                              placeholder={ID_TYPES.find(t => t.value === idType)?.placeholder ?? ''}
+                            />
+                            <p className="text-[8px] text-muted-foreground mt-0.5">
+                              {ID_TYPES.find(t => t.value === idType)?.isLocal
+                                ? 'Format: YYMMDD-PB-###G (all digits)'
+                                : 'Format: per passport document'}
+                            </p>
+                          </div>
+                          <div>
+                            <Label className="text-[10px] text-muted-foreground">
+                              TIN
+                              {individualTinMandatory && <span className="text-red-500 ml-0.5">*</span>}
+                              {individualTinMandatory && <EitherOrMandatoryBadge siblingLabel="ID Number" />}
+                            </Label>
+                            <div className="relative mt-1">
+                              <Input
+                                value={effectiveTin}
+                                onChange={e => { setTinNumber(e.target.value); setTinValidation('idle'); }}
+                                onBlur={() => handleTinValidation(effectiveTin, idType, idNumber)}
+                                className={`h-9 text-[11px] ${individualTinMandatory ? 'border-red-400 focus:border-red-500' : ''} ${tinValidation === 'valid' ? 'pr-7 border-emerald-400' : ''} ${tinValidation === 'invalid' ? 'pr-7 border-red-400' : ''}`}
+                                placeholder="EI + 11 digits (e.g. EI00000000010)"
+                              />
+                              {tinValidation === 'verifying' && <span className="absolute right-2 top-2.5 text-[9px] text-amber-600">···</span>}
+                              {tinValidation === 'valid' && <span className="absolute right-2 top-2 text-emerald-600 text-[11px] font-bold">{'\u2713'}</span>}
+                              {tinValidation === 'invalid' && <span className="absolute right-2 top-2 text-red-600 text-[11px] font-bold">{'\u2715'}</span>}
+                            </div>
+                            <p className="text-[8px] text-muted-foreground mt-0.5">Default if blank: {tinDefaultForIdType(idType)} (auto-applied)</p>
+                            <p className="text-[8px] text-muted-foreground">REST: <code className="font-mono">GET /api/v1.0/taxpayer/validate/{'{tin}'}?idType=...</code></p>
                           </div>
                         </div>
-                        <div>
-                          <Label className="text-[10px] text-muted-foreground">
-                            Email
-                            {individualEmailMandatory && !email && <span className="text-red-500 ml-0.5">*</span>}
-                          </Label>
-                          <Input type="email" value={email} onChange={e => setEmail(e.target.value)} className={`h-9 text-[11px] mt-1 ${individualEmailMandatory && !email ? 'border-red-400 focus:border-red-500' : ''}`} placeholder="your@email.com" />
-                          {individualEmailMandatory && !email && <p className="text-[8px] text-red-600 mt-0.5">Mandatory because &quot;Sign me up for news and updates&quot; is ticked.</p>}
+                        {/* §Fine note — remaining fields are optional. */}
+                        <div className="text-[9px] text-muted-foreground italic bg-muted/20 border-l-2 border-muted-foreground/30 px-2.5 py-1.5 leading-relaxed">
+                          The fields below are optional. If you&apos;d like to receive relevant updates and communications from UTP in the future, feel free to provide your details where applicable.
                         </div>
-
-                        {/* Full fields — only if tax exemption is checked */}
-                        {showFullFields && (
-                          <div className="space-y-3 pt-2 border-t border-emerald-200">
-                            <div className="text-[9px] text-emerald-700 font-medium">Tax exemption details (selective mandatory: NIRC <em>or</em> TIN — either/or or both):</div>
-                            <div className="grid md:grid-cols-3 gap-3">
-                              <div>
-                                <Label className="text-[10px] text-muted-foreground">
-                                  ID Type
-                                </Label>
-                                <select value={idType} onChange={e => { setIdType(e.target.value as IdType); setTinValidation('idle'); }} className="w-full h-9 text-[11px] border rounded-md px-2 mt-1 bg-white">
-                                  {ID_TYPES.map(t => <option key={t.value} value={t.value}>{t.label}</option>)}
-                                </select>
-                              </div>
-                              <div>
-                                <Label className="text-[10px] text-muted-foreground">
-                                  ID Number
-                                  {individualIdMandatory && <span className="text-red-500 ml-0.5">*</span>}
-                                  {individualIdMandatory && <EitherOrMandatoryBadge siblingLabel="TIN" />}
-                                </Label>
-                                <Input
-                                  value={idNumber}
-                                  onChange={e => setIdNumber(e.target.value)}
-                                  className={`h-9 text-[11px] mt-1 ${individualIdMandatory ? 'border-red-400 focus:border-red-500' : ''}`}
-                                  placeholder={ID_TYPES.find(t => t.value === idType)?.placeholder ?? ''}
-                                />
-                                <p className="text-[8px] text-muted-foreground mt-0.5">
-                                  {ID_TYPES.find(t => t.value === idType)?.isLocal
-                                    ? 'Format: YYMMDD-PB-###G (all digits)'
-                                    : 'Format: per passport document'}
-                                </p>
-                              </div>
-                              <div>
-                                <Label className="text-[10px] text-muted-foreground">
-                                  TIN
-                                  {individualTinMandatory && <span className="text-red-500 ml-0.5">*</span>}
-                                  {individualTinMandatory && <EitherOrMandatoryBadge siblingLabel="ID Number" />}
-                                </Label>
-                                <div className="relative mt-1">
-                                  <Input
-                                    value={effectiveTin}
-                                    onChange={e => { setTinNumber(e.target.value); setTinValidation('idle'); }}
-                                    onBlur={() => handleTinValidation(effectiveTin, idType, idNumber)}
-                                    className={`h-9 text-[11px] ${individualTinMandatory ? 'border-red-400 focus:border-red-500' : ''} ${tinValidation === 'valid' ? 'pr-7 border-emerald-400' : ''} ${tinValidation === 'invalid' ? 'pr-7 border-red-400' : ''}`}
-                                    placeholder="EI + 11 digits (e.g. EI00000000010)"
-                                  />
-                                  {/* TIN validation status indicator */}
-                                  {tinValidation === 'verifying' && <span className="absolute right-2 top-2.5 text-[9px] text-amber-600">···</span>}
-                                  {tinValidation === 'valid' && <span className="absolute right-2 top-2 text-emerald-600 text-[11px] font-bold">{'\u2713'}</span>}
-                                  {tinValidation === 'invalid' && <span className="absolute right-2 top-2 text-red-600 text-[11px] font-bold">{'\u2715'}</span>}
-                                </div>
-                                <p className="text-[8px] text-muted-foreground mt-0.5">Default if blank: {tinDefaultForIdType(idType)} (auto-applied)</p>
-                                <p className="text-[8px] text-muted-foreground">REST: <code className="font-mono">GET /api/v1.0/taxpayer/validate/{'{tin}'}?idType=...</code></p>
-                              </div>
-                            </div>
-                            {/* §Fine note — remaining fields are optional. */}
-                            <div className="text-[9px] text-muted-foreground italic bg-muted/20 border-l-2 border-muted-foreground/30 px-2.5 py-1.5 leading-relaxed">
-                              The fields below are optional. If you&apos;d like to receive relevant updates and communications from UTP in the future, feel free to provide your details where applicable.
-                            </div>
-                            <div className="grid md:grid-cols-3 gap-3">
-                              <div><Label className="text-[10px] text-muted-foreground">Country Code</Label><select value={countryCode} onChange={e => setCountryCode(e.target.value)} className="w-full h-9 text-[11px] border rounded-md px-2 mt-1 bg-white">{COUNTRY_CODES.map(cc => <option key={cc} value={cc}>{cc}</option>)}</select></div>
-                              <div className="md:col-span-2"><Label className="text-[10px] text-muted-foreground">Contact No.</Label><Input value={contactNo} onChange={e => setContactNo(e.target.value)} className="h-9 text-[11px] mt-1" /></div>
-                            </div>
-                            <AddressFields prefix="individual" state={state} setState={setState} country={country} setCountry={setCountry} addrLine1={addrLine1} setAddrLine1={setAddrLine1} addrLine2={addrLine2} setAddrLine2={setAddrLine2} postcode={postcode} setPostcode={setPostcode} city={city} setCity={setCity} />
-                          </div>
-                        )}
+                        {/* §Address fields — shown under tax exemption per spec. */}
+                        <div className="grid md:grid-cols-2 gap-3">
+                          <div className="md:col-span-2"><Label className="text-[10px] text-muted-foreground">Address Line 1</Label><Input value={addrLine1} onChange={e => setAddrLine1(e.target.value)} className="h-9 text-[11px] mt-1" /></div>
+                          <div className="md:col-span-2"><Label className="text-[10px] text-muted-foreground">Address Line 2 (optional)</Label><Input value={addrLine2} onChange={e => setAddrLine2(e.target.value)} className="h-9 text-[11px] mt-1" /></div>
+                          <div><Label className="text-[10px] text-muted-foreground">Postcode</Label><Input value={postcode} onChange={e => setPostcode(e.target.value)} className="h-9 text-[11px] mt-1" /></div>
+                          <div><Label className="text-[10px] text-muted-foreground">City</Label><Input value={city} onChange={e => setCity(e.target.value)} className="h-9 text-[11px] mt-1" /></div>
+                          <div className="md:col-span-2"><Label className="text-[10px] text-muted-foreground">State</Label><select value={state} onChange={e => setState(e.target.value)} className="w-full h-9 text-[11px] border rounded-md px-2 mt-1 bg-white"><option value="">Select State</option>{MS_STATES.map(s => <option key={s} value={s}>{s}</option>)}</select></div>
+                        </div>
                       </div>
                     )}
 
@@ -675,85 +778,122 @@ export function WFContribution() {
                           {[{v:'malaysian',l:'Malaysian Co. / NGO'},{v:'government',l:'Government / State'},{v:'non-malaysian',l:'Non-Malaysian Co.'}].map(o => <button key={o.v} onClick={() => setCompanyType(o.v as any)} className={`px-3 py-2 rounded-md text-[10px] border transition-colors ${companyType === o.v ? 'bg-emerald-600 text-white border-emerald-600' : 'hover:bg-muted/50'}`}>{o.l}</button>)}
                         </div>
 
-                        {/* Minimal: Company name + Email mandatory. Primary Contact Name optional
-                            (becomes mandatory if newsletter checkbox is ticked). */}
+                        {/* §Malaysian Co. / NGO — restructured per user spec.
+                            Top: Company Name (As per SSM/ROS) + Sign In button,
+                            BRN New, TIN, Primary Contact Title, Name (mand),
+                            Contact No. (opt), Email (opt). All shown always.
+                            Then (if tax exempt): BRN old, Sales Tax, Service
+                            Tax, SIC/MISC Code, then fine note + secondary
+                            fields + "create company account" opt-in. */}
                         {companyType === 'malaysian' && (
                           <div className="space-y-3">
+                            {/* §Top: Company Name + SSM/ROS Sign In button */}
+                            <div>
+                              <Label className="text-[10px] text-muted-foreground">
+                                Company Name (As per SSM/ROS) <span className="text-red-500">*</span>
+                              </Label>
+                              <div className="flex gap-2 mt-1">
+                                <Input value={companyName} onChange={e => setCompanyName(e.target.value)} className="h-9 text-[11px] flex-1 border-red-400 focus:border-red-500" placeholder="As per SSM/ROS registration" />
+                                {/* §SSM/ROS Sign In button — mirrors the Alumni
+                                    inline button pattern from Individual. Clicking
+                                    opens a mock SSM/ROS lookup that pre-fills
+                                    company details. */}
+                                <Button
+                                  variant="outline"
+                                  size="sm"
+                                  className="h-9 text-[10px] flex items-center gap-1.5 flex-shrink-0"
+                                  onClick={() => alert('Wireframe: SSM/ROS lookup (would pre-fill BRN, registered name, and registered address).')}
+                                  title="Look up SSM/ROS registration to pre-fill company details"
+                                >
+                                  <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="11" width="18" height="11" rx="2" ry="2" /><path d="M7 11V7a5 5 0 0 1 10 0v4" /></svg>
+                                  <span>SSM/ROS</span>
+                                </Button>
+                              </div>
+                              <p className="text-[8px] text-red-600 mt-0.5">Mandatory.</p>
+                            </div>
+                            {/* §BRN New + TIN — always shown (top section) */}
                             <div className="grid md:grid-cols-2 gap-3">
                               <div>
-                                <Label className="text-[10px] text-muted-foreground">
-                                  Company Name (SSM/ROS)
-                                  {coNameMandatory && !companyName && <span className="text-red-500 ml-0.5">*</span>}
-                                </Label>
-                                <Input value={companyName} onChange={e => setCompanyName(e.target.value)} className={`h-9 text-[11px] mt-1 ${coNameMandatory && !companyName ? 'border-red-400 focus:border-red-500' : ''}`} />
-                                {coNameMandatory && !companyName && <p className="text-[8px] text-red-600 mt-0.5">Mandatory because &quot;Sign me up for news and updates&quot; is ticked.</p>}
+                                <Label className="text-[10px] text-muted-foreground">BRN New (12)</Label>
+                                <Input value={brnNew} onChange={e => setBrnNew(e.target.value)} className="h-9 text-[11px] mt-1" />
                               </div>
                               <div>
-                                <Label className="text-[10px] text-muted-foreground">
-                                  BRN New (12)
-                                  {showFullFields && coBrnMandatory && <span className="text-red-500 ml-0.5">*</span>}
-                                  {showFullFields && coBrnMandatory && <EitherOrMandatoryBadge siblingLabel="TIN" />}
-                                </Label>
-                                <Input value={brnNew} onChange={e => setBrnNew(e.target.value)} className={`h-9 text-[11px] mt-1 ${showFullFields && coBrnMandatory ? 'border-red-400 focus:border-red-500' : ''}`} />
+                                <Label className="text-[10px] text-muted-foreground">TIN (C 11)</Label>
+                                <div className="relative mt-1">
+                                  <Input
+                                    value={companyTIN || TIN_DEFAULT_CO}
+                                    onChange={e => { setCompanyTIN(e.target.value); setTinValidation('idle'); }}
+                                    onBlur={() => handleTinValidation(companyTIN || TIN_DEFAULT_CO, 'company', brnNew)}
+                                    className={`h-9 text-[11px] ${tinValidation === 'valid' ? 'pr-7 border-emerald-400' : ''} ${tinValidation === 'invalid' ? 'pr-7 border-red-400' : ''}`}
+                                  />
+                                  {tinValidation === 'verifying' && <span className="absolute right-2 top-2.5 text-[9px] text-amber-600">···</span>}
+                                  {tinValidation === 'valid' && <span className="absolute right-2 top-2 text-emerald-600 text-[11px] font-bold">{'\u2713'}</span>}
+                                  {tinValidation === 'invalid' && <span className="absolute right-2 top-2 text-red-600 text-[11px] font-bold">{'\u2715'}</span>}
+                                </div>
+                                <p className="text-[8px] text-muted-foreground mt-0.5">Default if blank: {TIN_DEFAULT_CO}</p>
                               </div>
                             </div>
-                            <div className="grid md:grid-cols-2 gap-3">
+                            {/* §Primary Contact — Title + Name (mand) + Contact (opt) + Email (opt) */}
+                            <div className="grid md:grid-cols-3 gap-3">
                               <div>
-                                <Label className="text-[10px] text-muted-foreground">
-                                  Primary Contact Name
-                                  {coContactMandatory && <span className="text-red-500 ml-0.5">*</span>}
-                                </Label>
-                                <Input value={primaryContactName} onChange={e => setPrimaryContactName(e.target.value)} className={`h-9 text-[11px] mt-1 ${coContactMandatory ? 'border-red-400 focus:border-red-500' : ''}`} />
-                                {coContactMandatory && <p className="text-[8px] text-red-600 mt-0.5">Mandatory because &quot;Sign me up for news and updates&quot; is ticked.</p>}
+                                <Label className="text-[10px] text-muted-foreground">Primary Contact Title</Label>
+                                <select value={primaryContactTitle} onChange={e => setPrimaryContactTitle(e.target.value)} className="w-full h-9 text-[11px] border rounded-md px-2 mt-1 bg-white">
+                                  <option value="">Select</option>
+                                  {TITLES.map(t => <option key={t} value={t}>{t}</option>)}
+                                </select>
                               </div>
-                              <div>
+                              <div className="md:col-span-2">
                                 <Label className="text-[10px] text-muted-foreground">
-                                  Email (multi, separated by ;)
-                                  {coEmailMandatory && !companyEmail && <span className="text-red-500 ml-0.5">*</span>}
+                                  Primary Contact Name <span className="text-red-500">*</span>
                                 </Label>
-                                <Input type="email" value={companyEmail} onChange={e => setCompanyEmail(e.target.value)} className={`h-9 text-[11px] mt-1 ${coEmailMandatory && !companyEmail ? 'border-red-400 focus:border-red-500' : ''}`} placeholder="email1@co.com; email2@co.com" />
-                                {coEmailMandatory && !companyEmail && <p className="text-[8px] text-red-600 mt-0.5">Mandatory because &quot;Sign me up for news and updates&quot; is ticked.</p>}
+                                <Input value={primaryContactName} onChange={e => setPrimaryContactName(e.target.value)} className="h-9 text-[11px] mt-1 border-red-400 focus:border-red-500" />
+                                <p className="text-[8px] text-red-600 mt-0.5">Mandatory.</p>
                               </div>
                             </div>
-                            {/* Full fields if tax exemption */}
+                            <div className="grid md:grid-cols-3 gap-3">
+                              <div><Label className="text-[10px] text-muted-foreground">Country Code</Label><select value={countryCode} onChange={e => setCountryCode(e.target.value)} className="w-full h-9 text-[11px] border rounded-md px-2 mt-1 bg-white">{COUNTRY_CODES.map(cc => <option key={cc} value={cc}>{cc}</option>)}</select></div>
+                              <div className="md:col-span-2"><Label className="text-[10px] text-muted-foreground">Contact No. (optional)</Label><Input value={primaryContactNo} onChange={e => setPrimaryContactNo(e.target.value)} className="h-9 text-[11px] mt-1" /></div>
+                            </div>
+                            <div>
+                              <Label className="text-[10px] text-muted-foreground">Email (multi, separated by ;, optional)</Label>
+                              <Input type="email" value={companyEmail} onChange={e => setCompanyEmail(e.target.value)} className="h-9 text-[11px] mt-1" placeholder="email1@co.com; email2@co.com" />
+                            </div>
+
+                            {/* §Tax exemption block — BRN old, Sales Tax, Service Tax, SIC/MISC.
+                                Then fine note + secondary fields + create account opt-in. */}
                             {showFullFields && (
                               <div className="space-y-3 pt-2 border-t border-emerald-200">
-                                <div className="text-[9px] text-emerald-700 font-medium">Tax exemption details (selective mandatory: TIN <em>or</em> BRN New — either/or):</div>
+                                <div className="text-[9px] text-emerald-700 font-medium">Tax exemption details:</div>
                                 <div className="grid md:grid-cols-4 gap-3">
                                   <div><Label className="text-[10px] text-muted-foreground">BRN Old (opt.)</Label><Input value={brnOld} onChange={e => setBrnOld(e.target.value)} className="h-9 text-[11px] mt-1" /></div>
-                                  <div>
-                                    <Label className="text-[10px] text-muted-foreground">
-                                      TIN (C 11)
-                                      {coTinMandatory && <span className="text-red-500 ml-0.5">*</span>}
-                                      {coTinMandatory && <EitherOrMandatoryBadge siblingLabel="BRN New" />}
-                                    </Label>
-                                    <div className="relative mt-1">
-                                      <Input
-                                        value={companyTIN || TIN_DEFAULT_CO}
-                                        onChange={e => { setCompanyTIN(e.target.value); setTinValidation('idle'); }}
-                                        onBlur={() => handleTinValidation(companyTIN || TIN_DEFAULT_CO, 'company', brnNew)}
-                                        className={`h-9 text-[11px] ${coTinMandatory ? 'border-red-400 focus:border-red-500' : ''} ${tinValidation === 'valid' ? 'pr-7 border-emerald-400' : ''} ${tinValidation === 'invalid' ? 'pr-7 border-red-400' : ''}`}
-                                      />
-                                      {tinValidation === 'verifying' && <span className="absolute right-2 top-2.5 text-[9px] text-amber-600">···</span>}
-                                      {tinValidation === 'valid' && <span className="absolute right-2 top-2 text-emerald-600 text-[11px] font-bold">{'\u2713'}</span>}
-                                      {tinValidation === 'invalid' && <span className="absolute right-2 top-2 text-red-600 text-[11px] font-bold">{'\u2715'}</span>}
-                                    </div>
-                                    <p className="text-[8px] text-muted-foreground mt-0.5">Default if blank: {TIN_DEFAULT_CO}</p>
-                                  </div>
                                   <div><Label className="text-[10px] text-muted-foreground">Sales Tax</Label><Input value={salesTax} onChange={e => setSalesTax(e.target.value)} className="h-9 text-[11px] mt-1" /></div>
                                   <div><Label className="text-[10px] text-muted-foreground">Service Tax</Label><Input value={serviceTax} onChange={e => setServiceTax(e.target.value)} className="h-9 text-[11px] mt-1" /></div>
+                                  <div><Label className="text-[10px] text-muted-foreground">SIC/MISC Code (5)</Label><Input value={sicCode} onChange={e => setSicCode(e.target.value)} className="h-9 text-[11px] mt-1" /></div>
                                 </div>
-                                <div><Label className="text-[10px] text-muted-foreground">SIC/MISC Code (5)</Label><Input value={sicCode} onChange={e => setSicCode(e.target.value)} className="h-9 text-[11px] mt-1 w-40" /></div>
+
                                 {/* §Fine note — remaining fields are optional. */}
                                 <div className="text-[9px] text-muted-foreground italic bg-muted/20 border-l-2 border-muted-foreground/30 px-2.5 py-1.5 leading-relaxed">
                                   The fields below are optional. If you&apos;d like to receive relevant updates and communications from UTP in the future, feel free to provide your details where applicable.
                                 </div>
+
+                                {/* §Secondary contact fields — optional. */}
                                 <AddressFields prefix="company" state={state} setState={setState} country={country} setCountry={setCountry} addrLine1={addrLine1} setAddrLine1={setAddrLine1} addrLine2={addrLine2} setAddrLine2={setAddrLine2} postcode={postcode} setPostcode={setPostcode} city={city} setCity={setCity} />
                                 <Separator />
-                                <div className="grid md:grid-cols-2 gap-3">
-                                  <div><Label className="text-[10px] text-muted-foreground">Primary Contact No.</Label><Input value={primaryContactNo} onChange={e => setPrimaryContactNo(e.target.value)} className="h-9 text-[11px] mt-1" /></div>
+                                <div className="grid md:grid-cols-3 gap-3">
                                   <div><Label className="text-[10px] text-muted-foreground">Secondary Contact Name</Label><Input value={secondaryContactName} onChange={e => setSecondaryContactName(e.target.value)} className="h-9 text-[11px] mt-1" /></div>
                                   <div><Label className="text-[10px] text-muted-foreground">Secondary Contact No.</Label><Input value={secondaryContactNo} onChange={e => setSecondaryContactNo(e.target.value)} className="h-9 text-[11px] mt-1" /></div>
+                                  <div><Label className="text-[10px] text-muted-foreground">Secondary Email (multi, separated by ;)</Label><Input type="email" value={companyEmail} onChange={e => setCompanyEmail(e.target.value)} className="h-9 text-[11px] mt-1" placeholder="email1@co.com; email2@co.com" /></div>
+                                </div>
+
+                                {/* §Create company account opt-in + helper note. */}
+                                <div className="p-3 border rounded-lg bg-muted/10 space-y-1.5">
+                                  <div className="flex items-center gap-3">
+                                    <Checkbox id="create-co-account" checked={createCompanyAccount} onCheckedChange={c => setCreateCompanyAccount(c === true)} />
+                                    <Label htmlFor="create-co-account" className="text-[10px] cursor-pointer leading-relaxed">
+                                      I would like to create a company account to securely save relevant details and make future contribution forms quicker and easier to complete.
+                                    </Label>
+                                  </div>
+                                  <p className="text-[9px] text-muted-foreground italic pl-7">You can continue your contribution without creating an account.</p>
                                 </div>
                               </div>
                             )}
@@ -891,10 +1031,17 @@ export function WFContribution() {
                       </div>
                     )}
 
-                    {/* PAYMENT METHOD (green — selection only, card fields shown here per screenshot) */}
+                    {/* §PAYMENT METHOD — 6 options per user spec.
+                        - Mastercard/VISA, Setel, Touch 'n Go, Standing
+                          Instructions → simple radio selection only (no card
+                          detail box — payment is taken at the gateway).
+                        - QR Payment Slip, FPX → radio selection + bank
+                          dropdown (same dropdown component for both).
+                        - In Zakat mode, only the first 3 are shown
+                          (Mastercard/Visa, QR Payment Slip, FPX). */}
                     <Separator />
                     <div><Label className="text-sm font-semibold mb-2 block">Payment Method</Label>
-                      <div className="grid grid-cols-3 gap-3">
+                      <div className="grid grid-cols-2 md:grid-cols-3 gap-3">
                         <div className={`border-2 rounded-lg p-3 cursor-pointer transition-all ${paymentMethod === 'mastercard' ? 'border-emerald-400 bg-emerald-50/50' : 'hover:bg-muted/30'}`} onClick={() => setPaymentMethod('mastercard')}>
                           <div className="flex items-center gap-2"><input type="radio" checked={paymentMethod === 'mastercard'} onChange={() => setPaymentMethod('mastercard')} className="w-4 h-4 accent-emerald-600" /><div><div className="text-[11px] font-semibold">Mastercard / Visa</div><div className="text-[9px] text-muted-foreground">Card payment</div></div></div>
                         </div>
@@ -904,73 +1051,121 @@ export function WFContribution() {
                         <div className={`border-2 rounded-lg p-3 cursor-pointer transition-all ${paymentMethod === 'fpx' ? 'border-emerald-400 bg-emerald-50/50' : 'hover:bg-muted/30'}`} onClick={() => setPaymentMethod('fpx')}>
                           <div className="flex items-center gap-2"><input type="radio" checked={paymentMethod === 'fpx'} onChange={() => setPaymentMethod('fpx')} className="w-4 h-4 accent-emerald-600" /><div><div className="text-[11px] font-semibold">FPX</div><div className="text-[9px] text-muted-foreground">Online banking</div></div></div>
                         </div>
-                      </div>
-
-                      {/* Mastercard fields in green (per screenshot) */}
-                      {paymentMethod === 'mastercard' && (
-                        <div className="mt-3 p-4 border rounded-lg space-y-3">
-                          <div className="flex items-center gap-1 mb-2"><span className="text-[8px] font-bold text-orange-600">Mastercard</span><span className="text-[8px] font-bold text-blue-600">VISA</span></div>
-                          <div><Label className="text-[10px] text-muted-foreground">Card Number</Label><div className="relative mt-1"><svg className="w-4 h-4 text-muted-foreground absolute left-2 top-2.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><rect x="2" y="5" width="20" height="14" rx="2" /><line x1="2" y1="10" x2="22" y2="10" /></svg><Input value={cardNumber} onChange={e => setCardNumber(e.target.value)} className="h-9 text-[11px] pl-8" placeholder="1111 2222 3333 4444" /></div></div>
-                          <div className="grid grid-cols-2 gap-3">
-                            <div><Label className="text-[10px] text-muted-foreground">Expiration Date</Label><Input value={cardExpiry} onChange={e => setCardExpiry(e.target.value)} className="h-9 text-[11px] mt-1" placeholder="MM/YY" /></div>
-                            <div>
-                              <div className="flex items-center gap-1"><Label className="text-[10px] text-muted-foreground">Security Code</Label><button onClick={() => setShowCvcHelp(!showCvcHelp)} className="w-3.5 h-3.5 rounded-full border border-muted-foreground/30 flex items-center justify-center text-[8px] text-muted-foreground" title="Where is my security code?">i</button></div>
-                              <Input value={cardCvc} onChange={e => setCardCvc(e.target.value)} className="h-9 text-[11px] mt-1" placeholder="3 or 4 digit code" />
-                              {showCvcHelp && <div className="mt-1 p-2 bg-blue-50 border border-blue-200 rounded text-[9px] text-blue-900 flex items-start gap-2"><div className="w-12 h-8 bg-muted rounded flex-shrink-0 flex items-center justify-center text-[7px]">[Card<br/>back]</div><span>These are the last 3 or 4 digits in the signature field on the back of your card.</span></div>}
+                        {/* §Setel / Touch 'n Go / Standing Instructions — hidden
+                            in Zakat mode (Zakat only allows Mastercard/Visa,
+                            QR Payment Slip, FPX). */}
+                        {!isZakatMode && (
+                          <>
+                            <div className={`border-2 rounded-lg p-3 cursor-pointer transition-all ${paymentMethod === 'setel' ? 'border-emerald-400 bg-emerald-50/50' : 'hover:bg-muted/30'}`} onClick={() => setPaymentMethod('setel')}>
+                              <div className="flex items-center gap-2"><input type="radio" checked={paymentMethod === 'setel'} onChange={() => setPaymentMethod('setel')} className="w-4 h-4 accent-emerald-600" /><div><div className="text-[11px] font-semibold">Setel</div><div className="text-[9px] text-muted-foreground">PETRONAS loyalty e-wallet</div></div></div>
                             </div>
-                          </div>
-                          {/* (i) Note on paying by card */}
-                          <div className="flex items-start gap-2 p-2 bg-muted/30 rounded">
-                            <button onClick={() => setShowSecurityNote(!showSecurityNote)} className="w-4 h-4 rounded-full border border-muted-foreground/30 flex items-center justify-center text-[8px] text-muted-foreground flex-shrink-0 mt-0.5">i</button>
-                            <div className="flex-1"><span className="text-[9px] text-muted-foreground">Note on paying by card. </span><button onClick={() => setShowSecurityNote(!showSecurityNote)} className="text-[9px] text-blue-600 underline">Click for details</button></div>
-                          </div>
-                          {showSecurityNote && <div className="p-3 bg-blue-50 border border-blue-200 rounded text-[9px] text-blue-900 leading-relaxed"><strong>Security</strong><br />All information exchanged during card donations is TLS-encrypted. This data can neither be detected, intercepted nor used by third parties. Information is also not stored in our data systems.</div>}
+                            <div className={`border-2 rounded-lg p-3 cursor-pointer transition-all ${paymentMethod === 'tng' ? 'border-emerald-400 bg-emerald-50/50' : 'hover:bg-muted/30'}`} onClick={() => setPaymentMethod('tng')}>
+                              <div className="flex items-center gap-2"><input type="radio" checked={paymentMethod === 'tng'} onChange={() => setPaymentMethod('tng')} className="w-4 h-4 accent-emerald-600" /><div><div className="text-[11px] font-semibold">Touch &apos;n Go</div><div className="text-[9px] text-muted-foreground">TNG e-wallet</div></div></div>
+                            </div>
+                            <div className={`border-2 rounded-lg p-3 cursor-pointer transition-all ${paymentMethod === 'standing-instructions' ? 'border-emerald-400 bg-emerald-50/50' : 'hover:bg-muted/30'}`} onClick={() => setPaymentMethod('standing-instructions')}>
+                              <div className="flex items-center gap-2"><input type="radio" checked={paymentMethod === 'standing-instructions'} onChange={() => setPaymentMethod('standing-instructions')} className="w-4 h-4 accent-emerald-600" /><div><div className="text-[11px] font-semibold">Standing Instructions</div><div className="text-[9px] text-muted-foreground">Arrange via email — contacted in 3-5 days</div></div></div>
+                            </div>
+                          </>
+                        )}
+                      </div>
+                      {/* §If Zakat mode is on and the user had a Zakat-incompatible
+                          payment selected (e.g. Setel/TNG/Standing Instructions),
+                          reset to Mastercard as default. */}
+                      {isZakatMode && (paymentMethod === 'setel' || paymentMethod === 'tng' || paymentMethod === 'standing-instructions') && (
+                        <p className="text-[9px] text-amber-700 mt-2 bg-amber-50 border border-amber-200 rounded px-2 py-1">Setel / Touch &apos;n Go / Standing Instructions are not available for Zakat contributions. Please select Mastercard/Visa, QR Payment Slip, or FPX above.</p>
+                      )}
+
+                      {/* §Mastercard/Setel/Touch'n Go — radio-only selection, no
+                          card details box. Payment is taken at the gateway. */}
+                      {(paymentMethod === 'mastercard' || paymentMethod === 'setel' || paymentMethod === 'tng') && (
+                        <div className="mt-3 p-3 border rounded-lg bg-emerald-50/20 text-[10px] text-muted-foreground leading-relaxed">
+                          You will be redirected to the {paymentMethod === 'mastercard' ? 'card issuer' : paymentMethod === 'setel' ? 'Setel app' : 'Touch \'n Go app'} to complete the payment securely.
                         </div>
                       )}
 
-                      {/* QR Payment Slip */}
+                      {/* §QR Payment Slip — bank selection via modal popup.
+                          Per user spec, the modal-style picker is preferred
+                          over the native dropdown because it's easier to use
+                          on mobile devices. */}
                       {paymentMethod === 'qr' && (
                         <div className="mt-3 p-4 border rounded-lg space-y-2">
                           <p className="text-[10px] text-muted-foreground">You will get an electronic QR payment slip that you can scan with your bank&apos;s mobile app to finish the payment.</p>
                           <div><Label className="text-[10px] text-muted-foreground">Select your bank:</Label>
-                            <select value={qrBank} onChange={e => setQrBank(e.target.value)} className="w-full h-9 text-[11px] border rounded-md px-2 mt-1 bg-white">
-                              <option value="">Select a bank...</option>
-                              {['Maybank2u','CIMB Clicks','Public Bank PBe','RHB Now','Hong Leong Connect','Bank Islam GO','AmBank Online','Bank Rakyat i-Account','AffinOnline','Alliance Personal Banking'].map(b => <option key={b} value={b}>{b}</option>)}
-                            </select>
+                            <button onClick={() => setShowQrModal(true)} className="w-full h-9 text-[11px] border rounded-md px-3 bg-white text-left hover:bg-muted/50 mt-1 flex items-center gap-2">
+                              <div className="w-7 h-7 bg-muted rounded-md flex items-center justify-center text-[8px] font-bold flex-shrink-0">{qrBank ? qrBank.slice(0, 2).toUpperCase() : '🏦'}</div>
+                              <span className={qrBank ? 'font-medium text-foreground' : 'text-muted-foreground'}>{qrBank || 'Select a bank...'}</span>
+                              {qrBank && <span className="ml-auto text-emerald-600">{'\u2713'}</span>}
+                            </button>
                           </div>
                           {donorType === 'anonymous' && <p className="text-[9px] text-emerald-700 bg-emerald-50 border border-emerald-200 rounded px-2 py-1">For anonymous donations, a QR payment slip will be shown directly in the payment gateway.</p>}
                         </div>
                       )}
 
-                      {/* FPX */}
+                      {/* §FPX — bank selection via modal popup (same UX
+                          as QR). Modal picker is preferred for mobile UX. */}
                       {paymentMethod === 'fpx' && (
-                        <div className="mt-3 p-3 border rounded-lg bg-muted/20">
-                          <div className="text-[10px] text-muted-foreground font-medium mb-1">Select your bank:</div>
-                          <button onClick={() => setShowFpxModal(true)} className="w-full h-9 text-[11px] border rounded-md px-3 bg-white text-left hover:bg-muted/50">{fpxBank || 'Select a bank...'}</button>
+                        <div className="mt-3 p-4 border rounded-lg space-y-2">
+                          <p className="text-[10px] text-muted-foreground">Select your bank to complete the online-banking payment securely.</p>
+                          <div><Label className="text-[10px] text-muted-foreground">Select your bank:</Label>
+                            <button onClick={() => setShowFpxModal(true)} className="w-full h-9 text-[11px] border rounded-md px-3 bg-white text-left hover:bg-muted/50 mt-1 flex items-center gap-2">
+                              <div className="w-7 h-7 bg-muted rounded-md flex items-center justify-center text-[8px] font-bold flex-shrink-0">{fpxBank ? fpxBank.slice(0, 2).toUpperCase() : '🏦'}</div>
+                              <span className={fpxBank ? 'font-medium text-foreground' : 'text-muted-foreground'}>{fpxBank || 'Select a bank...'}</span>
+                              {fpxBank && <span className="ml-auto text-emerald-600">{'\u2713'}</span>}
+                            </button>
+                          </div>
+                        </div>
+                      )}
+
+                      {/* §Standing Instructions — note that payment goes to
+                          email with details + 3-5 business day contact. */}
+                      {paymentMethod === 'standing-instructions' && (
+                        <div className="mt-3 p-3 border rounded-lg bg-blue-50/30 border-blue-200 text-[10px] text-blue-900 leading-relaxed space-y-1">
+                          <p><strong>Standing Instructions.</strong> Your payment request will be sent to our Fundraising Team via email with all the contribution details. You will be contacted in 3-5 business days to arrange the standing-instructions setup.</p>
                         </div>
                       )}
                     </div>
 
-                    {/* T&C checkbox (put back) */}
-                    <div className="flex items-start gap-3 p-3 border rounded-lg bg-amber-50/30">
-                      <Checkbox id="agree-tc" checked={agreedToTC} onCheckedChange={c => setAgreedToTC(c === true)} className="mt-0.5" />
-                      <div className="flex-1">
-                        <Label htmlFor="agree-tc" className="text-[10px] leading-relaxed cursor-pointer">I fully understand and agree to the Terms &amp; Conditions of Direct Debit services and I acknowledge upon successful completion, RM1.00 shall be debited from my selected account for the purpose of this application and the amount shall be refunded by Yayasan UTP.</Label>
-                        <button onClick={() => setShowTCModal(true)} className="text-[9px] text-blue-600 underline mt-1 block">Read Full Terms &amp; Conditions →</button>
+                    {/* §T&C checkbox — in Zakat mode, replaced with the
+                        Zakat tax-rebate email note + declaration per user spec.
+                        Otherwise the standard Direct Debit T&C is shown. */}
+                    {isZakatMode ? (
+                      <div className="p-3 border-2 border-amber-300 bg-amber-50/40 rounded-lg space-y-3">
+                        {/* Tax-rebate email note */}
+                        <p className="text-[10px] text-amber-900 leading-relaxed">
+                          <span className="text-red-500">*</span> Kindly email your Full Name, receipt no and Proof of Payment to <a href="mailto:zakat@utp.edu.my" className="text-blue-600 underline font-mono">zakat@utp.edu.my</a> for tax rebate purposes.
+                        </p>
+                        {/* Zakat declaration — checkbox acknowledging intent */}
+                        <div className="flex items-start gap-3">
+                          <Checkbox id="zakat-declaration" checked={agreedToTC} onCheckedChange={c => setAgreedToTC(c === true)} className="mt-0.5" />
+                          <Label htmlFor="zakat-declaration" className="text-[10px] leading-relaxed cursor-pointer italic">
+                            &quot;I intend to pay the obligatory Zakat on my wealth for the sake of Allah the Almighty.&quot;
+                          </Label>
+                        </div>
                       </div>
-                    </div>
+                    ) : (
+                      <div className="flex items-start gap-3 p-3 border rounded-lg bg-amber-50/30">
+                        <Checkbox id="agree-tc" checked={agreedToTC} onCheckedChange={c => setAgreedToTC(c === true)} className="mt-0.5" />
+                        <div className="flex-1">
+                          <Label htmlFor="agree-tc" className="text-[10px] leading-relaxed cursor-pointer">I fully understand and agree to the Terms &amp; Conditions of Direct Debit services and I acknowledge upon successful completion, RM1.00 shall be debited from my selected account for the purpose of this application and the amount shall be refunded by Yayasan UTP.</Label>
+                          <button onClick={() => setShowTCModal(true)} className="text-[9px] text-blue-600 underline mt-1 block">Read Full Terms &amp; Conditions →</button>
+                        </div>
+                      </div>
+                    )}
 
-                    {/* News + Updates (in green, before Proceed) */}
-                    <div className="flex items-center gap-3 p-3 border rounded-lg">
-                      <Checkbox id="newsletter-green" checked={newsletter} onCheckedChange={c => setNewsletter(c === true)} />
-                      <Label htmlFor="newsletter-green" className="text-[10px] cursor-pointer">Sign me up for news and updates.</Label>
-                    </div>
+                    {/* §News + Updates — hidden in Zakat mode (Zakat uses
+                        the tax-rebate email channel instead). */}
+                    {!isZakatMode && (
+                      <div className="flex items-center gap-3 p-3 border rounded-lg">
+                        <Checkbox id="newsletter-green" checked={newsletter} onCheckedChange={c => setNewsletter(c === true)} />
+                        <Label htmlFor="newsletter-green" className="text-[10px] cursor-pointer">Sign me up for news and updates.</Label>
+                      </div>
+                    )}
 
-                    {/* Dynamic CTA */}
+                    {/* §Dynamic CTA — Zakat mode CTA text differs. */}
                     <Button className="w-full bg-emerald-600 hover:bg-emerald-700 text-white h-12 text-sm font-semibold" disabled={!agreedToTC} onClick={() => setShowGateway(true)}>
-                      {ctaText()}
+                      {isZakatMode ? `Proceed to Pay Zakat — MYR ${amount.toFixed(2)}` : ctaText()}
                     </Button>
-                    {!agreedToTC && <p className="text-[9px] text-muted-foreground text-center">Please agree to the Terms &amp; Conditions to proceed.</p>}
+                    {!agreedToTC && <p className="text-[9px] text-muted-foreground text-center">{isZakatMode ? 'Please acknowledge the Zakat declaration to proceed.' : 'Please agree to the Terms &amp; Conditions to proceed.'}</p>}
                   </CardContent>
                 </Card>
               </div>
@@ -988,7 +1183,7 @@ export function WFContribution() {
                       <div className="flex justify-between"><span className="text-muted-foreground">Frequency</span><span className="font-medium">{freqLabel}</span></div>
                       {isRecurring && <div className="flex justify-between"><span className="text-muted-foreground">Duration</span><span className="font-medium">{recurringCount} {frequency === 'monthly' ? 'months' : frequency === 'quarterly' ? 'quarters' : 'years'}</span></div>}
                       {isRecurring && <div className="flex justify-between"><span className="text-muted-foreground">Total</span><span className="font-medium text-emerald-600">MYR {recurringTotal.toFixed(2)}</span></div>}
-                      <div className="flex justify-between"><span className="text-muted-foreground">Payment</span><span className="font-medium">{paymentMethod === 'mastercard' ? 'Mastercard/Visa' : paymentMethod === 'qr' ? 'QR Payment' : 'FPX'}</span></div>
+                      <div className="flex justify-between"><span className="text-muted-foreground">Payment</span><span className="font-medium">{paymentMethod === 'mastercard' ? 'Mastercard/Visa' : paymentMethod === 'qr' ? 'QR Payment' : paymentMethod === 'fpx' ? 'FPX' : paymentMethod === 'setel' ? 'Setel' : paymentMethod === 'tng' ? 'Touch \'n Go' : 'Standing Instructions'}</span></div>
                     </div>
                     <Separator />
                     {/* Sync-only checkboxes */}
@@ -1009,7 +1204,7 @@ export function WFContribution() {
                 <div className="flex items-center justify-between mb-2"><span className="text-[10px] text-muted-foreground">Timeout:</span><span className={`text-[10px] font-mono font-semibold ${gatewayTimer < 60 ? 'text-red-600' : 'text-blue-600'}`}>{fmtTimer(gatewayTimer)}</span></div>
                 <CardTitle className="text-sm flex items-center gap-2">
                   <svg className="w-5 h-5 text-blue-600" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><rect x="3" y="11" width="18" height="11" rx="2" ry="2" /><path d="M7 11V7a5 5 0 0 1 10 0v4" /></svg>
-                  Payment Gateway {paymentMethod === 'mastercard' ? 'Mastercard' : paymentMethod === 'qr' ? 'QR Payment' : `FPX — ${fpxBank || 'Select Bank'}`}
+                  Payment Gateway {paymentMethod === 'mastercard' ? 'Mastercard' : paymentMethod === 'qr' ? 'QR Payment' : paymentMethod === 'fpx' ? `FPX — ${fpxBank || 'Select Bank'}` : paymentMethod === 'setel' ? 'Setel' : paymentMethod === 'tng' ? 'Touch \'n Go' : 'Standing Instructions'}
                 </CardTitle>
                 <div className="flex items-center justify-between"><span className="text-[10px] text-muted-foreground">Payment Session: <code className="font-mono font-semibold">{paymentSessionId}</code></span><span className="text-lg font-bold text-blue-600">MYR {amount.toFixed(2)}</span></div>
               </CardHeader>
@@ -1025,11 +1220,43 @@ export function WFContribution() {
                   </div>
                 )}
 
-                {/* Mastercard — redirect to bank OTP */}
+                {/* §Mastercard — redirect to card issuer OTP. (Card details
+                    box removed per user spec — payment is taken at the gateway.) */}
                 {paymentMethod === 'mastercard' && (
                   <div className="text-center py-4 space-y-3">
                     <p className="text-[11px] text-muted-foreground">You will be redirected to your card issuer to verify this transaction via OTP.</p>
-                    <p className="text-[9px] text-muted-foreground">Card ending: {(cardNumber || '****').slice(-4)}</p>
+                  </div>
+                )}
+
+                {/* §Setel — redirect to Setel app */}
+                {paymentMethod === 'setel' && (
+                  <div className="text-center py-4 space-y-3">
+                    <p className="text-[11px] text-muted-foreground">You will be redirected to the <strong>Setel</strong> app to complete the payment securely.</p>
+                  </div>
+                )}
+
+                {/* §Touch 'n Go — redirect to TNG app */}
+                {paymentMethod === 'tng' && (
+                  <div className="text-center py-4 space-y-3">
+                    <p className="text-[11px] text-muted-foreground">You will be redirected to the <strong>Touch &apos;n Go</strong> e-wallet to complete the payment securely.</p>
+                  </div>
+                )}
+
+                {/* §Standing Instructions — payment goes to email + 3-5 day
+                    contact note (per user spec). */}
+                {paymentMethod === 'standing-instructions' && (
+                  <div className="text-center py-4 space-y-3">
+                    <div className="p-3 bg-blue-50/30 border border-blue-200 rounded-lg text-[10px] text-blue-900 leading-relaxed space-y-2 text-left">
+                      <p><strong>Standing Instructions request received.</strong></p>
+                      <p>Your payment request has been sent to <code className="font-mono">giving@utp.edu.my</code> with the following contribution details:</p>
+                      <ul className="list-disc pl-5 space-y-0.5 text-[9px]">
+                        <li>Donor: <strong>{donorDisplayName}</strong></li>
+                        <li>Purpose: <strong>{getSupportLabel()}</strong></li>
+                        <li>Amount: <strong>MYR {amount.toFixed(2)}</strong></li>
+                        {isRecurring && <li>Recurring: {freqLabel} × {recurringCount}</li>}
+                      </ul>
+                      <p className="text-[9px] text-muted-foreground italic">You will be contacted in 3-5 business days to arrange the standing-instructions setup.</p>
+                    </div>
                   </div>
                 )}
 
@@ -1057,14 +1284,38 @@ export function WFContribution() {
             <div className="max-w-lg mx-auto space-y-4">
               <Card className="border-emerald-200 bg-emerald-50/30"><CardContent className="p-8 text-center">
                 <div className="w-16 h-16 bg-emerald-100 rounded-full mx-auto mb-4 flex items-center justify-center text-2xl">{'\u2713'}</div>
-                <h3 className="text-lg font-bold">Thank you for your contribution.</h3>
-                <p className="text-sm text-muted-foreground mt-2">{isRecurring ? <>Your contribution of <strong>MYR {amount.toFixed(2)} per {frequency === 'monthly' ? 'month' : frequency === 'quarterly' ? 'quarter' : 'year'}</strong> to &quot;{getSupportLabel()}&quot;, over {recurringCount} {frequency === 'monthly' ? 'months' : frequency === 'quarterly' ? 'quarters' : 'years'} (MYR {recurringTotal.toFixed(2)}), has been received as a recurring contribution.</> : <>Your contribution of <strong>MYR {amount.toFixed(2)}</strong> to &quot;{getSupportLabel()}&quot; has been received.</>}</p>
+                <h3 className="text-lg font-bold">{isZakatMode ? 'Thank you for your Zakat contribution.' : 'Thank you for your contribution.'}</h3>
+                <p className="text-sm text-muted-foreground mt-2">{isRecurring ? <>Your contribution of <strong>MYR {amount.toFixed(2)} per {frequency === 'monthly' ? 'month' : frequency === 'quarterly' ? 'quarter' : 'year'}</strong> to &quot;{getSupportLabel()}&quot;, over {recurringCount} {frequency === 'monthly' ? 'months' : frequency === 'quarterly' ? 'quarters' : 'years'} (MYR {recurringTotal.toFixed(2)}), has been received as a recurring contribution.</> : <>Your contribution of <strong>MYR {amount.toFixed(2)}</strong>{isZakatMode ? ' in Zakat' : ''} to &quot;{getSupportLabel()}&quot; has been received.</>}</p>
                 {(behalfMode === 'behalf' || behalfMode === 'honour') && behalfName && <p className="text-[10px] text-muted-foreground mt-1">This contribution is {behalfMode === 'behalf' ? 'on behalf of' : 'in honour of'} <strong>{behalfName}</strong>.</p>}
                 <div className="mt-4 p-3 bg-white border rounded-lg text-left space-y-2 text-[11px]">
                   <div className="flex justify-between"><span className="text-muted-foreground">Transaction ID</span><code className="font-mono">{txnId}</code></div><div className="flex justify-between"><span className="text-muted-foreground">Receipt No.</span><code className="font-mono">{receiptNo}</code></div><div className="flex justify-between"><span className="text-muted-foreground">Date</span><span>8 Sep 2026, 16:04 MYT</span></div><div className="flex justify-between"><span className="text-muted-foreground">Status</span><span className="text-emerald-600 font-medium">Successful</span></div><Separator /><p className="text-[9px] text-muted-foreground"><strong>GC015:</strong> Tax-deductible receipt generated. Available for download.</p>
                 </div>
                 <div className="flex gap-2 mt-4"><Button variant="outline" className="text-[10px] flex-1">{'\u2193'} Download Receipt</Button></div>
               </CardContent></Card>
+
+              {/* §Zakat mode — show the post-payment prayer (Arabic + transliteration
+                  + translation) per user spec. */}
+              {isZakatMode && (
+                <Card className="border-amber-200 bg-amber-50/30">
+                  <CardContent className="p-6 text-center space-y-3">
+                    <Badge variant="outline" className="text-[9px] border-amber-300 text-amber-700">Dua after Zakat</Badge>
+                    {/* Arabic script */}
+                    <p className="text-lg leading-loose font-arabic text-foreground" dir="rtl" lang="ar" style={{ fontFamily: '"Noto Naskh Arabic", "Traditional Arabic", "Scheherazade", serif' }}>
+                      رَبَّنَا تَقَبَّلْ مِنَّا ۖ إِنَّكَ أَنتَ السَّمِيعُ الْعَلِيمُ
+                    </p>
+                    {/* Transliteration */}
+                    <p className="text-[12px] italic text-amber-800 leading-relaxed">
+                      <strong>Transliteration:</strong> Rabbana taqabbal minna, innaka antas-sami&apos;ul-&apos;alim.
+                    </p>
+                    {/* Translation */}
+                    <p className="text-[11px] text-muted-foreground leading-relaxed italic">
+                      &ldquo;Our Lord, accept [this] from us. Indeed, You are the Hearing, the Knowing.&rdquo;
+                    </p>
+                    <p className="text-[9px] text-muted-foreground italic mt-2">— Surah Al-Baqarah (2:127)</p>
+                  </CardContent>
+                </Card>
+              )}
+
               <Card className="border-dashed"><CardContent className="p-6 text-center"><Badge variant="outline" className="mb-3 text-[10px]">C.1 — NPS</Badge><h4 className="text-sm font-semibold">How was your giving experience?</h4><div className="flex justify-center gap-1 mt-4">{[0,1,2,3,4,5,6,7,8,9,10].map(n => <div key={n} className={`w-8 h-8 rounded border flex items-center justify-center text-xs cursor-pointer ${n >= 9 ? 'bg-emerald-100 border-emerald-300' : n >= 7 ? 'bg-amber-50 border-amber-200' : 'bg-muted'}`}>{n}</div>)}</div><div className="flex justify-center gap-6 mt-2 text-[9px] text-muted-foreground"><span>Detractors (0-6)</span><span>Passives (7-8)</span><span>Promoters (9-10)</span></div><textarea placeholder="Optional comment" className="w-full mt-3 border rounded-md p-2 text-[11px] h-16 resize-none" /><Button variant="outline" className="mt-3 text-[10px]">Submit Feedback</Button></CardContent></Card>
             </div>
           )}
@@ -1079,9 +1330,32 @@ export function WFContribution() {
         <TabsContent value="manage" className="space-y-4">
           <Card className="border-dashed"><CardHeader className="pb-2"><CardTitle className="text-sm">Manage My Donation</CardTitle><p className="text-[10px] text-muted-foreground">Manage an existing contribution or payment arrangement.</p></CardHeader>
             <CardContent className="space-y-3">
-              {!manageAction && <div className="grid md:grid-cols-2 gap-3">{[{v:'amend',l:'Amend Recurring Contribution',d:'Update or cancel your recurring donation'},{v:'extend',l:'Extend Payment Arrangement',d:'Extend the duration of your recurring plan'}].map(o => <div key={o.v} onClick={() => setManageAction(o.v as any)} className="border-2 rounded-lg p-4 cursor-pointer hover:bg-muted/30"><div className="text-[11px] font-semibold mb-1">{o.l}</div><div className="text-[9px] text-muted-foreground">{o.d}</div></div>)}</div>}
+              {!manageAction && <div className="grid md:grid-cols-2 gap-3">{[{v:'amend',l:'Amend Recurring Contribution',d:'Update or cancel your recurring donation'},{v:'extend',l:'Extend Payment Arrangement',d:'Extend the duration of your recurring plan'},{v:'amend-zakat',l:'Amend My Zakat Form',d:'Update or correct a previously-submitted Zakat contribution'}].map(o => <div key={o.v} onClick={() => setManageAction(o.v as any)} className={`border-2 rounded-lg p-4 cursor-pointer hover:bg-muted/30 ${o.v === 'amend-zakat' ? 'border-amber-300' : ''}`}><div className="text-[11px] font-semibold mb-1">{o.l}</div><div className="text-[9px] text-muted-foreground">{o.d}</div></div>)}</div>}
               {manageAction === 'amend' && (<div className="space-y-3 p-4 border-2 border-amber-200 rounded-lg bg-amber-50/20"><div className="flex items-center justify-between"><div className="text-[10px] font-semibold">Amend Recurring Contribution</div><button onClick={() => setManageAction(null)} className="text-[9px] text-blue-600 underline">{'\u2190'} Back</button></div><div className="grid md:grid-cols-2 gap-3"><div><Label className="text-[10px] text-muted-foreground">Transaction ID</Label><Input value={cancelTxnId} onChange={e => setCancelTxnId(e.target.value)} className="h-9 text-[11px] mt-1" /></div><div><Label className="text-[10px] text-muted-foreground">Receipt No.</Label><Input value={cancelReceiptNo} onChange={e => setCancelReceiptNo(e.target.value)} className="h-9 text-[11px] mt-1" /></div><div><Label className="text-[10px] text-muted-foreground">Requester Name</Label><Input value={cancelContactName} onChange={e => setCancelContactName(e.target.value)} className="h-9 text-[11px] mt-1" /></div><div><Label className="text-[10px] text-muted-foreground">Requester Email</Label><Input type="email" value={cancelContactEmail} onChange={e => setCancelContactEmail(e.target.value)} className="h-9 text-[11px] mt-1" /></div><div className="md:col-span-2"><Label className="text-[10px] text-muted-foreground">Requester Phone</Label><Input value={cancelContactPhone} onChange={e => setCancelContactPhone(e.target.value)} className="h-9 text-[11px] mt-1" /></div></div><div className="flex items-center gap-2 p-2 border rounded-md bg-white"><Checkbox id="amend-cancel" /><Label htmlFor="amend-cancel" className="text-[10px] cursor-pointer">I want to <strong>cancel</strong> this recurring contribution entirely.</Label></div><Button variant="outline" className="w-full h-9 text-[11px] border-amber-300 text-amber-700 hover:bg-amber-50" onClick={() => alert('Wireframe: Amend request submitted.')}>Submit Amend Request</Button></div>)}
               {manageAction === 'extend' && (<div className="space-y-3 p-4 border-2 border-blue-200 rounded-lg bg-blue-50/20"><div className="flex items-center justify-between"><div className="text-[10px] font-semibold">Extend Payment Arrangement</div><button onClick={() => setManageAction(null)} className="text-[9px] text-blue-600 underline">{'\u2190'} Back</button></div><div className="grid md:grid-cols-2 gap-3"><div><Label className="text-[10px] text-muted-foreground">Transaction ID</Label><Input value={extendTxnId} onChange={e => setExtendTxnId(e.target.value)} className="h-9 text-[11px] mt-1" /></div><div><Label className="text-[10px] text-muted-foreground">Receipt No.</Label><Input value={extendReceiptNo} onChange={e => setExtendReceiptNo(e.target.value)} className="h-9 text-[11px] mt-1" /></div><div><Label className="text-[10px] text-muted-foreground">Requester Name</Label><Input value={extendContactName} onChange={e => setExtendContactName(e.target.value)} className="h-9 text-[11px] mt-1" /></div><div><Label className="text-[10px] text-muted-foreground">Requester Email</Label><Input type="email" value={extendContactEmail} onChange={e => setExtendContactEmail(e.target.value)} className="h-9 text-[11px] mt-1" /></div></div><Separator /><div className="p-3 bg-white border rounded-lg"><div className="text-[9px] font-semibold mb-2">Current Recurring Arrangement</div><div className="grid md:grid-cols-2 gap-3"><div><Label className="text-[10px] text-muted-foreground">Current Frequency</Label><select value={extendCurrentType} onChange={e => setExtendCurrentType(e.target.value as any)} className="w-full h-9 text-[11px] border rounded-md px-2 mt-1 bg-white"><option value="monthly">Monthly</option><option value="quarterly">Quarterly</option><option value="yearly">Yearly</option></select></div><div><Label className="text-[10px] text-muted-foreground">Current Until</Label><Input type="date" value={extendCurrentUntil} onChange={e => setExtendCurrentUntil(e.target.value)} className="h-9 text-[11px] mt-1" /></div></div></div><div className="p-3 bg-white border rounded-lg"><div className="text-[9px] font-semibold mb-2">Extend To</div><div className="grid md:grid-cols-2 gap-3"><div><Label className="text-[10px] text-muted-foreground">From Date</Label><Input type="date" value={extendFromDate} onChange={e => setExtendFromDate(e.target.value)} className="h-9 text-[11px] mt-1" /></div><div><Label className="text-[10px] text-muted-foreground">Until Date</Label><Input type="date" value={extendToDate} onChange={e => setExtendToDate(e.target.value)} className="h-9 text-[11px] mt-1" /></div></div>{extendFromDate && extendToDate && <p className="text-[9px] text-blue-700 mt-2 bg-blue-50 border border-blue-200 rounded px-2 py-1">Your recurring contribution will be extended from <strong>{extendFromDate}</strong> to <strong>{extendToDate}</strong>.</p>}</div><Button variant="outline" className="w-full h-9 text-[11px] border-blue-300 text-blue-700 hover:bg-blue-50" onClick={() => alert('Wireframe: Extension request submitted.')}>Submit Extension Request</Button></div>)}
+              {/* §Amend My Zakat Form — per user spec, add a third option in the
+                  Manage My Donation tab so Zakat contributors can also
+                  request corrections to a previously-submitted Zakat form. */}
+              {manageAction === 'amend-zakat' && (
+                <div className="space-y-3 p-4 border-2 border-amber-200 rounded-lg bg-amber-50/20">
+                  <div className="flex items-center justify-between">
+                    <div className="text-[10px] font-semibold">Amend My Zakat Form</div>
+                    <button onClick={() => setManageAction(null)} className="text-[9px] text-blue-600 underline">{'\u2190'} Back</button>
+                  </div>
+                  <div className="grid md:grid-cols-2 gap-3">
+                    <div><Label className="text-[10px] text-muted-foreground">Zakat Transaction ID</Label><Input value={cancelTxnId} onChange={e => setCancelTxnId(e.target.value)} className="h-9 text-[11px] mt-1" /></div>
+                    <div><Label className="text-[10px] text-muted-foreground">Zakat Receipt No.</Label><Input value={cancelReceiptNo} onChange={e => setCancelReceiptNo(e.target.value)} className="h-9 text-[11px] mt-1" /></div>
+                    <div><Label className="text-[10px] text-muted-foreground">Requester Name</Label><Input value={cancelContactName} onChange={e => setCancelContactName(e.target.value)} className="h-9 text-[11px] mt-1" /></div>
+                    <div><Label className="text-[10px] text-muted-foreground">Requester Email</Label><Input type="email" value={cancelContactEmail} onChange={e => setCancelContactEmail(e.target.value)} className="h-9 text-[11px] mt-1" /></div>
+                    <div className="md:col-span-2"><Label className="text-[10px] text-muted-foreground">Requester Phone</Label><Input value={cancelContactPhone} onChange={e => setCancelContactPhone(e.target.value)} className="h-9 text-[11px] mt-1" /></div>
+                    <div className="md:col-span-2"><Label className="text-[10px] text-muted-foreground">Amendment Requested</Label><textarea placeholder="Describe the correction or amendment you would like to make to your Zakat form..." className="w-full mt-1 min-h-[80px] p-2 text-[10px] border rounded-md resize-y bg-white" /></div>
+                  </div>
+                  <div className="p-2 bg-amber-50 border border-amber-200 rounded text-[9px] text-amber-800">
+                    <strong>Note:</strong> Zakat amendments are reviewed by TAZU (Tabung Amanah Zakat UTP). You will receive a response within 3-5 business days at <code className="font-mono">zakat@utp.edu.my</code>.
+                  </div>
+                  <Button variant="outline" className="w-full h-9 text-[11px] border-amber-300 text-amber-700 hover:bg-amber-50" onClick={() => alert('Wireframe: Zakat amendment request submitted to TAZU.')}>Submit Zakat Amendment Request</Button>
+                </div>
+              )}
             </CardContent>
           </Card>
         </TabsContent>
@@ -1268,59 +1542,97 @@ Kind regards,
             </CardContent>
           </Card>
 
+          <Card className="border-dashed"><CardHeader className="pb-2"><CardTitle className="text-sm">About UTP and its Giving Channels</CardTitle></CardHeader>
+            <CardContent className="space-y-4 text-[11px] text-muted-foreground leading-relaxed">
+              {/* §Intro paragraph — transparency around giving arrangements. */}
+              <p>For transparency, it is important to distinguish between the University&apos;s different giving and fund-management arrangements.</p>
+              <p>Universiti Teknologi PETRONAS (UTP) is operated by <strong>Institute of Technology PETRONAS Sdn. Bhd. [199501023672 (352875-U)]</strong>, a wholly owned subsidiary of PETRONAS and a company incorporated in Malaysia under the Companies Act 2016.</p>
+
+              {/* §YUTP card. */}
+              <div className="p-3 bg-emerald-50/30 border rounded-lg space-y-2">
+                <h4 className="text-[11px] font-semibold text-foreground">Yayasan Universiti Teknologi PETRONAS (YUTP)</h4>
+                <p>Contributions made through Yayasan Universiti Teknologi PETRONAS (YUTP) are administered through the Foundation&apos;s established giving arrangements. UTP states that cash contributions to YUTP are eligible for tax deduction under <strong>Section 44(6) of the Income Tax Act 1967</strong>, subject to the applicable requirements, and that an official receipt is issued for qualifying contributions.</p>
+                <button className="text-[10px] text-blue-600 underline" onClick={() => alert('Wireframe: opens YUTP info page.')}>Learn more about YUTP →</button>
+              </div>
+
+              {/* §TAZU card. */}
+              <div className="p-3 bg-amber-50/30 border rounded-lg space-y-2">
+                <h4 className="text-[11px] font-semibold text-foreground">Tabung Amanah Zakat UTP (TAZU)</h4>
+                <p>Zakat contributions are administered separately through Tabung Amanah Zakat UTP (TAZU) under UTP&apos;s Zakat Management function.</p>
+                <p>UTP has been appointed as an institutional <strong>Amil</strong> of the Majlis Agama Islam dan &apos;Adat Melayu Perak (MAIPk) since 2011. Under the established arrangement, a portion of the zakat collected is returned to TAZU for distribution to eligible asnaf in UTP.</p>
+                <p>TAZU therefore operates within the University&apos;s zakat-management framework and its relationship with MAIPk. UTP and MAIPk continue to engage on the governance and administration of TAZU and related zakat and wakaf matters.</p>
+                <button className="text-[10px] text-blue-600 underline" onClick={() => alert('Wireframe: opens TAZU info page.')}>Learn more about TAZU and Zakat Management →</button>
+              </div>
+
+              {/* §"Your contribution, with clarity" card — speaks with Fundraising
+                  Team link reuses the existing help email form (kind: 'email')
+                  so the donor fills the same form regardless of where they
+                  enter it from. */}
+              <div className="p-3 border rounded-lg space-y-2">
+                <h4 className="text-[11px] font-semibold text-foreground">Your contribution, with clarity</h4>
+                <p>Whether you are considering a donation, sponsorship, zakat contribution, in-kind support, research collaboration or another form of giving, our team can help you identify the appropriate channel.</p>
+                <p>If you are unsure where your contribution should be directed, you do not need to decide alone.</p>
+                <button
+                  className="text-[10px] text-blue-600 underline"
+                  onClick={() => {
+                    const body = `Dear UTP Fundraising Team,
+
+I would like to discuss a contribution I am planning to make to Universiti Teknologi PETRONAS.
+
+**Intended contribution / area of interest:**
+[Please describe your intended contribution, proposed amount, and any specific area, campaign, or cause you would like to support.]
+
+**Preferred contact method:**
+[ ] Email
+[ ] Mobile call
+[ ] WhatsApp
+[ ] Text message
+
+Thank you. I look forward to hearing from the team.
+
+Kind regards,
+[Name]`;
+                    setHelpContactModal({ kind: 'email', title: 'Enquiry to UTP Fundraising Team', body });
+                    setHelpContactBody(body);
+                    setHelpContactEmail('');
+                    setHelpThankYouVisible(false);
+                    setHelpNpsScore(null);
+                    setHelpNpsSubmitted(false);
+                  }}
+                >
+                  Speak with our Fundraising Team →
+                </button>
+              </div>
+
+              {/* §Closing disclaimer. */}
+              <p className="text-[10px] italic text-muted-foreground leading-relaxed">Information on this page is provided for donor guidance and assurance. Where tax treatment, zakat eligibility or other regulatory requirements apply, donors should refer to the applicable requirements and the relevant official documentation.</p>
+            </CardContent>
+          </Card>
+
+          {/* §Help & Donor Assurance — Focal Contacts card. Shows two focal
+              persons (Contribution & Collaboration Enquiries + Donor &
+              Fundraising Enquiries) plus office address + hours. */}
           <Card className="border-dashed"><CardHeader className="pb-2"><CardTitle className="text-sm">Help &amp; Donor Assurance</CardTitle></CardHeader>
             <CardContent className="space-y-4 text-[11px] text-muted-foreground leading-relaxed">
-                <div className="p-3 bg-emerald-50/30 border rounded-lg">
-  <h4 className="text-[11px] font-semibold text-foreground mb-2">
-    Focal Contacts
-  </h4>
-
-  <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
-    <div>
-      <div className="text-[10px] font-semibold text-foreground mb-1">
-        Contribution & Collaboration Enquiries
-      </div>
-
-      <FocalPersonCard
-        focal={{
-          name: 'En. Sareen Bin Risham',
-          position: 'SVP, Office of Advancement, Strategic Communications & Alumni Relations',
-          phone: '+605-368-8000 ext. 8503',
-          email: 'giving@utp.edu.my',
-        }}
-      />
-    </div>
-
-    <div>
-      <div className="text-[10px] font-semibold text-foreground mb-1">
-        Donor & Fundraising Enquiries
-      </div>
-
-      <FocalPersonCard
-        focal={{
-          name: 'En. Ahmad Wardi Bin Abdullah',
-          position: 'Manager, Advancement & Fundraising',
-          phone: '+605-368-8000 ext. [XXXX]',
-          email: 'giving@utp.edu.my',
-        }}
-      />
-    </div>
-  </div>
-
-  <div className="mt-2 text-[10px]">
-    <p>
-      <strong>Office:</strong> OSCAR Office, Block L, Level 1
-    </p>
-    <p>
-      <strong>Address:</strong> Universiti Teknologi PETRONAS, 32610 Seri
-      Iskandar, Perak Darul Ridzuan, Malaysia
-    </p>
-    <p>
-      <strong>Office Hours:</strong> Monday – Friday, 8:30 AM – 5:00 PM (MYT)
-    </p>
-  </div>
-</div>
-</CardContent>
+              <div className="p-3 bg-emerald-50/30 border rounded-lg">
+                <h4 className="text-[11px] font-semibold text-foreground mb-2">Focal Contacts</h4>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+                  <div>
+                    <div className="text-[10px] font-semibold text-foreground mb-1">Contribution &amp; Collaboration Enquiries</div>
+                    <FocalPersonCard focal={{ name: 'En. Sareen Bin Risham', position: 'SVP, Office of Advancement, Strategic Communications & Alumni Relations', phone: '+605-368-8000 ext. 8503', email: 'giving@utp.edu.my' }} />
+                  </div>
+                  <div>
+                    <div className="text-[10px] font-semibold text-foreground mb-1">Donor &amp; Fundraising Enquiries</div>
+                    <FocalPersonCard focal={{ name: 'En. Ahmad Wardi Bin Abdullah', position: 'Manager, Advancement & Fundraising', phone: '+605-368-8000 ext. [XXXX]', email: 'giving@utp.edu.my' }} />
+                  </div>
+                </div>
+                <div className="mt-2 text-[10px]">
+                  <p><strong>Office:</strong> OSCAR Office, Block L, Level 1</p>
+                  <p><strong>Address:</strong> Universiti Teknologi PETRONAS, 32610 Seri Iskandar, Perak Darul Ridzuan, Malaysia</p>
+                  <p><strong>Office Hours:</strong> Monday – Friday, 8:30 AM – 5:00 PM (MYT)</p>
+                </div>
+              </div>
+            </CardContent>
           </Card>
         </TabsContent>
       </Tabs>
@@ -1334,6 +1646,17 @@ Kind regards,
             <div className="p-5 pb-3 flex items-center justify-between border-b"><h3 className="text-sm font-bold">Select Your Bank (FPX)</h3><button onClick={() => setShowFpxModal(false)} className="text-muted-foreground hover:text-foreground text-sm p-1">{'\u2715'}</button></div>
             <div className="p-4 space-y-1.5 max-h-[60vh] overflow-y-auto">{['Maybank2u','CIMB Clicks','Public Bank PBe','RHB Now','Hong Leong Connect','Bank Islam GO','AmBank Online','Bank Rakyat i-Account','AffinOnline','Alliance Personal Banking'].map(bank => <button key={bank} onClick={() => { setFpxBank(bank); setShowFpxModal(false); }} className={`w-full text-left px-4 py-3 text-[11px] border rounded-lg hover:bg-muted/50 ${fpxBank === bank ? 'border-emerald-400 bg-emerald-50/50' : ''}`}><div className="flex items-center gap-2"><div className="w-8 h-8 bg-muted rounded-md flex items-center justify-center text-[8px] font-bold">{bank.slice(0, 2).toUpperCase()}</div><span className="font-medium">{bank}</span>{fpxBank === bank && <span className="ml-auto text-emerald-600">{'\u2713'}</span>}</div></button>)}</div>
             <div className="p-4 pt-3 border-t"><Button variant="outline" className="w-full h-9 text-[10px]" onClick={() => setShowFpxModal(false)}>Cancel</Button></div>
+          </div>
+        </div>
+      )}
+
+      {/* §QR Payment Slip bank modal — mirrors FPX modal UX for mobile. */}
+      {showQrModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm p-4" onClick={() => setShowQrModal(false)}>
+          <div className="bg-white rounded-xl shadow-2xl w-full max-w-md flex flex-col" onClick={e => e.stopPropagation()}>
+            <div className="p-5 pb-3 flex items-center justify-between border-b"><h3 className="text-sm font-bold">Select Your Bank (QR Payment Slip)</h3><button onClick={() => setShowQrModal(false)} className="text-muted-foreground hover:text-foreground text-sm p-1">{'\u2715'}</button></div>
+            <div className="p-4 space-y-1.5 max-h-[60vh] overflow-y-auto">{['Maybank2u','CIMB Clicks','Public Bank PBe','RHB Now','Hong Leong Connect','Bank Islam GO','AmBank Online','Bank Rakyat i-Account','AffinOnline','Alliance Personal Banking'].map(bank => <button key={bank} onClick={() => { setQrBank(bank); setShowQrModal(false); }} className={`w-full text-left px-4 py-3 text-[11px] border rounded-lg hover:bg-muted/50 ${qrBank === bank ? 'border-emerald-400 bg-emerald-50/50' : ''}`}><div className="flex items-center gap-2"><div className="w-8 h-8 bg-muted rounded-md flex items-center justify-center text-[8px] font-bold">{bank.slice(0, 2).toUpperCase()}</div><span className="font-medium">{bank}</span>{qrBank === bank && <span className="ml-auto text-emerald-600">{'\u2713'}</span>}</div></button>)}</div>
+            <div className="p-4 pt-3 border-t"><Button variant="outline" className="w-full h-9 text-[10px]" onClick={() => setShowQrModal(false)}>Cancel</Button></div>
           </div>
         </div>
       )}
