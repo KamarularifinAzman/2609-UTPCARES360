@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, createContext, useContext, useCallback } from 'react';
+import { useState, createContext, useContext, useCallback, useEffect } from 'react';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { Badge } from '@/components/ui/badge';
 import { Separator } from '@/components/ui/separator';
@@ -35,6 +35,7 @@ import { WFCRMKanban } from '@/components/wireframe/wf-crm-kanban';
 import { WFCRMTools } from '@/components/wireframe/wf-crm-tools';
 import { WFReports } from '@/components/wireframe/wf-reports';
 import { WFCompliance } from '@/components/wireframe/wf-compliance';
+import { WFContributionBackend } from '@/components/wireframe/wf-contribution-backend';
 
 // Shared navigation context so child components can navigate between screens
 interface NavContextType {
@@ -65,6 +66,7 @@ const screens: Screen[] = [
   { id: 'kanban', label: 'Prospect CRM (Kanban)', group: 'backend', icon: Kanban, component: WFCRMKanban, refTags: 'DP004 · DP009 · C.3' },
   { id: 'crm-tools', label: 'CRM Tools (Clause/Memo/News)', group: 'backend', icon: Wrench, component: WFCRMTools, refTags: 'DP005 · DP006 · DP007 · DP010 · App B' },
   { id: 'reports', label: 'Reports & Analytics', group: 'backend', icon: BarChart3, component: WFReports, refTags: 'C.1 NPS · C.2 Freq · C.3 Pyramid' },
+  { id: 'contribution-backend', label: 'Contribution Management', group: 'backend', icon: Heart, component: WFContributionBackend, refTags: 'GC014 · GC015 · DP005 · Campaigns · Focal · Changemakers' },
   { id: 'compliance', label: 'Compliance & Data Governance', group: 'backend', icon: Shield, component: WFCompliance, refTags: 'Section D · CS001 · DP013 · DP014' },
 ];
 
@@ -173,6 +175,7 @@ function AIChatAssistant({ isBackend }: { isBackend: boolean }) {
 export default function Home() {
   const [activeScreen, setActiveScreen] = useState('homepage');
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [showScrollTop, setShowScrollTop] = useState(false);
 
   const current = screens.find(s => s.id === activeScreen)!;
   const frontendScreens = screens.filter(s => s.group === 'frontend');
@@ -185,6 +188,37 @@ export default function Home() {
     setActiveScreen(id);
     setSidebarOpen(false);
   }, []);
+
+  // Scroll-to-top visibility — appears when user scrolls near the bottom
+  useEffect(() => {
+    const handleScroll = () => {
+      const scrollTop = document.querySelector('main')?.scrollTop ?? window.scrollY;
+      const scrollHeight = document.querySelector('main')?.scrollHeight ?? document.body.scrollHeight;
+      const clientHeight = document.querySelector('main')?.clientHeight ?? window.innerHeight;
+      // Show button when scrolled past 60% of the page
+      setShowScrollTop(scrollTop > (scrollHeight - clientHeight) * 0.4 && scrollTop > 200);
+    };
+
+    const mainEl = document.querySelector('main');
+    if (mainEl) {
+      mainEl.addEventListener('scroll', handleScroll);
+    } else {
+      window.addEventListener('scroll', handleScroll);
+    }
+    return () => {
+      if (mainEl) mainEl.removeEventListener('scroll', handleScroll);
+      else window.removeEventListener('scroll', handleScroll);
+    };
+  }, [activeScreen]);
+
+  const scrollToTop = () => {
+    const mainEl = document.querySelector('main');
+    if (mainEl) {
+      mainEl.scrollTo({ top: 0, behavior: 'smooth' });
+    } else {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+  };
 
   return (
     <NavContext.Provider value={{ activeScreen, navigateTo, isBackend }}>
@@ -369,6 +403,21 @@ export default function Home() {
           </div>
         </div>
       </main>
+
+      {/* Scroll-to-top button — appears when user scrolls near the bottom */}
+      {showScrollTop && (
+        <button
+          onClick={scrollToTop}
+          className="fixed bottom-24 right-6 z-50 w-14 h-14 bg-blue-600 hover:bg-blue-700 text-white rounded-full shadow-lg flex items-center justify-center transition-transform hover:scale-105"
+          aria-label="Scroll to top"
+          title="Scroll to top"
+        >
+          <svg className="w-6 h-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+            <line x1="12" y1="19" x2="12" y2="5" />
+            <polyline points="5 12 12 5 19 12" />
+          </svg>
+        </button>
+      )}
 
       {/* AI Chat — available on ALL screens */}
       <AIChatAssistant isBackend={isBackend} />
