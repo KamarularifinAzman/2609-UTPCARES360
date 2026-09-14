@@ -426,8 +426,17 @@ function CurrentCampaignsGrid({ campaigns, navigateTo }: { campaigns: any[]; nav
                   ))}
                 </div>
 
-                {/* Title */}
-                <h4 className="text-xs font-semibold leading-snug line-clamp-2">{c.name}</h4>
+                {/* §Title — 2-row top-aligned block. When collapsed: line-clamp-2
+                    shows up to 2 lines and appends "..." on overflow. When the
+                    card is expanded (isExpanded=true), the clamp is removed so
+                    the full title renders. min-h reserves the 2-line height so
+                    single-line titles align top-to-top with multi-line titles,
+                    maintaining grid aesthetics. Per user spec: "for the options
+                    card title to use 2 row of text with top aligned when long
+                    text the title goes to two line if more than space it shows
+                    ' ...' on click expand it shows the full length of title as
+                    to maintain aesthetics". */}
+                <h4 className={`text-xs font-semibold leading-snug min-h-[2.5rem] ${isExpanded ? '' : 'line-clamp-2'}`}>{c.name}</h4>
 
                 {/* Progress */}
                 <div>
@@ -686,6 +695,26 @@ export function WFHomepage() {
   const calMonthPrefix = `${calYear}-${String(calMonth + 1).padStart(2, '0')}`;
   const calMonthLabel = `${MONTH_NAMES[calMonth]} ${calYear}`;
   const monthActivities = dynamicSdgActivities.filter(a => a.date.startsWith(calMonthPrefix));
+
+  // §Helper — navigate the calendar to the month/year containing the given
+  // ISO date string (e.g. '2026-09-20'). Per user spec: "on click and expand
+  // of student activities it doesn't navigate the calendar to the date only
+  // the first 2 does". The fix: when an activity card is clicked, the calendar
+  // must step to the activity's month so the highlight ring shows on the
+  // correct day cell. Only navigates if the date is within the Aug–Nov 2026
+  // window; otherwise leaves the calendar where it is.
+  const navigateCalendarToDate = (dateStr: string) => {
+    if (!dateStr) return;
+    const parts = dateStr.split('-');
+    if (parts.length < 2) return;
+    const year = Number(parts[0]);
+    const month = Number(parts[1]) - 1; // 0-indexed
+    if (isNaN(year) || isNaN(month)) return;
+    if (year !== CALENDAR_YEAR) return;
+    if (month < CALENDAR_START_MONTH || month > CALENDAR_END_MONTH) return;
+    if (calYear !== year) setCalYear(year);
+    if (calMonth !== month) setCalMonth(month);
+  };
 
   // Close language dropdown on outside click
   useEffect(() => {
@@ -1001,19 +1030,17 @@ export function WFHomepage() {
           </div>
         </CardHeader>
         <CardContent className="space-y-3">
-          {/* §Category filter bar — includes "All Categories", a multi-select
-              Filter dropdown (per user spec: "next to all Categories add
-              filter so I can select 1 or more categories"), dynamic categories
-              from backend, and a Zakat button. */}
+          {/* §Category filter bar — per user spec: "since we have the filter
+              the all categories should be in here and no longer require all
+              categories". The standalone "All Categories" button is removed;
+              "All Categories" now lives inside the Filter dropdown as the top
+              radio-style option (mutually exclusive with individual category
+              selections: checking All clears the others, checking a specific
+              category unchecks All). */}
           <div className="flex flex-wrap items-center gap-1.5">
-            <button
-              onClick={() => setSelectedCatFilters([])}
-              className={`px-2.5 py-1 rounded-md text-[9px] border transition-colors ${selectedCatFilters.length === 0 ? 'bg-emerald-600 text-white border-emerald-600' : 'hover:bg-muted/50'}`}
-            >
-              All Categories
-            </button>
-            {/* §Multi-select filter dropdown — opens a popover with a checkbox
-                per category. Per user spec: "next to all Categories add filter
+            {/* §Multi-select Filter dropdown — opens a popover with an
+                "All Categories" option at the top + a checkbox per
+                category. Per user spec: "next to all Categories add filter
                 so I can select 1 or more categories". */}
             <div className="relative" ref={categoryFilterRef}>
               <button
@@ -1023,21 +1050,43 @@ export function WFHomepage() {
               >
                 <svg className="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3" /></svg>
                 Filter
-                {selectedCatFilters.length > 0 && (
+                {selectedCatFilters.length > 0 ? (
                   <span className="ml-1 inline-flex items-center justify-center w-3.5 h-3.5 rounded-full bg-emerald-600 text-white text-[8px] font-bold">{selectedCatFilters.length}</span>
+                ) : (
+                  <span className="ml-1 text-[8px] text-muted-foreground normal-case">All</span>
                 )}
                 <svg className={`w-2.5 h-2.5 transition-transform ${categoryFilterOpen ? 'rotate-180' : ''}`} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><polyline points="6 9 12 15 18 9" /></svg>
               </button>
               {categoryFilterOpen && (
                 <div className="absolute left-0 top-full mt-1 z-50 w-56 border rounded-md bg-white shadow-lg p-2 space-y-1">
                   <div className="flex items-center justify-between px-1 pb-1 border-b">
-                    <span className="text-[9px] font-medium text-muted-foreground uppercase tracking-wide">Select categories</span>
+                    <span className="text-[9px] font-medium text-muted-foreground uppercase tracking-wide">Filter by category</span>
                     <button
                       onClick={() => setSelectedCatFilters([])}
                       className="text-[9px] text-blue-600 underline"
                     >Clear</button>
                   </div>
-                  <div className="max-h-48 overflow-y-auto space-y-0.5">
+                  <div className="max-h-56 overflow-y-auto space-y-0.5">
+                    {/* §"All Categories" — top option inside the Filter dropdown.
+                        Checked when no specific category is selected. Clicking
+                        it clears the individual selections (which in turn
+                        re-checks "All Categories"). Mutually exclusive with
+                        the per-category checkboxes below. */}
+                    <label
+                      className={`flex items-center gap-2 px-2 py-1 rounded cursor-pointer text-[10px] hover:bg-muted/50 ${selectedCatFilters.length === 0 ? 'bg-emerald-50 font-medium' : ''}`}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={selectedCatFilters.length === 0}
+                        onChange={() => setSelectedCatFilters([])}
+                        className="w-3 h-3 accent-emerald-600"
+                      />
+                      <span className="flex-1">All Categories</span>
+                      {selectedCatFilters.length === 0 && (
+                        <span className="text-[8px] text-emerald-700">default</span>
+                      )}
+                    </label>
+                    <div className="border-t my-0.5" />
                     {homepageCategories.map(cat => (
                       <label
                         key={cat}
@@ -1066,22 +1115,32 @@ export function WFHomepage() {
                 </div>
               )}
             </div>
-            {/* §Quick-toggle category chips (still available alongside the
-                multi-select Filter dropdown for fast single-click access). */}
+            {/* §Quick-toggle category chips — SINGLE-SELECT. Per user spec:
+                "the button Scholarships, Endowed Chairs, Research, on click
+                of each it doesn't select it to one category it somehow
+                filters them I think the filter option is group with the
+                button to filter by type". The chips should behave as
+                quick single-category selectors (radio-button style):
+                clicking a chip selects ONLY that category; clicking the
+                same chip again clears it back to All. The multi-select
+                Filter dropdown above remains the way to select 2+ categories
+                at once. Both write to the same `selectedCatFilters` state,
+                so a chip click will replace any multi-select that was set
+                via the Filter dropdown. */}
             {homepageCategories.map(cat => (
               <button
                 key={cat}
                 onClick={() => {
                   if (cat === 'Student Affairs') {
-                    // §Multi-select: if the user clicks Student Affairs, also
-                    // scroll to the calendar so they can browse by date.
-                    setSelectedCatFilters(prev => prev.includes(cat) ? prev.filter(x => x !== cat) : [...prev, cat]);
+                    // §Single-select: set to [cat] or clear if already selected.
+                    setSelectedCatFilters(prev => prev.length === 1 && prev[0] === cat ? [] : [cat]);
                     setTimeout(() => {
                       calendarRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
                     }, 100);
                   } else {
-                    // §Multi-select toggle: add/remove from selectedCatFilters.
-                    setSelectedCatFilters(prev => prev.includes(cat) ? prev.filter(x => x !== cat) : [...prev, cat]);
+                    // §Single-select toggle: replace current selection with
+                    // [cat]; if the same chip is clicked again, clear to [].
+                    setSelectedCatFilters(prev => prev.length === 1 && prev[0] === cat ? [] : [cat]);
                   }
                 }}
                 className={`px-2.5 py-1 rounded-md text-[9px] border transition-colors ${selectedCatFilters.includes(cat) ? 'bg-emerald-600 text-white border-emerald-600' : 'hover:bg-muted/50'}`}
@@ -1184,7 +1243,14 @@ export function WFHomepage() {
                 <CurrentCampaignsGrid campaigns={visible} navigateTo={navigateTo} />
                 {hiddenCount > 0 && (
                   <p className="text-[9px] text-muted-foreground text-center pt-1">
-                    Showing {visible.length} of {filtered.length} matching giving options. Click &quot;View more&quot; to see {hiddenCount} more.
+                    Showing {visible.length} of {filtered.length} matching giving options.{' '}
+                    <button
+                      onClick={() => setGivingViewAll(true)}
+                      className="text-emerald-700 underline font-medium hover:text-emerald-800"
+                    >
+                      Click &quot;View more&quot;
+                    </button>{' '}
+                    to see {hiddenCount} more.
                   </p>
                 )}
               </>
@@ -1373,7 +1439,21 @@ export function WFHomepage() {
                       return (
                         <div
                           key={a.id}
-                          onClick={() => { setSdgSelected(globalIdx); setExpandedActivityId(isActExpanded ? null : a.id); }}
+                          onClick={() => {
+                            // §Navigate the calendar to the activity's month
+                            // so the highlight ring shows on the correct day
+                            // cell. Per user spec: "on click and expand of
+                            // student activities it doesn't navigate the
+                            // calendar to the date only the first 2 does".
+                            // The first 2 sorted activities happened to be in
+                            // August (the default month) so they appeared to
+                            // work; activities in Sep/Oct/Nov were highlighted
+                            // against an August calendar where their date
+                            // doesn't exist.
+                            navigateCalendarToDate(a.date);
+                            setSdgSelected(globalIdx);
+                            setExpandedActivityId(isActExpanded ? null : a.id);
+                          }}
                           className={`border rounded-lg p-3 cursor-pointer transition-all duration-300 ${sdgSelected === globalIdx ? 'border-emerald-400 bg-emerald-50/50' : 'hover:bg-muted/50'} ${isActExpanded ? 'ring-1 ring-emerald-200' : ''}`}
                         >
                           <div className="flex items-start justify-between">
