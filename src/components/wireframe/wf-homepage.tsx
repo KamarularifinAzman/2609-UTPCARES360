@@ -8,11 +8,74 @@ import { Progress } from '@/components/ui/progress';
 import { Separator } from '@/components/ui/separator';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Input } from '@/components/ui/input';
-import { campaigns } from '@/lib/wireframe-data';
 import { useNav } from '@/app/page';
 // §D — Reuse the shared module's footer modals (UTP company info, Disclaimer,
 // Whistleblowing) so the homepage's inline footer matches the shared module.
-import { FooterInfoModal, DisclaimerModal, WhistleblowingModal } from '@/components/wireframe/wf-shared';
+import { SharedSiteNav, SharedSiteFooter as SharedSiteFooterImpl, FooterInfoModal, DisclaimerModal, WhistleblowingModal } from '@/components/wireframe/wf-shared';
+
+/* ============================================================ */
+/* LOCAL CAMPAIGN SEED DATA                                      */
+/* §Replaces the previous `import { campaigns } from '@/lib/wireframe-data'`.  */
+/* The wireframe-data module is part of the host Next.js project;   */
+/* when this file is dropped into the project, you can switch back   */
+/* to the import if you want a single source of truth. For the       */
+/* standalone wireframe preview, the local array below keeps the      */
+/* page self-contained and lets us add more than 5 options as the     */
+/* user requested.                                                  */
+/*                                                                  */
+/* Shape (matches the imported data): { id, name, category, goal,    */
+/* raised, donors, endDate, status, sdg? }                          */
+/* status values: 'Active' | 'Closed' | 'Draft'                     */
+/* ============================================================ */
+interface Campaign {
+  id: string;
+  name: string;
+  category: string;
+  goal: number;
+  raised: number;
+  donors: number;
+  endDate: string;
+  status: 'Active' | 'Closed' | 'Draft';
+  sdg?: string; // comma-separated SDG keys, e.g. "SDG 4,SDG 9"
+}
+
+const campaigns: Campaign[] = [
+  // === Scholarships ===
+  { id: 'c1',  name: 'Digital Futures Scholarship',                     category: 'Scholarships',       goal: 500000,   raised: 225000,  donors: 412,  endDate: '31 Dec 2026', status: 'Active', sdg: 'SDG 4,SDG 9' },
+  { id: 'c2',  name: 'Merit Scholarship for Underprivileged Students', category: 'Scholarships',       goal: 300000,   raised: 180000,  donors: 327,  endDate: '31 Jan 2027', status: 'Active', sdg: 'SDG 4,SDG 1,SDG 10' },
+  { id: 'c3',  name: 'PETRONAS-YTP Scholarship Top-Up',                category: 'Scholarships',       goal: 200000,   raised:  85000,  donors: 184,  endDate: '31 Dec 2026', status: 'Active', sdg: 'SDG 4,SDG 10' },
+
+  // === Endowed Chairs ===
+  { id: 'c4',  name: 'Endowed Chair in AI & Data Science',             category: 'Endowed Chairs',     goal: 2500000,  raised: 1800000, donors: 12,   endDate: '31 Jul 2027', status: 'Active', sdg: 'SDG 9,SDG 4' },
+  { id: 'c5',  name: 'Endowed Chair in Sustainable Energy',            category: 'Endowed Chairs',     goal: 2500000,  raised:  750000, donors: 6,    endDate: '30 Jun 2028', status: 'Active', sdg: 'SDG 7,SDG 13' },
+
+  // === Research ===
+  { id: 'c6',  name: 'Carbon Capture Research Initiative',            category: 'Research',           goal: 1000000,  raised:  500000, donors: 41,   endDate: '31 Dec 2027', status: 'Active', sdg: 'SDG 13,SDG 9,SDG 7' },
+  { id: 'c7',  name: 'Hydrogen Pilot Plant Fund',                      category: 'Research',           goal:  800000,  raised:  280000, donors: 23,   endDate: '31 Dec 2027', status: 'Active', sdg: 'SDG 7,SDG 13' },
+
+  // === Academic Programs ===
+  { id: 'c8',  name: 'Petroleum Engineering Excellence Fund',         category: 'Academic Programs',  goal:  500000,  raised:  190000, donors: 88,   endDate: '28 Feb 2027', status: 'Active', sdg: 'SDG 9' },
+  { id: 'c9',  name: 'Industry Adjunct Lecturer Fund',                category: 'Academic Programs',  goal:  250000,  raised:   90000, donors: 52,   endDate: '31 Dec 2026', status: 'Active', sdg: 'SDG 4,SDG 8' },
+
+  // === Student Affairs ===
+  { id: 'c10', name: 'Student Wellness & Counselling Fund',          category: 'Student Affairs',    goal:  200000,  raised:  110000, donors: 156,  endDate: '31 Dec 2026', status: 'Active', sdg: 'SDG 3,SDG 10' },
+  { id: 'c11', name: 'Cultural Diversity Festival Fund',             category: 'Student Affairs',    goal:   80000,  raised:   42000, donors:  78,  endDate: '30 Nov 2026', status: 'Active', sdg: 'SDG 10' },
+  { id: 'c12', name: 'STEM Outreach for Schools',                    category: 'Student Affairs',    goal:  120000,  raised:   54000, donors:  94,  endDate: '31 Dec 2026', status: 'Active', sdg: 'SDG 4,SDG 10' },
+
+  // === Grants ===
+  { id: 'c13', name: 'Faculty Research Grant Pool',                 category: 'Grants',             goal:  800000,  raised:  336000, donors:  67,  endDate: '14 Feb 2027', status: 'Active', sdg: 'SDG 9,SDG 4' },
+  { id: 'c14', name: 'Women in STEM Travel Grant',                  category: 'Grants',             goal:  150000,  raised:   60000, donors:  41,  endDate: '31 Dec 2026', status: 'Active', sdg: 'SDG 5,SDG 4' },
+
+  // === Library ===
+  { id: 'c15', name: 'Library Digital Transformation',              category: 'Library',           goal:  400000,  raised:  112000, donors:  38,  endDate: '31 Mar 2028', status: 'Active', sdg: 'SDG 4' },
+
+  // === Capital Projects ===
+  { id: 'c16', name: 'New Research Laboratory Building',           category: 'Capital Projects',  goal: 10000000, raised: 1500000, donors:  19,  endDate: '31 May 2029', status: 'Active', sdg: 'SDG 9,SDG 11' },
+  { id: 'c17', name: 'Green Campus Solar Rooftop Project',         category: 'Capital Projects',  goal:  1500000, raised:  180000, donors:  44,  endDate: '30 Jun 2027', status: 'Active', sdg: 'SDG 7,SDG 13' },
+
+  // === Past (Closed) campaign for the "Past" toggle ===
+  { id: 'c18', name: '2025 Year-End Scholarship Drive',            category: 'Scholarships',      goal:  400000,  raised:  400000, donors: 521,  endDate: '31 Dec 2025', status: 'Closed', sdg: 'SDG 4' },
+];
 
 const sdgActivities = [
   { id: 1, title: 'STEM Workshop for Underprivileged Youth', sdg: 'SDG 4: Quality Education', date: '2026-08-15', spots: 20, enrolled: 14, location: 'UTP Campus' },
@@ -24,6 +87,42 @@ const sdgActivities = [
   { id: 7, title: 'Renewable Energy Symposium', sdg: 'SDG 7: Clean Energy', date: '2026-08-22', spots: 80, enrolled: 54, location: 'UTP Auditorium' },
   { id: 8, title: 'Community Health Drive', sdg: 'SDG 3: Good Health', date: '2026-09-08', spots: 40, enrolled: 28, location: 'UTP Concourse' },
 ];
+
+// §SDG goals — full 17-goal list per UN spec. Each goal has a number,
+// name, and colour. Used for colour dots on calendar/campaign cards +
+// hover balloon tooltips showing the full goal name.
+const sdgGoals: { num: number; name: string; color: string }[] = [
+  { num: 1,  name: 'No Poverty',                         color: 'bg-[#E5243B]' },
+  { num: 2,  name: 'Zero Hunger',                       color: 'bg-[#DDA63A]' },
+  { num: 3,  name: 'Good Health and Well-Being',        color: 'bg-[#4C9F38]' },
+  { num: 4,  name: 'Quality Education',                 color: 'bg-[#C5192D]' },
+  { num: 5,  name: 'Gender Equality',                   color: 'bg-[#FF3A21]' },
+  { num: 6,  name: 'Clean Water and Sanitation',         color: 'bg-[#26BDE2]' },
+  { num: 7,  name: 'Affordable and Clean Energy',       color: 'bg-[#FCC30B]' },
+  { num: 8,  name: 'Decent Work and Economic Growth',    color: 'bg-[#A21942]' },
+  { num: 9,  name: 'Industry, Innovation and Infrastructure', color: 'bg-[#FD6925]' },
+  { num: 10, name: 'Reduced Inequalities',              color: 'bg-[#DD1367]' },
+  { num: 11, name: 'Sustainable Cities and Communities', color: 'bg-[#FD9D24]' },
+  { num: 12, name: 'Responsible Consumption and Production', color: 'bg-[#BF8B2E]' },
+  { num: 13, name: 'Climate Action',                    color: 'bg-[#3F7E44]' },
+  { num: 14, name: 'Life Below Water',                 color: 'bg-[#1A98CA]' },
+  { num: 15, name: 'Life on Land',                      color: 'bg-[#56C02A]' },
+  { num: 16, name: 'Peace Justice and Strong Institutions', color: 'bg-[#00689D]' },
+  { num: 17, name: 'Partnerships for the Goals',        color: 'bg-[#19486A]' },
+];
+const sdgColorMap: Record<string, string> = Object.fromEntries(sdgGoals.map(g => [`SDG ${g.num}`, g.color]));
+const sdgNameMap: Record<string, string> = Object.fromEntries(sdgGoals.map(g => [`SDG ${g.num}`, g.name]));
+function getSdgColor(sdg: string): string {
+  const key = sdg.split(':')[0].trim();
+  return sdgColorMap[key] ?? 'bg-emerald-500';
+}
+function getSdgShort(sdg: string): string {
+  return sdg.split(':')[0].trim();
+}
+function getSdgName(sdg: string): string {
+  const key = sdg.split(':')[0].trim();
+  return sdgNameMap[key] ?? sdg;
+}
 
 const languages = [
   { code: 'en', label: 'English' },
@@ -226,6 +325,23 @@ function getFirstDayOfWeek(year: number, month: number) {
 }
 const MONTH_NAMES = ['January','February','March','April','May','June','July','August','September','October','November','December'];
 
+// §SDG goal mapping for campaigns — the imported campaigns data from
+// @/lib/wireframe-data may not have an `sdg` field, so we map known
+// campaign names to their SDG goals here. Per user spec: "Current Campaigns
+// Placard does not have SDG goals dots with the hover."
+const campaignSdgMap: Record<string, string[]> = {
+  'Digital Futures Scholarship': ['SDG 4', 'SDG 9'],
+  'Merit Scholarship for Underprivileged Students': ['SDG 4', 'SDG 1', 'SDG 10'],
+  'Endowed Chair in AI & Data Science': ['SDG 9', 'SDG 4'],
+  'Endowed Chair in Sustainable Energy': ['SDG 7', 'SDG 13'],
+  'Carbon Capture Research Initiative': ['SDG 13', 'SDG 9', 'SDG 7'],
+  'Petroleum Engineering Excellence Fund': ['SDG 9'],
+  'Student Wellness & Counselling Fund': ['SDG 3', 'SDG 10'],
+  'Faculty Research Grant Pool': ['SDG 9', 'SDG 4'],
+  'Library Digital Transformation': ['SDG 4'],
+  'New Research Laboratory Building': ['SDG 9', 'SDG 11'],
+};
+
 /* ============================================================ */
 /* CHANGEMAKER SEED DATA — used by CurrentCampaignsGrid below   */
 /* to render the image holder + changemaker name on each card.  */
@@ -237,6 +353,7 @@ interface CampaignChangemaker {
   name: string;
   role: string;
   initials: string;
+  quote?: string;
 }
 const campaignChangemakers: Record<string, CampaignChangemaker> = {
   'Digital Futures Scholarship':           { name: 'Yusuf bin Ahmad',     role: 'Scholarship Recipient, Class of 2024', initials: 'YA' },
@@ -268,37 +385,50 @@ const defaultChangemaker: CampaignChangemaker = { name: 'UTP Beneficiary', role:
 /* "Show more options" toggle expands from 6 to 9 cards.        */
 /* ============================================================ */
 function CurrentCampaignsGrid({ campaigns, navigateTo }: { campaigns: any[]; navigateTo: (id: string) => void }) {
-  const [showAll, setShowAll] = useState(false);
-  // §Active campaigns — slice to 6 by default, 9 when "Show more options"
-  // is clicked. Per user spec the grid is 6-9 placecards.
+  const [expandedId, setExpandedId] = useState<string | null>(null);
   const activeCampaigns = campaigns.filter(c => c.status === 'Active');
-  const visibleCampaigns = showAll ? activeCampaigns.slice(0, 9) : activeCampaigns.slice(0, 6);
-  const hasMore = activeCampaigns.length > 6;
 
   return (
     <div className="space-y-3">
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-        {visibleCampaigns.map(c => {
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 items-start">
+        {activeCampaigns.map(c => {
           const pct = Math.round(c.raised / c.goal * 100);
           const cm = campaignChangemakers[c.name] ?? defaultChangemaker;
+          const sdgs = c.sdg ? c.sdg.split(',') : (campaignSdgMap[c.name] ?? []);
+          const isExpanded = expandedId === c.id;
           return (
-            <div key={c.id} className="border rounded-lg overflow-hidden hover:shadow-md transition-shadow cursor-pointer flex flex-col bg-white">
-              {/* §Campaign image holder — 16:9 placeholder at the top of the card */}
+            <div
+              key={c.id}
+              onClick={() => setExpandedId(isExpanded ? null : c.id)}
+              className={`border rounded-lg overflow-hidden hover:shadow-md transition-all duration-300 cursor-pointer flex flex-col bg-white ${isExpanded ? 'ring-2 ring-emerald-300 shadow-md' : ''}`}
+            >
+              {/* §Campaign image holder — stays same size, no layout shift */}
               <div className="aspect-video bg-gradient-to-br from-emerald-100 to-blue-100 flex items-center justify-center text-[10px] text-emerald-700 font-semibold uppercase tracking-wide relative">
                 <div className="text-center">
                   <svg className="w-8 h-8 mx-auto mb-1 opacity-40" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5"><rect x="3" y="3" width="18" height="18" rx="2" /><circle cx="8.5" cy="8.5" r="1.5" /><path d="M21 15l-5-5L5 21" /></svg>
                   <div>Campaign Image</div>
-                  <div className="text-[8px] text-emerald-600 mt-0.5">{c.category}</div>
                 </div>
-                {/* Status badge in the top-right of the image */}
                 <Badge variant="secondary" className="absolute top-2 right-2 text-[8px] bg-emerald-100 text-emerald-700 border-0">Active</Badge>
               </div>
 
               <div className="p-3 flex-1 flex flex-col gap-2">
-                {/* Category badge */}
-                <Badge variant="outline" className="text-[8px] w-fit">{c.category}</Badge>
+                {/* §Category badge + SDG dots */}
+                <div className="flex items-center gap-1.5 flex-wrap">
+                  <Badge variant="outline" className="text-[8px]">{c.category}</Badge>
+                  {sdgs.length > 0 && sdgs.slice(0, 4).map((s: string, si: number) => (
+                    <span key={si} className="relative group inline-flex items-center gap-0.5">
+                      <span className={`inline-block w-2 h-2 rounded-full ${getSdgColor(s)}`} />
+                      <span className="text-[7px] text-muted-foreground">{getSdgShort(s)}</span>
+                      <span className="absolute bottom-full left-1/2 -translate-x-1/2 mb-1 hidden group-hover:block whitespace-nowrap px-2 py-1 bg-foreground text-background text-[8px] rounded shadow-lg z-50">
+                        {getSdgName(s)}
+                      </span>
+                    </span>
+                  ))}
+                </div>
+
                 {/* Title */}
                 <h4 className="text-xs font-semibold leading-snug line-clamp-2">{c.name}</h4>
+
                 {/* Progress */}
                 <div>
                   <div className="flex justify-between text-[10px] mb-1">
@@ -309,7 +439,7 @@ function CurrentCampaignsGrid({ campaigns, navigateTo }: { campaigns: any[]; nav
                   <div className="text-[9px] text-muted-foreground mt-1">{c.donors} donors · Ends {c.endDate}</div>
                 </div>
 
-                {/* §Changemaker row — small circular avatar + name + role */}
+                {/* §Changemaker row */}
                 <div className="flex items-center gap-2 pt-2 border-t">
                   <div className="w-8 h-8 rounded-full bg-emerald-600 text-white flex items-center justify-center text-[10px] font-bold flex-shrink-0">{cm.initials}</div>
                   <div className="min-w-0 flex-1">
@@ -318,32 +448,76 @@ function CurrentCampaignsGrid({ campaigns, navigateTo }: { campaigns: any[]; nav
                   </div>
                 </div>
 
-                {/* Contribute button */}
-                <Button
-                  className="bg-emerald-600 hover:bg-emerald-700 text-white text-[10px] h-7 w-full mt-auto"
-                  onClick={() => navigateTo('contribution')}
-                >
-                  Contribute
-                </Button>
+                {/* §Expanded content — card grows taller in place (no grid
+                    column span change). Per user spec: "the expand and
+                    stretch is good but its not seamless ... if I expand the
+                    middle and the most right it expands weirdly as it pushes
+                    the other details". Fix: don't change col-span; just grow
+                    the card height. Other cards in the same row stretch too
+                    (grid row height), but they don't change position. */}
+                {isExpanded && (
+                  <div className="border rounded-lg p-3 bg-muted/10 space-y-2 mt-1 animate-in fade-in slide-in-from-bottom-1 duration-200">
+                    <div className="text-[10px] text-muted-foreground leading-relaxed">
+                      {cm.quote || `This campaign supports ${c.category.toLowerCase()} at UTP. Your contribution helps advance this important initiative and directly impacts the lives of students, researchers, and the broader community.`}
+                    </div>
+                    <div className="grid grid-cols-2 gap-2 text-[9px] text-muted-foreground">
+                      <div><strong>Goal:</strong> RM {c.goal.toLocaleString()}</div>
+                      <div><strong>Raised:</strong> RM {c.raised.toLocaleString()}</div>
+                      <div><strong>Donors:</strong> {c.donors}</div>
+                      <div><strong>Ends:</strong> {c.endDate}</div>
+                    </div>
+                    {/* §"view more" link → wf-campaign-detail page */}
+                    <div className="flex items-center justify-between pt-1">
+                      <button
+                        className="text-[10px] text-blue-600 underline font-medium"
+                        onClick={(e) => { e.stopPropagation(); navigateTo('campaign'); }}
+                      >
+                        view more →
+                      </button>
+                      <Button
+                        className="bg-emerald-600 hover:bg-emerald-700 text-white text-[10px] h-7"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          try {
+                            sessionStorage.setItem('contribution_preselect', JSON.stringify({
+                              supportType: 'campaign',
+                              category: c.category,
+                              campaign: c.name,
+                            }));
+                          } catch (err) {}
+                          navigateTo('contribution');
+                        }}
+                      >
+                        Contribute
+                      </Button>
+                    </div>
+                  </div>
+                )}
+
+                {/* §Contribute button — shown when collapsed only */}
+                {!isExpanded && (
+                  <Button
+                    className="bg-emerald-600 hover:bg-emerald-700 text-white text-[10px] h-7 w-full mt-auto"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      try {
+                        sessionStorage.setItem('contribution_preselect', JSON.stringify({
+                          supportType: 'campaign',
+                          category: c.category,
+                          campaign: c.name,
+                        }));
+                      } catch (err) {}
+                      navigateTo('contribution');
+                    }}
+                  >
+                    Contribute
+                  </Button>
+                )}
               </div>
             </div>
           );
         })}
       </div>
-
-      {/* §Show more options toggle — expands from 6 to 9 cards per user spec */}
-      {hasMore && (
-        <div className="flex justify-center pt-2">
-          <Button
-            variant="outline"
-            size="sm"
-            className="text-[10px] h-8 border-emerald-300 text-emerald-700 hover:bg-emerald-50"
-            onClick={() => setShowAll(s => !s)}
-          >
-            {showAll ? 'Show less ↑' : `Show more options (${activeCampaigns.length - 6} more) ↓`}
-          </Button>
-        </div>
-      )}
     </div>
   );
 }
@@ -351,6 +525,64 @@ function CurrentCampaignsGrid({ campaigns, navigateTo }: { campaigns: any[]; nav
 export function WFHomepage() {
   const { navigateTo } = useNav();
   const [videoExpanded, setVideoExpanded] = useState(false);
+  // §Homepage main section restructure state — per user spec:
+  // Category filter bar + Current/Past toggle + Search + Student Affairs scroll.
+  // §Multi-select category filter (per user spec: "next to all Categories add
+  // filter so I can select 1 or more categories"). Empty array = All Categories.
+  const [selectedCatFilters, setSelectedCatFilters] = useState<string[]>([]);
+  // §Legacy single-filter state kept for backward-compat references elsewhere
+  // in the file (selectedCatFilter === cat checks). Derived from the multi-select.
+  const selectedCatFilter: string | null = selectedCatFilters.length === 1 ? selectedCatFilters[0] : null;
+  const [categoryFilterOpen, setCategoryFilterOpen] = useState(false);
+  const categoryFilterRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    function handleClick(e: MouseEvent) {
+      if (categoryFilterRef.current && !categoryFilterRef.current.contains(e.target as Node)) {
+        setCategoryFilterOpen(false);
+      }
+    }
+    document.addEventListener('mousedown', handleClick);
+    return () => document.removeEventListener('mousedown', handleClick);
+  }, []);
+  const [campaignSort, setCampaignSort] = useState<'current' | 'past'>('current');
+  const [campaignSearch, setCampaignSearch] = useState('');
+  // §View More — when false, only the first 6 filtered campaigns show; when
+  // true, all filtered campaigns show. Per user spec: "next to the search add
+  // view more to expand giving options".
+  const [givingViewAll, setGivingViewAll] = useState(false);
+  const calendarRef = useRef<HTMLDivElement>(null);
+  const [expandedActivityId, setExpandedActivityId] = useState<number | null>(null);
+  // §Student Activities — search + View All toggle. Per user spec:
+  // "Similar to the homepage Giving Options. add a search icon and view all
+  // Support Student Activities that expands the right list to view all instead
+  // of current month, on click it expands as per and navigates the calendar."
+  const [activitySearch, setActivitySearch] = useState('');
+  const [activityViewAll, setActivityViewAll] = useState(false);
+  // §Dynamic SDG activities — read from sessionStorage (written by the
+  // Contribution Management backend when a Student Affairs campaign with
+  // a calendarDate is saved). Merges with the hardcoded sdgActivities.
+  const [dynamicSdgActivities, setDynamicSdgActivities] = useState(sdgActivities);
+  useEffect(() => {
+    try {
+      const raw = sessionStorage.getItem('contribution_calendar_activities');
+      if (raw) {
+        const activities = JSON.parse(raw);
+        if (Array.isArray(activities) && activities.length > 0) {
+          // §Merge: replace hardcoded activities with the same ID, add new ones
+          const merged = [...sdgActivities];
+          activities.forEach((a: any) => {
+            const idx = merged.findIndex(m => m.id === a.id || m.title === a.title);
+            if (idx >= 0) {
+              merged[idx] = a;
+            } else {
+              merged.push(a);
+            }
+          });
+          setDynamicSdgActivities(merged);
+        }
+      }
+    } catch (e) {}
+  }, []);
 
   // Cookie consent: standalone cookie modal removed. Cookie settings now open
   // the unified Trust & Compliance Centre (TCC) at the "Cookies" tab.
@@ -391,6 +623,38 @@ export function WFHomepage() {
   const [selectedLang, setSelectedLang] = useState(languages[0]);
   const langRef = useRef<HTMLDivElement>(null);
 
+  // §Homepage categories — read order from sessionStorage (written by the
+  // Contribution Management backend when admin saves + pushes). Falls back
+  // to the default 8-category list. Per user spec: "also reflected in
+  // payment and main page".
+  const DEFAULT_HOMEPAGE_CATS = ['Scholarships', 'Academic Programs', 'Endowed Chairs', 'Research', 'Student Affairs', 'Grants', 'Library', 'Capital Projects'];
+  const [homepageCategories, setHomepageCategories] = useState<string[]>(DEFAULT_HOMEPAGE_CATS);
+  useEffect(() => {
+    try {
+      // §Read category configs (includes active flag + order). Per user spec:
+      // "donor landing page category not yet reflective of contribution and
+      // contribution-backend". The homepage should reflect which categories
+      // are active (not hidden) and in what order.
+      const ccRaw = sessionStorage.getItem('contribution_category_configs');
+      if (ccRaw) {
+        const cc = JSON.parse(ccRaw);
+        if (Array.isArray(cc)) {
+          const activeCats = cc.filter((c: any) => c.active).map((c: any) => c.label);
+          if (activeCats.length > 0) {
+            setHomepageCategories(activeCats);
+            return;
+          }
+        }
+      }
+      // §Fallback: read just the order array (labels only)
+      const raw = sessionStorage.getItem('contribution_category_order');
+      if (raw) {
+        const order = JSON.parse(raw);
+        if (Array.isArray(order) && order.length > 0) setHomepageCategories(order);
+      }
+    } catch (e) {}
+  }, []);
+
   // §A.1 — Language selector: globe-only icon. On selection, the globe
   // temporarily shows the language code (e.g. "EN") for ~5 seconds, then
   // reverts to the globe icon. We use a 5-pulse animation effect — the
@@ -421,7 +685,7 @@ export function WFHomepage() {
   const calFirstDay = getFirstDayOfWeek(calYear, calMonth);
   const calMonthPrefix = `${calYear}-${String(calMonth + 1).padStart(2, '0')}`;
   const calMonthLabel = `${MONTH_NAMES[calMonth]} ${calYear}`;
-  const monthActivities = sdgActivities.filter(a => a.date.startsWith(calMonthPrefix));
+  const monthActivities = dynamicSdgActivities.filter(a => a.date.startsWith(calMonthPrefix));
 
   // Close language dropdown on outside click
   useEffect(() => {
@@ -693,7 +957,7 @@ export function WFHomepage() {
               {/* Backdrop hero — image/video placeholder with text overlay.
                   In production this is a looping video or hero image; the
                   wireframe shows a placeholder gradient + image icon. */}
-              <div className="relative bg-gradient-to-br from-emerald-800 via-emerald-600 to-emerald-700 text-white p-8 md:p-12 text-center">
+              <div className="relative bg-gradient-to-br from-emerald-800 via-emerald-600 to-emerald-700 text-white p-8 md:p-12 text-left">
                 {/* Image/video backdrop placeholder — large centered icon */}
                 <div className="absolute inset-0 flex items-center justify-center opacity-20 pointer-events-none">
                   <svg className="w-40 h-40 md:w-56 md:h-56 text-white" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1" strokeLinecap="round" strokeLinejoin="round">
@@ -702,14 +966,13 @@ export function WFHomepage() {
                     <polyline points="21 15 16 10 5 21" />
                   </svg>
                 </div>
-                {/* Text overlay — the actual call-to-action, sits on top of the backdrop.
-                    §A.2 refinement: added main title "Energising Futures: changemakers and industry" */}
-                <div className="relative z-10 max-w-2xl mx-auto space-y-4">
+                {/* Text overlay — left-aligned per user spec */}
+                <div className="relative z-10 max-w-2xl space-y-4">
                   <h2 className="text-xl md:text-2xl font-bold leading-tight">
                     Energising Futures: changemakers and industry
                   </h2>
                   <p className="text-base md:text-lg leading-relaxed">
-                    Your gift supports UTP&apos;s highest-priority needs — scholarships, research, student welfare, and more.
+                    Your gift supports UTP&apos;s highest-priority needs
                   </p>
                   <Button
                     className="bg-white text-emerald-700 hover:bg-emerald-50 px-10 text-sm font-semibold shadow-lg"
@@ -717,68 +980,6 @@ export function WFHomepage() {
                   >
                     Give Now
                   </Button>
-                  <p className="text-[10px] text-emerald-100">
-                    One-tap giving, no category required · or pick a specific area below
-                  </p>
-                </div>
-              </div>
-
-              {/* Divider — "or" between undesignated and category-based giving.
-                  Kept as "or" per §A.2 (label can be refined later). */}
-              <div className="flex items-center gap-4 px-6 py-2">
-                <div className="flex-1 h-px bg-muted" />
-                <span className="text-xs text-muted-foreground font-medium">or</span>
-                <div className="flex-1 h-px bg-muted" />
-              </div>
-
-              {/* Choose Where Your Gift Goes */}
-              <div className="p-6">
-                <h3 className="text-sm font-semibold text-foreground mb-1 text-center">
-                  Choose Where Your Gift Goes
-                </h3>
-                <p className="text-[10px] text-muted-foreground mb-4 text-center">
-                  Direct your contribution to a specific area of UTP
-                </p>
-                <div className="grid grid-cols-2 gap-2">
-                  {['Scholarships', 'Academic Programs', 'Endowed Chairs', 'Research', 'Student Affairs Programs', 'Grants', 'Library', 'Capital Projects'].map(cat => (
-                    <div key={cat} className="border rounded-lg p-3 hover:bg-emerald-50 hover:border-emerald-300 cursor-pointer transition-colors group" onClick={() => navigateTo('contribution')}>
-                      <div className="text-[11px] font-medium group-hover:text-emerald-700">{cat}</div>
-                      <div className="text-[9px] text-muted-foreground mt-0.5">{[12, 8, 3, 15, 10, 6, 4, 2][['Scholarships', 'Academic Programs', 'Endowed Chairs', 'Research', 'Student Affairs Programs', 'Grants', 'Library', 'Capital Projects'].indexOf(cat)]} campaigns</div>
-                    </div>
-                  ))}
-                </div>
-
-                {/* TAZU — also surfaced here as a dedicated option underneath the eight categories.
-                    §A.2 — Label simplified to "Zakat" (was "Tabung Amanah Zakat UTP (TAZU)"). */}
-                <Separator className="my-4" />
-                <div
-                  className="border-2 border-amber-200 rounded-lg p-3 bg-amber-50/40 hover:bg-amber-50 hover:border-amber-400 cursor-pointer transition-colors"
-                  onClick={() => navigateTo('tazu')}
-                >
-                  <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-2">
-                      <div className="w-7 h-7 bg-amber-500 text-white rounded flex items-center justify-center text-[10px] font-bold">Z</div>
-                      <div>
-                        <div className="text-[11px] font-semibold text-amber-800">Zakat</div>
-                        <div className="text-[9px] text-muted-foreground">Tabung Amanah Zakat UTP (TAZU) — dedicated Zakat contribution option</div>
-                      </div>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <Badge className="bg-amber-100 text-amber-800 text-[8px] border-0">Eligible for tax rebate</Badge>
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        className="text-[9px] h-6 border-amber-300 text-amber-700 hover:bg-amber-100"
-                        onClick={(e) => { e.stopPropagation(); navigateTo('tazu'); }}
-                      >
-                        Contribute via TAZU →
-                      </Button>
-                    </div>
-                  </div>
-                  <p className="text-[9px] text-muted-foreground mt-2 leading-relaxed">
-                    Fulfil your Zakat obligation through UTP&apos;s dedicated Zakat fund.
-                    Eligible for tax rebate, subject to applicable requirements.
-                  </p>
                 </div>
               </div>
             </CardContent>
@@ -786,79 +987,217 @@ export function WFHomepage() {
         </div>
 
       {/* ============================================================ */}
-      {/* COLLAPSIBLE YOUTUBE                                          */}
-      {/* ============================================================ */}
-      <Card className="border-dashed">
-        <CardContent className="p-4">
-          <button
-            onClick={() => setVideoExpanded(!videoExpanded)}
-            className="w-full flex items-center justify-between"
-          >
-            <div className="flex items-center gap-3">
-              <div className="w-10 h-10 bg-red-100 rounded-lg flex items-center justify-center text-red-600 text-lg">{'\u25b6'}</div>
-              <div className="text-left">
-                <h3 className="text-sm font-semibold text-foreground">See Your Impact in Action</h3>
-                <p className="text-[10px] text-muted-foreground">Latest contribution impact story from UTP</p>
-              </div>
-            </div>
-            <span className="text-muted-foreground text-xs">{videoExpanded ? '\u25b2 Collapse' : '\u25bc Expand'}</span>
-          </button>
-
-          {videoExpanded && (
-            <div className="mt-4 border rounded-lg overflow-hidden">
-              <div className="bg-black aspect-video flex items-center justify-center relative">
-                <div className="text-center text-white">
-                  <div className="w-16 h-16 bg-red-600 rounded-full mx-auto flex items-center justify-center text-2xl mb-2">{'\u25b6'}</div>
-                  <p className="text-sm">YouTube Video Player</p>
-                  <p className="text-[10px] text-gray-400">Latest UTP contribution impact video</p>
-                </div>
-                <div className="absolute bottom-0 left-0 right-0 bg-gray-900/90 p-2 text-center">
-                  <p className="text-[9px] text-gray-300">
-                    <strong>Cookie Notice:</strong> Playing this video requires YouTube cookies (Functional category).
-                    {' '}Consent must be given via the cookie banner below. {' '}
-                    <span onClick={() => setTccView('cookies')} className="text-blue-400 cursor-pointer underline">Manage cookie settings</span>
-                  </p>
-                </div>
-              </div>
-              <div className="p-3 bg-muted/30 text-[9px] text-muted-foreground">
-                <strong>Cookie Linkage:</strong> YouTube Video is categorised under <strong>Functional</strong> cookies. If user has not consented to Functional cookies, the video placeholder is shown with a consent prompt instead of auto-loading the YouTube embed. This prevents cookies from being set until explicit consent is given (GDPR Art. 6(1)(a)).
-              </div>
-            </div>
-          )}
-        </CardContent>
-      </Card>
-
-      {/* ============================================================ */}
-      {/* CURRENT CAMPAIGNS                                            */}
-      {/* §Per user spec: 6–9 placecard grid (instead of the previous 3-  */}
-      {/* item list). Each card shows: image holder, campaign image       */}
-      {/* placeholder, focal/changemaker image + name, category badge,   */}
-      {/* title, progress bar, donor count + end date, Contribute button.*/}
-      {/* "Show more options" toggle expands from 6 to 9 cards.          */}
+      {/* GIVING OPTIONS (Campaign filter bar + Zakat + Campaign cards) */}
+      {/* Per user spec: combine Zakat with Campaigns, rename to          */}
+      {/* "Giving Options". Updated subtitle.                            */}
       {/* ============================================================ */}
       <Card className="border-dashed">
         <CardHeader className="pb-2">
           <div className="flex items-center justify-between">
             <div>
-              <CardTitle className="text-sm">Current Campaigns</CardTitle>
-              <p className="text-[10px] text-muted-foreground">GC012 — Campaign-level monitoring with progress-to-goal tracking</p>
+              <CardTitle className="text-sm">Giving Options</CardTitle>
+              <p className="text-[10px] text-muted-foreground">Browse and select your preferred giving options or direct your contribution to Zakat.</p>
             </div>
-            <Button variant="ghost" size="sm" className="text-xs">View All Campaigns</Button>
           </div>
         </CardHeader>
         <CardContent className="space-y-3">
-          {/* §Helper state for the show-more toggle — show 6 cards by
-              default, expand to 9 when "Show more options" is clicked.
-              The state lives in the parent component (see below) but
-              here we read from the inline state declaration. */}
-          <CurrentCampaignsGrid campaigns={campaigns} navigateTo={navigateTo} />
+          {/* §Category filter bar — includes "All Categories", a multi-select
+              Filter dropdown (per user spec: "next to all Categories add
+              filter so I can select 1 or more categories"), dynamic categories
+              from backend, and a Zakat button. */}
+          <div className="flex flex-wrap items-center gap-1.5">
+            <button
+              onClick={() => setSelectedCatFilters([])}
+              className={`px-2.5 py-1 rounded-md text-[9px] border transition-colors ${selectedCatFilters.length === 0 ? 'bg-emerald-600 text-white border-emerald-600' : 'hover:bg-muted/50'}`}
+            >
+              All Categories
+            </button>
+            {/* §Multi-select filter dropdown — opens a popover with a checkbox
+                per category. Per user spec: "next to all Categories add filter
+                so I can select 1 or more categories". */}
+            <div className="relative" ref={categoryFilterRef}>
+              <button
+                onClick={() => setCategoryFilterOpen(o => !o)}
+                className={`px-2.5 py-1 rounded-md text-[9px] border transition-colors inline-flex items-center gap-1 ${categoryFilterOpen || selectedCatFilters.length > 0 ? 'bg-emerald-50 border-emerald-400 text-emerald-700' : 'hover:bg-muted/50'}`}
+                title="Filter by one or more categories"
+              >
+                <svg className="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3" /></svg>
+                Filter
+                {selectedCatFilters.length > 0 && (
+                  <span className="ml-1 inline-flex items-center justify-center w-3.5 h-3.5 rounded-full bg-emerald-600 text-white text-[8px] font-bold">{selectedCatFilters.length}</span>
+                )}
+                <svg className={`w-2.5 h-2.5 transition-transform ${categoryFilterOpen ? 'rotate-180' : ''}`} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><polyline points="6 9 12 15 18 9" /></svg>
+              </button>
+              {categoryFilterOpen && (
+                <div className="absolute left-0 top-full mt-1 z-50 w-56 border rounded-md bg-white shadow-lg p-2 space-y-1">
+                  <div className="flex items-center justify-between px-1 pb-1 border-b">
+                    <span className="text-[9px] font-medium text-muted-foreground uppercase tracking-wide">Select categories</span>
+                    <button
+                      onClick={() => setSelectedCatFilters([])}
+                      className="text-[9px] text-blue-600 underline"
+                    >Clear</button>
+                  </div>
+                  <div className="max-h-48 overflow-y-auto space-y-0.5">
+                    {homepageCategories.map(cat => (
+                      <label
+                        key={cat}
+                        className={`flex items-center gap-2 px-2 py-1 rounded cursor-pointer text-[10px] hover:bg-muted/50 ${selectedCatFilters.includes(cat) ? 'bg-emerald-50' : ''}`}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={selectedCatFilters.includes(cat)}
+                          onChange={() => {
+                            setSelectedCatFilters(prev => prev.includes(cat) ? prev.filter(x => x !== cat) : [...prev, cat]);
+                          }}
+                          className="w-3 h-3 accent-emerald-600"
+                        />
+                        <span className="flex-1">{cat}</span>
+                        {selectedCatFilters.includes(cat) && (
+                          <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
+                        )}
+                      </label>
+                    ))}
+                  </div>
+                  <div className="text-[8px] text-muted-foreground px-1 pt-1 border-t">
+                    {selectedCatFilters.length === 0
+                      ? 'Showing all categories.'
+                      : `${selectedCatFilters.length} categor${selectedCatFilters.length === 1 ? 'y' : 'ies'} selected.`}
+                  </div>
+                </div>
+              )}
+            </div>
+            {/* §Quick-toggle category chips (still available alongside the
+                multi-select Filter dropdown for fast single-click access). */}
+            {homepageCategories.map(cat => (
+              <button
+                key={cat}
+                onClick={() => {
+                  if (cat === 'Student Affairs') {
+                    // §Multi-select: if the user clicks Student Affairs, also
+                    // scroll to the calendar so they can browse by date.
+                    setSelectedCatFilters(prev => prev.includes(cat) ? prev.filter(x => x !== cat) : [...prev, cat]);
+                    setTimeout(() => {
+                      calendarRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                    }, 100);
+                  } else {
+                    // §Multi-select toggle: add/remove from selectedCatFilters.
+                    setSelectedCatFilters(prev => prev.includes(cat) ? prev.filter(x => x !== cat) : [...prev, cat]);
+                  }
+                }}
+                className={`px-2.5 py-1 rounded-md text-[9px] border transition-colors ${selectedCatFilters.includes(cat) ? 'bg-emerald-600 text-white border-emerald-600' : 'hover:bg-muted/50'}`}
+              >
+                {cat}
+              </button>
+            ))}
+            {/* §Zakat button — goes to contribution page with Zakat mode
+                pre-activated. Per user spec: "the zakat category here goes
+                to contribution zakat payment route". */}
+            <button
+              onClick={() => {
+                try {
+                  sessionStorage.setItem('contribution_preselect', JSON.stringify({
+                    supportType: 'campaign',
+                    zakatMode: true,
+                  }));
+                } catch (e) {}
+                navigateTo('contribution');
+              }}
+              className="px-2.5 py-1 rounded-md text-[9px] border-2 border-amber-300 text-amber-700 hover:bg-amber-50 font-medium"
+            >
+              Zakat
+            </button>
+          </div>
+
+          {/* §Status + Search + View More row */}
+          <div className="flex items-center gap-2 flex-wrap">
+            <div className="flex items-center gap-1">
+              <select
+                value={campaignSort}
+                onChange={e => setCampaignSort(e.target.value as 'current' | 'past')}
+                className="h-7 text-[10px] border rounded-md px-2 bg-white"
+              >
+                <option value="current">Current</option>
+                <option value="past">Past</option>
+              </select>
+            </div>
+            <div className="relative flex-1 min-w-[120px]">
+              <svg className="w-3.5 h-3.5 text-muted-foreground absolute left-2 top-1.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="11" cy="11" r="8" /><path d="M21 21l-4.35-4.35" /></svg>
+              <Input
+                type="text"
+                value={campaignSearch}
+                onChange={e => setCampaignSearch(e.target.value)}
+                className="h-7 text-[10px] pl-7"
+                placeholder="Search giving options..."
+              />
+            </div>
+            {/* §View More button — expands giving options from the default
+                6-card preview to all matching campaigns. Per user spec:
+                "next to the search add view more to expand giving options". */}
+            {(() => {
+              // §Compute the filtered count so we know whether View More is
+              // meaningful (only show it if there are more than 6 matches).
+              const filteredCount = campaigns.filter(c => {
+                if (campaignSort === 'current' && c.status !== 'Active') return false;
+                if (campaignSort === 'past' && c.status === 'Active') return false;
+                if (selectedCatFilters.length > 0 && !selectedCatFilters.includes(c.category)) return false;
+                if (campaignSearch && !c.name.toLowerCase().includes(campaignSearch.toLowerCase())) return false;
+                return true;
+              }).length;
+              if (filteredCount <= 6) return null;
+              return (
+                <button
+                  onClick={() => setGivingViewAll(v => !v)}
+                  className="px-2.5 py-1 h-7 rounded-md text-[10px] border border-emerald-300 text-emerald-700 hover:bg-emerald-50 inline-flex items-center gap-1 font-medium"
+                >
+                  {givingViewAll ? 'View less' : 'View more'}
+                  <svg className={`w-2.5 h-2.5 transition-transform ${givingViewAll ? 'rotate-180' : ''}`} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><polyline points="6 9 12 15 18 9" /></svg>
+                </button>
+              );
+            })()}
+          </div>
+
+          {/* §Campaign cards — filtered by selectedCatFilters + campaignSort +
+              campaignSearch. SDG dots with hover balloon are on each card
+              via the CurrentCampaignsGrid component.
+              §View More: when false, only the first 6 filtered campaigns
+              show; when true, all show. */}
+          {(() => {
+            const filtered = campaigns.filter(c => {
+              if (campaignSort === 'current' && c.status !== 'Active') return false;
+              if (campaignSort === 'past' && c.status === 'Active') return false;
+              if (selectedCatFilters.length > 0 && !selectedCatFilters.includes(c.category)) return false;
+              if (campaignSearch && !c.name.toLowerCase().includes(campaignSearch.toLowerCase())) return false;
+              return true;
+            });
+            if (filtered.length === 0) {
+              return (
+                <div className="border rounded-lg p-6 text-center text-[11px] text-muted-foreground">
+                  No campaigns found matching your filters.
+                </div>
+              );
+            }
+            // §View More — slice to first 6 unless expanded
+            const visible = givingViewAll ? filtered : filtered.slice(0, 6);
+            const hiddenCount = filtered.length - visible.length;
+            return (
+              <>
+                <CurrentCampaignsGrid campaigns={visible} navigateTo={navigateTo} />
+                {hiddenCount > 0 && (
+                  <p className="text-[9px] text-muted-foreground text-center pt-1">
+                    Showing {visible.length} of {filtered.length} matching giving options. Click &quot;View more&quot; to see {hiddenCount} more.
+                  </p>
+                )}
+              </>
+            );
+          })()}
         </CardContent>
       </Card>
 
       {/* ============================================================ */}
       {/* SDG / Student Affairs Activities — Calendar Aug–Nov         */}
+      {/* §Calendar ref added for Student Affairs scroll-to.           */}
       {/* ============================================================ */}
-      <Card className="border-dashed">
+      <Card className="border-dashed" ref={calendarRef}>
         <CardHeader className="pb-2">
           <div className="flex items-center justify-between">
             <div>
@@ -922,17 +1261,28 @@ export function WFHomepage() {
                     const day = i + 1;
                     const fullDate = `${calMonthPrefix}-${String(day).padStart(2, '0')}`;
                     const hasActivity = monthActivities.some(a => a.date === fullDate);
-                    const isSelected = sdgSelected !== null && sdgActivities[sdgSelected]?.date === fullDate;
+                    const isSelected = sdgSelected !== null && dynamicSdgActivities[sdgSelected]?.date === fullDate;
                     return (
                       <div
                         key={day}
                         onClick={() => {
-                          const idx = sdgActivities.findIndex(a => a.date === fullDate);
+                          const idx = dynamicSdgActivities.findIndex(a => a.date === fullDate);
                           if (idx >= 0) setSdgSelected(idx);
                         }}
                         className={`p-1.5 rounded cursor-pointer ${hasActivity ? 'bg-emerald-100 text-emerald-700 font-bold' : 'hover:bg-muted/50'} ${isSelected ? 'ring-2 ring-emerald-500' : ''}`}
                       >
                         {day}
+                        {hasActivity && (() => {
+                          const act = dynamicSdgActivities.find(a => a.date === fullDate)!;
+                          return (
+                            <span className="relative block mx-auto mt-0.5 group">
+                              <span className={`block w-1.5 h-1.5 rounded-full ${getSdgColor(act.sdg)}`} />
+                              <span className="absolute bottom-full left-1/2 -translate-x-1/2 mb-1 hidden group-hover:block whitespace-nowrap px-2 py-1 bg-foreground text-background text-[8px] rounded shadow-lg z-50">
+                                {getSdgName(act.sdg)}
+                              </span>
+                            </span>
+                          );
+                        })()}
                       </div>
                     );
                   })}
@@ -943,40 +1293,231 @@ export function WFHomepage() {
 
             {/* Activity List */}
             <div className="md:col-span-2 space-y-2">
-              {monthActivities.length === 0 ? (
-                <div className="border rounded-lg p-4 text-center text-[10px] text-muted-foreground">
-                  No SDG-linked activities scheduled in {MONTH_NAMES[calMonth]} {calYear}. Use the month chips above to view other months.
+              {/* §Search + View All header — per user spec:
+                  "Similar to the homepage Giving Options. add a search icon
+                  and view all Support Student Activities that expands the
+                  right list to view all instead of current month, on click
+                  it expands as per and navigates the calendar." */}
+              <div className="flex items-center gap-2 flex-wrap">
+                <div className="relative flex-1 min-w-[140px]">
+                  <svg className="w-3.5 h-3.5 text-muted-foreground absolute left-2 top-1.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="11" cy="11" r="8" /><path d="M21 21l-4.35-4.35" /></svg>
+                  <Input
+                    type="text"
+                    value={activitySearch}
+                    onChange={e => setActivitySearch(e.target.value)}
+                    className="h-7 text-[10px] pl-7"
+                    placeholder="Search student activities..."
+                  />
                 </div>
-              ) : (
-                monthActivities.map((a, i) => {
-                  const globalIdx = sdgActivities.findIndex(x => x.id === a.id);
+                <button
+                  onClick={() => {
+                    // §Toggle View All — when ON, show all activities across
+                    // the Aug–Nov window (not just the current month). When
+                    // OFF, show only the current month. Per user spec:
+                    // "expands the right list to view all instead of current
+                    // month, on click it expands as per and navigates the
+                    // calendar".
+                    setActivityViewAll(v => !v);
+                    // §When turning View All ON, also step the calendar back
+                    // to the first month in the window so the calendar view
+                    // aligns with the start of the activity list.
+                    if (!activityViewAll) {
+                      setCalYear(CALENDAR_YEAR);
+                      setCalMonth(CALENDAR_START_MONTH);
+                      setSdgSelected(null);
+                    }
+                  }}
+                  className={`px-2.5 py-1 h-7 rounded-md text-[10px] border inline-flex items-center gap-1 font-medium transition-colors ${activityViewAll ? 'bg-emerald-600 text-white border-emerald-600 hover:bg-emerald-700' : 'border-emerald-300 text-emerald-700 hover:bg-emerald-50'}`}
+                  title={activityViewAll ? 'Showing all activities in the Aug–Nov window. Click to show only this month.' : 'Showing only this month. Click to show all activities in the Aug–Nov window.'}
+                >
+                  {activityViewAll ? 'View current month' : 'View all activities'}
+                  <svg className={`w-2.5 h-2.5 transition-transform ${activityViewAll ? 'rotate-180' : ''}`} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><polyline points="6 9 12 15 18 9" /></svg>
+                </button>
+              </div>
+
+              {/* §List source — when activityViewAll is ON, show ALL
+                  dynamicSdgActivities across the window; when OFF, show only
+                  the current month's activities. Apply the search filter to
+                  whichever list is active. */}
+              {(() => {
+                const sourceList = activityViewAll
+                  ? dynamicSdgActivities
+                  : monthActivities;
+                const filteredActivities = activitySearch
+                  ? sourceList.filter(a =>
+                      a.title.toLowerCase().includes(activitySearch.toLowerCase()) ||
+                      a.location.toLowerCase().includes(activitySearch.toLowerCase()) ||
+                      a.sdg.toLowerCase().includes(activitySearch.toLowerCase()))
+                  : sourceList;
+                // §Sort by date ascending so the list reads chronologically.
+                const sortedActivities = [...filteredActivities].sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
+
+                if (sortedActivities.length === 0) {
                   return (
-                    <div
-                      key={a.id}
-                      onClick={() => setSdgSelected(globalIdx)}
-                      className={`border rounded-lg p-3 cursor-pointer transition-colors ${sdgSelected === globalIdx ? 'border-emerald-400 bg-emerald-50/50' : 'hover:bg-muted/50'}`}
-                    >
-                      <div className="flex items-start justify-between">
-                        <div className="flex-1">
-                          <div className="flex items-center gap-2 mb-1">
-                            <Badge variant="outline" className="text-[9px]">{a.sdg}</Badge>
-                            <span className="text-[9px] text-muted-foreground">{a.date} · {a.location}</span>
-                          </div>
-                          <h4 className="text-xs font-semibold">{a.title}</h4>
-                          <div className="flex items-center gap-3 mt-1 text-[10px] text-muted-foreground">
-                            <span>{a.enrolled}/{a.spots} spots filled</span>
-                            <Progress value={a.enrolled / a.spots * 100} className="w-20 h-1.5" />
-                          </div>
-                        </div>
-                        <Button variant="outline" size="sm" className="text-[10px] h-7 ml-3" onClick={() => navigateTo('contribution')}>Contribute</Button>
-                      </div>
+                    <div className="border rounded-lg p-4 text-center text-[10px] text-muted-foreground">
+                      {activityViewAll
+                        ? 'No SDG-linked activities match your search across the Aug–Nov window.'
+                        : `No SDG-linked activities scheduled in ${MONTH_NAMES[calMonth]} ${calYear}.${activitySearch ? ' Try clearing your search.' : ' Use the calendar arrows or click "View all activities" to see other months.'}`}
                     </div>
                   );
-                })
-              )}
+                }
+                return (
+                  <>
+                    {sortedActivities.map((a, i) => {
+                      const globalIdx = dynamicSdgActivities.findIndex(x => x.id === a.id);
+                      const isActExpanded = expandedActivityId === a.id;
+                      // §Show a small month badge when View All is ON so the
+                      // user can see which month each activity belongs to.
+                      const actMonth = a.date ? Number(a.date.split('-')[1]) - 1 : -1;
+                      const actMonthLabel = actMonth >= 0 ? MONTH_NAMES[actMonth] : '';
+                      return (
+                        <div
+                          key={a.id}
+                          onClick={() => { setSdgSelected(globalIdx); setExpandedActivityId(isActExpanded ? null : a.id); }}
+                          className={`border rounded-lg p-3 cursor-pointer transition-all duration-300 ${sdgSelected === globalIdx ? 'border-emerald-400 bg-emerald-50/50' : 'hover:bg-muted/50'} ${isActExpanded ? 'ring-1 ring-emerald-200' : ''}`}
+                        >
+                          <div className="flex items-start justify-between">
+                            <div className="flex-1">
+                              <div className="flex items-center gap-2 mb-1 flex-wrap">
+                                <span className={`inline-block w-2 h-2 rounded-full ${getSdgColor(a.sdg)}`} />
+                                <Badge variant="outline" className="text-[9px]">{a.sdg}</Badge>
+                                <span className="text-[9px] text-muted-foreground">{a.date} · {a.location}</span>
+                                {activityViewAll && actMonthLabel && (
+                                  <Badge variant="secondary" className="text-[8px] bg-blue-100 text-blue-700 border-0">{actMonthLabel}</Badge>
+                                )}
+                              </div>
+                              <h4 className="text-xs font-semibold">{a.title}</h4>
+                              <div className="flex items-center gap-3 mt-1 text-[10px] text-muted-foreground">
+                                <span>{a.enrolled}/{a.spots} spots filled</span>
+                                <Progress value={a.enrolled / a.spots * 100} className="w-20 h-1.5" />
+                              </div>
+                              {/* §Expanded content — click the activity to toggle.
+                                  Per user spec: "instead of more info on click it
+                                  will view info of the placeholder". Same pattern
+                                  as campaign cards: click = expand in place,
+                                  click again = collapse. */}
+                              {isActExpanded && (
+                                <div className="mt-2 p-2 border rounded bg-muted/10 space-y-1.5 animate-in fade-in slide-in-from-bottom-1 duration-200">
+                                  <p className="text-[9px] text-muted-foreground leading-relaxed">
+                                    This activity supports {getSdgName(a.sdg)} and is part of UTP&apos;s Student Affairs.
+                                    Your contribution funds student participation, materials, and logistics for this event.
+                                  </p>
+                                  <div className="text-[9px] text-muted-foreground">
+                                    <strong>Location:</strong> {a.location} · <strong>Spots:</strong> {a.enrolled}/{a.spots} ({Math.round(a.enrolled / a.spots * 100)}% filled)
+                                  </div>
+                                  <div className="flex items-center justify-between pt-1">
+                                    <button
+                                      className="text-[10px] text-blue-600 underline font-medium"
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        try {
+                                          sessionStorage.setItem('contribution_preselect', JSON.stringify({
+                                            supportType: 'campaign',
+                                            category: 'Student Affairs',
+                                            campaign: a.title,
+                                          }));
+                                        } catch (err) {}
+                                        navigateTo('contribution');
+                                      }}
+                                    >
+                                      view more →
+                                    </button>
+                                    <Button
+                                      className="bg-emerald-600 hover:bg-emerald-700 text-white text-[10px] h-7"
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        try {
+                                          sessionStorage.setItem('contribution_preselect', JSON.stringify({
+                                            supportType: 'campaign',
+                                            category: 'Student Affairs',
+                                            campaign: a.title,
+                                          }));
+                                        } catch (err) {}
+                                        navigateTo('contribution');
+                                      }}
+                                    >
+                                      Contribute
+                                    </Button>
+                                  </div>
+                                </div>
+                              )}
+                            </div>
+                            {/* §Contribute button — shown when collapsed only */}
+                            {!isActExpanded && (
+                              <Button variant="outline" size="sm" className="text-[10px] h-7 ml-3 flex-shrink-0" onClick={(e) => {
+                                e.stopPropagation();
+                                try {
+                                  sessionStorage.setItem('contribution_preselect', JSON.stringify({
+                                    supportType: 'campaign',
+                                    category: 'Student Affairs',
+                                    campaign: a.title,
+                                  }));
+                                } catch (err) {}
+                                navigateTo('contribution');
+                              }}>Contribute</Button>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
+                    {/* §Status line — summarises what's being shown. */}
+                    <p className="text-[9px] text-muted-foreground pt-1">
+                      {activityViewAll
+                        ? `Showing all ${sortedActivities.length} activities across the Aug–Nov window.`
+                        : `Showing ${sortedActivities.length} ${MONTH_NAMES[calMonth]} ${calYear} activit${sortedActivities.length === 1 ? 'y' : 'ies'}. Click "View all activities" to see the full window.`}
+                    </p>
+                  </>
+                );
+              })()}
               <p className="text-[9px] text-muted-foreground">DP006: Student Affairs submits event report post-activity. Donors receive event receipt. DP016: Cultural Diversity tracked as distinct grant-support type.</p>
             </div>
           </div>
+        </CardContent>
+      </Card>
+
+      {/* ============================================================ */}
+      {/* IMPACT VIDEO (Collapsible YouTube)                           */}
+      {/* §Moved here from above the campaign cards — per user spec:    */}
+      {/* "Then place the current Impact Video with its cookie details  */}
+      {/* and Then followed by the Impact Stories."                    */}
+      {/* ============================================================ */}
+      <Card className="border-dashed">
+        <CardContent className="p-4">
+          <button
+            onClick={() => setVideoExpanded(!videoExpanded)}
+            className="w-full flex items-center justify-between"
+          >
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 bg-red-100 rounded-lg flex items-center justify-center text-red-600 text-lg">{'\u25b6'}</div>
+              <div className="text-left">
+                <h3 className="text-sm font-semibold text-foreground">See Your Impact in Action</h3>
+                <p className="text-[10px] text-muted-foreground">Latest contribution impact story from UTP</p>
+              </div>
+            </div>
+            <span className="text-muted-foreground text-xs">{videoExpanded ? '\u25b2 Collapse' : '\u25bc Expand'}</span>
+          </button>
+
+          {videoExpanded && (
+            <div className="mt-4 border rounded-lg overflow-hidden">
+              <div className="bg-black aspect-video flex items-center justify-center relative">
+                <div className="text-center text-white">
+                  <div className="w-16 h-16 bg-red-600 rounded-full mx-auto flex items-center justify-center text-2xl mb-2">{'\u25b6'}</div>
+                  <p className="text-sm">YouTube Video Player</p>
+                  <p className="text-[10px] text-gray-400">Latest UTP contribution impact video</p>
+                </div>
+                <div className="absolute bottom-0 left-0 right-0 bg-gray-900/90 p-2 text-center">
+                  <p className="text-[9px] text-gray-300">
+                    <strong>Cookie Notice:</strong> Playing this video requires YouTube cookies (Functional category).
+                    {' '}Consent must be given via the cookie banner below. {' '}
+                    <span onClick={() => setTccView('cookies')} className="text-blue-400 cursor-pointer underline">Manage cookie settings</span>
+                  </p>
+                </div>
+              </div>
+              <div className="p-3 bg-muted/30 text-[9px] text-muted-foreground">
+                <strong>Cookie Linkage:</strong> YouTube Video is categorised under <strong>Functional</strong> cookies. If user has not consented to Functional cookies, the video placeholder is shown with a consent prompt instead of auto-loading the YouTube embed. This prevents cookies from being set until explicit consent is given (GDPR Art. 6(1)(a)).
+              </div>
+            </div>
+          )}
         </CardContent>
       </Card>
 
@@ -1016,429 +1557,22 @@ export function WFHomepage() {
       </Card>
 
       {/* ============================================================ */}
-      {/* FOOTER — 2-column layout (matches shared module):
-          LEFT: UTP logo + UCS Portal + contact info
-          RIGHT: Quick Links (Contact Us, Campus Map, Career, Procurement, Sitemap)
-          Bottom bar: copyright + standardized links
-          Very bottom: Connect @UTPOFFICIAL social icons */}
+      {/* SHARED FOOTER — uses the shared module's SharedSiteFooter     */}
+      {/* which embeds the TCC with working cookie toggle switches.    */}
+      {/* Per user spec: "link the homepage cookie footer link to the  */}
+      {/* main footer since the Trust and Compliance Centre cookie     */}
+      {/* here cannot toggle the on off".                              */}
       {/* ============================================================ */}
-      <div className="border rounded-lg bg-muted/20 overflow-hidden">
-        {/* Top section — UTP logo + contact info on the LEFT, Quick Links on the RIGHT (inline with address) */}
-        <div className="flex items-start justify-between gap-6 p-5 flex-wrap">
-          {/* LEFT — UTP logo + contact info (with UCS Portal messenger link on top) */}
-          <div className="space-y-3 flex-1 min-w-[200px]">
-            <div className="flex items-center gap-2">
-              <img
-                src="/logo.svg"
-                alt="UTP"
-                className="h-7 w-auto"
-                onError={(e) => { (e.target as HTMLImageElement).style.display = 'none'; (e.target as HTMLImageElement).nextElementSibling?.classList.remove('hidden'); }}
-              />
-              <span className="w-16 h-7 bg-muted rounded flex items-center justify-center text-[9px] text-muted-foreground font-medium hidden">UTP Logo</span>
-            </div>
-            <div className="space-y-1.5 text-[10px] text-muted-foreground">
-              {/* §D — UCS Portal messenger link (above phone number) */}
-              <a
-                href="https://ucs.utp.edu.my"
-                target="_blank"
-                rel="noopener noreferrer"
-                className="flex items-center gap-2 hover:text-blue-600 transition-colors"
-              >
-                {/* Messenger/chat icon */}
-                <svg className="w-3.5 h-3.5 flex-shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                  <path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z" />
-                </svg>
-                <span className="font-medium">UCS Portal</span>
-                <svg className="w-2.5 h-2.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" /><polyline points="15 3 21 3 21 9" /><line x1="10" y1="14" x2="21" y2="3" /></svg>
-              </a>
-              <div className="flex items-center gap-2">
-                <svg className="w-3.5 h-3.5 flex-shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z" /></svg>
-                <span>1-300-22-8887</span>
-              </div>
-              <div className="flex items-start gap-2">
-                <svg className="w-3.5 h-3.5 flex-shrink-0 mt-0.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z" /><circle cx="12" cy="10" r="3" /></svg>
-                <span>Bandar Seri Iskandar, 32610, Perak, Malaysia</span>
-              </div>
-            </div>
-          </div>
+      <SharedSiteFooterImpl />
 
-          {/* RIGHT — Quick Links (inline with address, same row) */}
-          <div className="flex-1 min-w-[180px]">
-            <div className="text-[10px] font-semibold text-foreground uppercase tracking-wider mb-2">Quick Links</div>
-            <div className="grid grid-cols-2 gap-x-4 gap-y-1.5">
-              {['Contact Us', 'Campus Map', 'Career', 'Procurement', 'Sitemap'].map((item: string) => (
-                <div
-                  key={item}
-                  className="text-[9px] text-muted-foreground cursor-pointer hover:text-foreground"
-                  onClick={() => alert(`Wireframe: ${item}`)}
-                >
-                  {item}
-                </div>
-              ))}
-            </div>
-          </div>
-        </div>
-
-        {/* Bottom bar — standardized, seamless footer links.
-            Single copyright line (clickable, opens Company Information modal)
-            containing the full registered company info. Below it, a single
-            row of standardized footer links separated by middle dots, each
-            with a small leading icon for visual consistency:
-              Company Information · Disclaimer · Whistleblowing ·
-              Privacy, Data & AI · Cookie Settings */}
-        <div className="px-5 py-3 border-t space-y-2">
-          {/* §D — Copyright line (clickable © link → Company Information modal).
-              The entire line is the clickable link so users can click anywhere
-              on the company name to open the modal. */}
-          <button
-            onClick={() => setCopyrightModalOpen(true)}
-            className="block w-full text-left text-[9px] text-muted-foreground leading-relaxed hover:text-foreground transition-colors cursor-pointer"
-            aria-label="Company Information — Universiti Teknologi PETRONAS"
-            title="Company Information — Universiti Teknologi PETRONAS"
-          >
-            {'\u00a9'} 2026 UNIVERSITI TEKNOLOGI PETRONAS &middot; INSTITUTE OF TECHNOLOGY PETRONAS SDN. BHD.
-            <sup className="ml-0.5">[199501023672(352875-U)]</sup>
-            {' '}&middot; Wholly owned subsidiary of PETRONAS
-          </button>
-
-          {/* §D — Standardized footer links row — all 5 links use the same
-              styling (small icon + label, blue hover) and are separated by
-              middle dots for a seamless look. */}
-          <div className="flex items-center gap-2 flex-wrap text-[9px]">
-            {/* Company Information (building/info icon) */}
-            <button
-              onClick={() => setCopyrightModalOpen(true)}
-              className="flex items-center gap-1 text-muted-foreground hover:text-blue-600 cursor-pointer transition-colors"
-              aria-label="Company Information"
-              title="Company Information"
-            >
-              <svg className="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                <path d="M3 21h18M5 21V7l8-4v18M19 21V11l-6-4" />
-              </svg>
-              <span>Company Information</span>
-            </button>
-            <span className="text-muted-foreground/30">&middot;</span>
-            {/* Disclaimer (info-circle icon) */}
-            <button
-              onClick={() => setDisclaimerModalOpen(true)}
-              className="flex items-center gap-1 text-muted-foreground hover:text-blue-600 cursor-pointer transition-colors"
-              aria-label="Disclaimer"
-              title="Disclaimer"
-            >
-              <svg className="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                <circle cx="12" cy="12" r="10" />
-                <line x1="12" y1="16" x2="12" y2="12" />
-                <line x1="12" y1="8" x2="12.01" y2="8" />
-              </svg>
-              <span>Disclaimer</span>
-            </button>
-            <span className="text-muted-foreground/30">&middot;</span>
-            {/* Whistleblowing (flag/whistle icon) */}
-            <button
-              onClick={() => setWhistleblowingModalOpen(true)}
-              className="flex items-center gap-1 text-muted-foreground hover:text-blue-600 cursor-pointer transition-colors"
-              aria-label="Whistleblowing"
-              title="Whistleblowing"
-            >
-              <svg className="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                <path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z" />
-                <line x1="4" y1="22" x2="4" y2="15" />
-              </svg>
-              <span>Whistleblowing</span>
-            </button>
-            <span className="text-muted-foreground/30">&middot;</span>
-            {/* Privacy, Data & AI (shield icon) */}
-            <button
-              onClick={openTrustCompliance}
-              className="flex items-center gap-1 text-muted-foreground hover:text-blue-600 cursor-pointer transition-colors"
-              aria-label="Privacy, Data & AI — Trust & Compliance Centre"
-              title="Privacy, Data & AI — Trust & Compliance Centre"
-            >
-              <svg className="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
-              </svg>
-              <span>Privacy, Data &amp; AI</span>
-            </button>
-            <span className="text-muted-foreground/30">&middot;</span>
-            {/* Cookie Settings (cookie icon) */}
-            <button
-              onClick={openCookie}
-              className="flex items-center gap-1 text-muted-foreground hover:text-blue-600 cursor-pointer transition-colors"
-              aria-label="Cookie Settings"
-              title="Cookie Settings"
-            >
-              <svg className="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                <path d="M21 12a9 9 0 1 1-9-9c1.66 0 3 1.34 3 3v1.5a1.5 1.5 0 0 0 1.5 1.5H18a3 3 0 0 1 3 3z" />
-                <circle cx="9" cy="10" r="0.5" fill="currentColor" />
-                <circle cx="14" cy="14" r="0.5" fill="currentColor" />
-                <circle cx="9" cy="15" r="0.5" fill="currentColor" />
-              </svg>
-              <span>Cookie Settings</span>
-            </button>
-          </div>
-        </div>
-
-        {/* §D — Connect @UTPOFFICIAL — moved to the bottom of the footer.
-            6 social icons (Facebook, Instagram, X, YouTube, TikTok, LinkedIn). */}
-        <div className="px-5 py-3 border-t bg-muted/30">
-          <div className="flex items-center justify-between flex-wrap gap-2">
-            <div className="text-[10px] font-semibold text-foreground uppercase tracking-wider">Connect @UTPOFFICIAL</div>
-            <div className="flex flex-wrap gap-2">
-              {/* Facebook */}
-              <a href="#" onClick={(e) => { e.preventDefault(); alert('Wireframe: Facebook'); }} aria-label="Facebook" title="Facebook" className="w-8 h-8 rounded-full border border-muted-foreground/30 flex items-center justify-center text-muted-foreground hover:bg-muted/50 hover:text-foreground transition-colors">
-                <svg className="w-4 h-4" viewBox="0 0 24 24" fill="currentColor"><path d="M24 12.07C24 5.41 18.63 0 12 0S0 5.41 0 12.07c0 6.02 4.39 11.01 10.13 11.93v-8.44H7.08v-3.49h3.05V9.41c0-3.02 1.79-4.69 4.53-4.69 1.31 0 2.68.24 2.68.24v2.97h-1.51c-1.49 0-1.96.93-1.96 1.89v2.26h3.33l-.53 3.49h-2.8v8.44C19.61 23.08 24 18.09 24 12.07z" /></svg>
-              </a>
-              {/* Instagram */}
-              <a href="#" onClick={(e) => { e.preventDefault(); alert('Wireframe: Instagram'); }} aria-label="Instagram" title="Instagram" className="w-8 h-8 rounded-full border border-muted-foreground/30 flex items-center justify-center text-muted-foreground hover:bg-muted/50 hover:text-foreground transition-colors">
-                <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="2" y="2" width="20" height="20" rx="5" ry="5" /><path d="M16 11.37A4 4 0 1 1 12.63 8 4 4 0 0 1 16 11.37z" /><line x1="17.5" y1="6.5" x2="17.51" y2="6.5" /></svg>
-              </a>
-              {/* X (Twitter) */}
-              <a href="#" onClick={(e) => { e.preventDefault(); alert('Wireframe: X'); }} aria-label="X (Twitter)" title="X (Twitter)" className="w-8 h-8 rounded-full border border-muted-foreground/30 flex items-center justify-center text-muted-foreground hover:bg-muted/50 hover:text-foreground transition-colors">
-                <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="currentColor"><path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z" /></svg>
-              </a>
-              {/* YouTube */}
-              <a href="#" onClick={(e) => { e.preventDefault(); alert('Wireframe: YouTube'); }} aria-label="YouTube" title="YouTube" className="w-8 h-8 rounded-full border border-muted-foreground/30 flex items-center justify-center text-muted-foreground hover:bg-muted/50 hover:text-foreground transition-colors">
-                <svg className="w-4 h-4" viewBox="0 0 24 24" fill="currentColor"><path d="M23.5 6.19a3 3 0 0 0-2.12-2.13C19.5 3.56 12 3.56 12 3.56s-7.5 0-9.38.5A3 3 0 0 0 .5 6.19 31.4 31.4 0 0 0 0 12.06a31.4 31.4 0 0 0 .5 5.88 3 3 0 0 0 2.12 2.13c1.88.5 9.38.5 9.38.5s7.5 0 9.38-.5a3 3 0 0 0 2.12-2.13 31.4 31.4 0 0 0 .5-5.88 31.4 31.4 0 0 0-.5-5.87zM9.55 15.56V8.5l6.27 3.53z" /></svg>
-              </a>
-              {/* TikTok */}
-              <a href="#" onClick={(e) => { e.preventDefault(); alert('Wireframe: TikTok'); }} aria-label="TikTok" title="TikTok" className="w-8 h-8 rounded-full border border-muted-foreground/30 flex items-center justify-center text-muted-foreground hover:bg-muted/50 hover:text-foreground transition-colors">
-                <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="currentColor"><path d="M19.59 6.69a4.83 4.83 0 0 1-3.77-4.25V2h-3.94v15.67a2.96 2.96 0 0 1-5.46 1.36 2.96 2.96 0 0 1 2.18-4.4V11.6a6.83 6.83 0 0 0-1.32 13.53 6.83 6.83 0 0 0 6.83-6.83V8.69a8.78 8.78 0 0 0 5.48 1.89V6.69z" /></svg>
-              </a>
-              {/* LinkedIn */}
-              <a href="#" onClick={(e) => { e.preventDefault(); alert('Wireframe: LinkedIn'); }} aria-label="LinkedIn" title="LinkedIn" className="w-8 h-8 rounded-full border border-muted-foreground/30 flex items-center justify-center text-muted-foreground hover:bg-muted/50 hover:text-foreground transition-colors">
-                <svg className="w-4 h-4" viewBox="0 0 24 24" fill="currentColor"><path d="M20.45 20.45h-3.56v-5.57c0-1.33-.03-3.04-1.85-3.04-1.85 0-2.13 1.44-2.13 2.94v5.67H9.35V9h3.41v1.56h.05c.48-.9 1.64-1.85 3.37-1.85 3.6 0 4.27 2.37 4.27 5.46v6.28zM5.34 7.43a2.06 2.06 0 1 1 0-4.12 2.06 2.06 0 0 1 0 4.12zM7.12 20.45H3.56V9h3.56v11.45zM22.22 0H1.78C.79 0 0 .77 0 1.73v20.54C0 23.23.79 24 1.78 24h20.44c.99 0 1.78-.77 1.78-1.73V1.73C24 .77 23.21 0 22.22 0z" /></svg>
-              </a>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      {/* §D — Copyright / Company Info modal — opens when user clicks the
-          "© Universiti Teknologi PETRONAS" link. Reuses the shared module's
-          FooterInfoModal component for the same content across all pages. */}
-      {copyrightModalOpen && (
-        <FooterInfoModal onClose={() => setCopyrightModalOpen(false)} />
-      )}
-
-      {/* §D — Disclaimer modal — opens when user clicks "Disclaimer". */}
-      {disclaimerModalOpen && (
-        <DisclaimerModal onClose={() => setDisclaimerModalOpen(false)} />
-      )}
-
-      {/* §D — Whistleblowing modal — opens when user clicks "Whistleblowing". */}
-      {whistleblowingModalOpen && (
-        <WhistleblowingModal onClose={() => setWhistleblowingModalOpen(false)} />
-      )}
-
-      {/* COOKIE CONSENT MODAL — REMOVED.
-          Cookie settings now open the unified Trust & Compliance Centre (TCC)
-          modal below at the "Cookies" tab. See the TCC component for the
-          cookie/tech tables and Accept/Reject/Save consent actions. */}
-
-      {/* ============================================================ */}
-      {/* §A.3 — SIMPLIFIED ON-PAGE-OPENING COOKIE STATEMENT          */}
-      {/* Opens automatically when the landing page loads. Includes a  */}
-      {/* language option (same set as the homepage), a PDPA Act 709   */}
-      {/* reference, the cookie consent text, and 3 buttons:           */}
-      {/*   • Settings → opens the TCC at the Cookies tab              */}
-      {/*   • Only necessary cookie → dismisses with essential-only    */}
-      {/*   • Accept all → dismisses with all-categories-accepted      */}
-      {/* ============================================================ */}
+      {/* §Cookie Statement Modal — still opens on page load. */}
       {cookieStatementOpen && (
         <CookieStatementModal
           onClose={() => setCookieStatementOpen(false)}
           onOpenSettings={() => {
             setCookieStatementOpen(false);
-            setTccView('cookies');
+            window.dispatchEvent(new CustomEvent('open-tcc-cookies'));
           }}
-        />
-      )}
-
-      {/* ============================================================ */}
-      {/* PRIVACY POLICY SUMMARY MODAL (opens first — §5)             */}
-      {/* ============================================================ */}
-      {privacyView && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm p-4" onClick={() => setPrivacyView(null)}>
-          <div className="bg-white rounded-xl shadow-2xl w-full max-w-2xl max-h-[85vh] flex flex-col" onClick={e => e.stopPropagation()}>
-            <div className="p-5 pb-3 flex items-center justify-between border-b">
-              <div className="flex items-center gap-2">
-                <div className="w-8 h-8 bg-blue-100 rounded-lg flex items-center justify-center text-blue-600">
-                  <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" /></svg>
-                </div>
-                <div>
-                  <h3 className="text-sm font-bold">Privacy Policy Statement</h3>
-                  <p className="text-[9px] text-muted-foreground">A high-level summary of how we handle your personal information.</p>
-                </div>
-              </div>
-              <button onClick={() => setPrivacyView(null)} className="text-muted-foreground hover:text-foreground text-sm p-1">{'\u2715'}</button>
-            </div>
-
-            <div className="flex-1 overflow-y-auto p-5 space-y-4 text-[10px] leading-relaxed">
-              {/* Introduction */}
-              <section>
-                <h4 className="text-xs font-semibold text-foreground mb-1">Introduction</h4>
-                <p className="text-muted-foreground">
-                  This Privacy Policy explains how personal information is collected, used, protected and managed when you access and interact with this website and its digital services. The website is designed to operate with minimal personal data collection, while providing appropriate transparency and control over information relating to users.
-                </p>
-              </section>
-
-              {/* 1. Information We Collect */}
-              <section>
-                <h4 className="text-xs font-semibold text-foreground mb-1">1. Information We Collect</h4>
-                <p className="text-muted-foreground mb-1">Depending on how you interact with the website, information may include:</p>
-                <ul className="list-disc pl-5 space-y-1 text-muted-foreground">
-                  <li><strong>Analytics Information</strong> — Aggregated or pseudonymised information such as page views, session duration, browser or device information and approximate location at city or country level, where consent has been provided for analytics technologies.</li>
-                  <li><strong>Contact Information</strong> — Personal information voluntarily provided through direct communication or other contact channels, including email address and message content.</li>
-                  <li><strong>Cookie and Preference Information</strong> — Records relating to cookie and consent preferences, including selections made through the consent management platform.</li>
-                </ul>
-              </section>
-
-              {/* 2. Cookies and Similar Technologies */}
-              <section>
-                <h4 className="text-xs font-semibold text-foreground mb-1">2. Cookies and Similar Technologies</h4>
-                <p className="text-muted-foreground">
-                  Cookies and similar technologies may be used to support essential website functionality and, where consent is provided, to understand website performance and usage. Users retain control over optional cookie preferences and may update their selections at any time. Categories include <strong>Necessary / Essential Technologies (Always Active)</strong>, <strong>Analytics Technologies (Optional)</strong>, and <strong>Marketing Technologies (Not currently used unless specifically identified and made available for user consent)</strong>.
-                </p>
-              </section>
-
-              {/* 3. Data Sharing */}
-              <section>
-                <h4 className="text-xs font-semibold text-foreground mb-1">3. Data Sharing</h4>
-                <p className="text-muted-foreground">
-                  Personal information is not sold, traded or rented to third parties. Where analytics or other optional technologies are enabled, relevant information may be processed by authorised third-party service providers for purposes such as website performance monitoring, reliability and availability improvement, security monitoring, usage analysis, and service optimisation. Service providers may include cloud or technology providers such as Microsoft Azure Application Insights.
-                </p>
-              </section>
-
-              {/* 4. Your Data Protection Rights */}
-              <section>
-                <h4 className="text-xs font-semibold text-foreground mb-1">4. Your Data Protection Rights</h4>
-                <p className="text-muted-foreground mb-1">Subject to applicable laws, data retention obligations and organisational requirements, users may have the right to:</p>
-                <ul className="list-disc pl-5 space-y-0.5 text-muted-foreground">
-                  <li>Request access to personal information relating to them.</li>
-                  <li>Request correction of inaccurate or incomplete information.</li>
-                  <li>Request deletion of personal information.</li>
-                  <li>Withdraw consent for optional cookies or analytics technologies.</li>
-                  <li>Object to or restrict certain processing activities.</li>
-                  <li>Request further information regarding how their data is processed.</li>
-                </ul>
-              </section>
-
-              {/* 5. Data Security */}
-              <section>
-                <h4 className="text-xs font-semibold text-foreground mb-1">5. Data Security</h4>
-                <p className="text-muted-foreground mb-1">Appropriate technical and organisational safeguards are implemented to protect personal information against unauthorised access, disclosure, alteration, loss or destruction. Measures may include:</p>
-                <ul className="list-disc pl-5 space-y-0.5 text-muted-foreground">
-                  <li>HTTPS encryption for information transmitted over networks.</li>
-                  <li>Access controls.</li>
-                  <li>Security monitoring.</li>
-                  <li>Appropriate technical and organisational safeguards.</li>
-                  <li>Data retention and information management controls.</li>
-                </ul>
-              </section>
-
-              {/* 6. Contact and Privacy Enquiries */}
-              <section>
-                <h4 className="text-xs font-semibold text-foreground mb-1">6. Contact and Privacy Enquiries</h4>
-                <p className="text-muted-foreground">
-                  Users may contact the relevant organisation or data privacy representative for enquiries relating to this Privacy Policy or to submit a request concerning their personal information. A placeholder contact method is provided within the wireframe and can be configured through the backend.
-                </p>
-                <div className="mt-2 p-2 bg-muted/30 border rounded text-[9px] text-muted-foreground">
-                  <strong>Contact (placeholder — backend-configurable):</strong> privacy@utp.edu.my
-                </div>
-              </section>
-
-              {/* 7. Updates to This Policy */}
-              <section>
-                <h4 className="text-xs font-semibold text-foreground mb-1">7. Updates to This Policy</h4>
-                <p className="text-muted-foreground">
-                  This Privacy Policy may be reviewed and updated periodically to reflect changes in legal, regulatory, technical or operational requirements.
-                </p>
-                <div className="mt-2 p-2 bg-amber-50 border border-amber-200 rounded text-[9px] text-amber-800">
-                  <strong>Last Updated:</strong> {PRIVACY_POLICY_LAST_UPDATED}
-                </div>
-              </section>
-            </div>
-
-            {/* Two clear actions (§5) */}
-            <div className="p-5 pt-3 border-t flex flex-col sm:flex-row gap-2">
-              <Button
-                variant="outline"
-                className="text-[10px] flex-1 h-9"
-                onClick={() => setPrivacyView('full')}
-              >
-                View Full Privacy Policy (Modal / PDF)
-              </Button>
-              <Button
-                className="bg-blue-600 hover:bg-blue-700 text-white text-[10px] flex-1 h-9"
-                onClick={() => {
-                  setPrivacyView(null);
-                  alert('Wireframe: Navigate to the dedicated Privacy Policy page.');
-                }}
-              >
-                View Privacy Policy Page →
-              </Button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* ============================================================ */}
-      {/* FULL PRIVACY POLICY (Modal / PDF-style viewer)               */}
-      {/* ============================================================ */}
-      {privacyView === 'full' && (
-        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/50 backdrop-blur-sm p-4" onClick={() => setPrivacyView(null)}>
-          <div className="bg-white rounded-xl shadow-2xl w-full max-w-4xl max-h-[90vh] flex flex-col" onClick={e => e.stopPropagation()}>
-            <div className="p-5 pb-3 flex items-center justify-between border-b">
-              <div className="flex items-center gap-2">
-                <button onClick={() => setPrivacyView('summary')} className="text-muted-foreground hover:text-foreground">
-                  <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M19 12H5M12 19l-7-7 7-7" /></svg>
-                </button>
-                <h3 className="text-sm font-bold">Full Privacy Policy</h3>
-                <Badge variant="secondary" className="text-[8px]">PDF-style viewer · Last Updated: {PRIVACY_POLICY_LAST_UPDATED}</Badge>
-              </div>
-              <button onClick={() => setPrivacyView(null)} className="text-muted-foreground hover:text-foreground text-sm p-1">{'\u2715'}</button>
-            </div>
-            <div className="flex-1 overflow-y-auto p-6 prose prose-sm max-w-none text-[10px] leading-relaxed">
-              <p className="text-muted-foreground italic">
-                [This is a wireframe representation of the full Privacy Policy document. In production, this view presents the complete Privacy Policy text as it would appear in a PDF or modal viewer. The structure mirrors the sections shown in the summary above, with each section expanded to its full legal detail. The content is fully editable through the backend Trust & Compliance Centre administration interface.]
-              </p>
-              <h4 className="text-xs font-bold mt-4 mb-1">1. Introduction</h4>
-              <p className="text-muted-foreground">This Privacy Policy explains how personal information is collected, used, protected and managed when you access and interact with this website and its digital services. The website is designed to operate with minimal personal data collection, while providing appropriate transparency and control over information relating to users.</p>
-              <h4 className="text-xs font-bold mt-4 mb-1">2. Information We Collect</h4>
-              <p className="text-muted-foreground">Depending on how you interact with the website, information may include Analytics Information, Contact Information, and Cookie and Preference Information. Each is described in detail in the summary view.</p>
-              <h4 className="text-xs font-bold mt-4 mb-1">3. Cookies and Similar Technologies</h4>
-              <p className="text-muted-foreground">Detailed description of the categories of cookies and similar technologies used, including Necessary / Essential Technologies (always active), Analytics Technologies (optional), and Marketing Technologies (not currently used unless specifically identified).</p>
-              <h4 className="text-xs font-bold mt-4 mb-1">4. Data Sharing</h4>
-              <p className="text-muted-foreground">Personal information is not sold, traded or rented to third parties. Where analytics or other optional technologies are enabled, relevant information may be processed by authorised third-party service providers.</p>
-              <h4 className="text-xs font-bold mt-4 mb-1">5. Your Data Protection Rights</h4>
-              <p className="text-muted-foreground">Subject to applicable laws, data retention obligations and organisational requirements, users may have the right to request access, correction, deletion, withdraw consent, object to or restrict processing, and request further information.</p>
-              <h4 className="text-xs font-bold mt-4 mb-1">6. Data Security</h4>
-              <p className="text-muted-foreground">Appropriate technical and organisational safeguards are implemented, including HTTPS encryption, access controls, security monitoring, and data retention controls.</p>
-              <h4 className="text-xs font-bold mt-4 mb-1">7. Contact and Privacy Enquiries</h4>
-              <p className="text-muted-foreground">For enquiries relating to this Privacy Policy or to submit a request concerning personal information, users may contact the data privacy representative at privacy@utp.edu.my (placeholder, backend-configurable).</p>
-              <h4 className="text-xs font-bold mt-4 mb-1">8. Updates to This Policy</h4>
-              <p className="text-muted-foreground">This Privacy Policy may be reviewed and updated periodically. Last Updated: {PRIVACY_POLICY_LAST_UPDATED}.</p>
-            </div>
-            <div className="p-5 pt-3 border-t flex gap-2">
-              <Button variant="outline" className="text-[10px] flex-1 h-9" onClick={() => setPrivacyView('summary')}>← Back to Summary</Button>
-              <Button variant="outline" className="text-[10px] flex-1 h-9" onClick={() => alert('Wireframe: Download PDF version of the Privacy Policy.')}>⬇ Download as PDF</Button>
-              <Button className="bg-blue-600 hover:bg-blue-700 text-white text-[10px] flex-1 h-9" onClick={() => { setPrivacyView(null); alert('Wireframe: Navigate to the dedicated Privacy Policy page.'); }}>View Privacy Policy Page →</Button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* ============================================================ */}
-      {/* TRUST & COMPLIANCE CENTRE (Unified modal — §8)               */}
-      {/* ============================================================ */}
-      {tccView && (
-        <TrustComplianceCentre
-          initialTab={tccView}
-          onClose={() => setTccView(null)}
-          onOpenPrivacySummary={() => { setTccView(null); setPrivacyView('summary'); }}
-          onOpenCookieSettings={() => setTccView('cookies')}
-          cookieCategoryDetails={cookieCategoryDetails}
-          cookieServices={cookieServices}
         />
       )}
     </div>

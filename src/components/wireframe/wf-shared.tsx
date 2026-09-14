@@ -1235,8 +1235,8 @@ export function SharedSiteNav({ activeScreen }: { activeScreen: string }) {
         <div className="flex items-center gap-2 sm:gap-3 flex-shrink-0">
           <Button
             size="sm"
-            className={`text-[10px] h-7 ${activeScreen === 'contribution' ? 'bg-emerald-700 text-white' : 'bg-emerald-600 hover:bg-emerald-700 text-white'} hidden sm:inline-flex`}
-            onClick={() => navigateTo('contribution')}
+            className={`text-[10px] h-7 ${activeScreen === 'homepage' ? 'bg-emerald-700 text-white' : 'bg-emerald-600 hover:bg-emerald-700 text-white'} hidden sm:inline-flex`}
+            onClick={() => navigateTo('homepage')}
           >
             Giving to UTP
           </Button>

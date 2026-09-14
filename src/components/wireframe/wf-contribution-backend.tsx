@@ -10,6 +10,28 @@ import { Separator } from '@/components/ui/separator';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { SharedSiteNav, SharedSiteFooter as SharedSiteFooterImpl } from '@/components/wireframe/wf-shared';
 
+// §SDG goal list — all 17 UN Sustainable Development Goals with official
+// colours. Used in the campaign edit form's multi-select.
+const SDG_GOAL_LIST = [
+  { key: 'SDG 1',  name: 'No Poverty',                           color: 'bg-[#E5243B]' },
+  { key: 'SDG 2',  name: 'Zero Hunger',                          color: 'bg-[#DDA63A]' },
+  { key: 'SDG 3',  name: 'Good Health and Well-Being',           color: 'bg-[#4C9F38]' },
+  { key: 'SDG 4',  name: 'Quality Education',                    color: 'bg-[#C5192D]' },
+  { key: 'SDG 5',  name: 'Gender Equality',                      color: 'bg-[#FF3A21]' },
+  { key: 'SDG 6',  name: 'Clean Water and Sanitation',           color: 'bg-[#26BDE2]' },
+  { key: 'SDG 7',  name: 'Affordable and Clean Energy',          color: 'bg-[#FCC30B]' },
+  { key: 'SDG 8',  name: 'Decent Work and Economic Growth',      color: 'bg-[#A21942]' },
+  { key: 'SDG 9',  name: 'Industry, Innovation and Infrastructure', color: 'bg-[#FD6925]' },
+  { key: 'SDG 10', name: 'Reduced Inequalities',                 color: 'bg-[#DD1367]' },
+  { key: 'SDG 11', name: 'Sustainable Cities and Communities',   color: 'bg-[#FD9D24]' },
+  { key: 'SDG 12', name: 'Responsible Consumption and Production', color: 'bg-[#BF8B2E]' },
+  { key: 'SDG 13', name: 'Climate Action',                       color: 'bg-[#3F7E44]' },
+  { key: 'SDG 14', name: 'Life Below Water',                     color: 'bg-[#1A9790]' },
+  { key: 'SDG 15', name: 'Life on Land',                         color: 'bg-[#56C02B]' },
+  { key: 'SDG 16', name: 'Peace Justice and Strong Institutions', color: 'bg-[#00689D]' },
+  { key: 'SDG 17', name: 'Partnerships for the Goals',           color: 'bg-[#19486A]' },
+];
+
 /* ============================================================ */
 /* TYPES                                                        */
 /* ============================================================ */
@@ -53,6 +75,12 @@ interface CampaignRecord {
   focalId: string;
   changemakerIds: string[];
   narrative: string;
+  // §SDG goals — min 1, max 4 per user spec. If more than 4 are selected,
+  // they only show on the campaign detail page (not the homepage calendar).
+  // Linked to the main calendar if the campaign is in "Student Affairs".
+  sdgGoals: string[];
+  // §Date — used for calendar linking if category is "Student Affairs".
+  calendarDate?: string;
 }
 
 interface EmailTemplate {
@@ -85,7 +113,7 @@ const initialCategoryConfigs: CategoryMinConfig[] = [
   { key: 'Endowed Chairs',            label: 'Endowed Chairs',              minAmount: 50000, presets: [50000, 100000, 250000, 500000],    currency: 'MYR', active: true  },
   { key: 'Research',                  label: 'Research',                    minAmount: 5000,  presets: [10000, 25000, 50000, 100000],       currency: 'MYR', active: true  },
   { key: 'Academic Programs',         label: 'Academic Programs',          minAmount: 1000,  presets: [5000, 10000, 25000, 50000],         currency: 'MYR', active: true  },
-  { key: 'Student Affairs Programs',  label: 'Student Affairs Programs',   minAmount: 500,   presets: [1000, 2500, 5000, 10000],           currency: 'MYR', active: true  },
+  { key: 'Student Affairs',         label: 'Student Affairs',            minAmount: 500,   presets: [1000, 2500, 5000, 10000],           currency: 'MYR', active: true  },
   { key: 'Grants',                    label: 'Grants',                       minAmount: 5000,  presets: [5000, 10000, 25000, 50000],         currency: 'MYR', active: true  },
   { key: 'Library',                   label: 'Library',                     minAmount: 500,   presets: [1000, 5000, 10000, 25000],          currency: 'MYR', active: true  },
   { key: 'Capital Projects',          label: 'Capital Projects',           minAmount: 50000, presets: [50000, 100000, 250000, 500000],     currency: 'MYR', active: true  },
@@ -113,16 +141,16 @@ const initialChangemakers: Changemaker[] = [
 ];
 
 const initialCampaigns: CampaignRecord[] = [
-  { id: 'cmp-1', name: 'Digital Futures Scholarship',     category: 'Scholarships',             goal: 500000, raised: 225000, progress: 45, startDate: '2026-01-15', endDate: '2026-12-31', status: 'published', focalId: 'fp-1', changemakerIds: ['cm-1', 'cm-2'], narrative: 'Support 50 underprivileged students in computing, AI, and digital technology programs over the next 3 years.' },
-  { id: 'cmp-2', name: 'Merit Scholarship for Underprivileged Students', category: 'Scholarships', goal: 300000, raised: 180000, progress: 60, startDate: '2026-02-01', endDate: '2027-01-31', status: 'published', focalId: 'fp-2', changemakerIds: ['cm-2'], narrative: 'Need-based merit scholarships for top-performing students from low-income households across all UTP faculties.' },
-  { id: 'cmp-3', name: 'Endowed Chair in AI & Data Science', category: 'Endowed Chairs',        goal: 2500000, raised: 1800000, progress: 72, startDate: '2025-08-01', endDate: '2027-07-31', status: 'published', focalId: 'fp-3', changemakerIds: ['cm-3'], narrative: 'Establish a permanent endowed chair to lead UTP\'s AI research cluster and mentor post-graduate scholars.' },
-  { id: 'cmp-4', name: 'Endowed Chair in Sustainable Energy', category: 'Endowed Chairs',      goal: 2500000, raised: 750000,  progress: 30, startDate: '2026-01-01', endDate: '2028-06-30', status: 'published', focalId: 'fp-4', changemakerIds: [], narrative: 'Establish a permanent endowed chair focused on sustainable energy transition — hydrogen, biofuels, and renewables.' },
-  { id: 'cmp-5', name: 'Carbon Capture Research Initiative', category: 'Research',           goal: 1000000, raised: 500000,  progress: 50, startDate: '2026-01-15', endDate: '2027-12-31', status: 'published', focalId: 'fp-5', changemakerIds: ['cm-4'], narrative: 'Advance pilot-scale carbon capture, utilisation, and storage (CCUS) research with industry partners.' },
-  { id: 'cmp-6', name: 'Petroleum Engineering Excellence Fund', category: 'Academic Programs', goal: 500000, raised: 190000,  progress: 38, startDate: '2026-03-01', endDate: '2027-02-28', status: 'published', focalId: 'fp-6', changemakerIds: [], narrative: 'Modernise petroleum engineering labs, sponsor field trips, and bring in industry adjunct professors.' },
-  { id: 'cmp-7', name: 'Student Wellness & Counselling Fund', category: 'Student Affairs Programs', goal: 200000, raised: 110000, progress: 55, startDate: '2026-01-10', endDate: '2026-12-31', status: 'published', focalId: 'fp-7', changemakerIds: ['cm-5'], narrative: 'Fund professional counselling, peer-support training, and mental-health awareness workshops on campus.' },
-  { id: 'cmp-8', name: 'Faculty Research Grant Pool', category: 'Grants',                    goal: 800000, raised: 336000,  progress: 42, startDate: '2026-02-15', endDate: '2027-02-14', status: 'published', focalId: 'fp-8', changemakerIds: [], narrative: 'A flexible pool that funds early-career faculty research — seed grants, conference travel, and equipment.' },
-  { id: 'cmp-9', name: 'Library Digital Transformation', category: 'Library',                goal: 400000, raised: 112000,  progress: 28, startDate: '2026-04-01', endDate: '2028-03-31', status: 'published', focalId: 'fp-9', changemakerIds: [], narrative: 'Digitise archives, expand e-journal subscriptions, and create collaborative study spaces with new technology.' },
-  { id: 'cmp-10', name: 'New Research Laboratory Building', category: 'Capital Projects',   goal: 10000000, raised: 1500000, progress: 15, startDate: '2026-06-01', endDate: '2029-05-31', status: 'published', focalId: 'fp-10', changemakerIds: [], narrative: 'Construct a new 5-storey interdisciplinary research laboratory building on the UTP campus.' },
+  { id: 'cmp-1', name: 'Digital Futures Scholarship',     category: 'Scholarships',             goal: 500000, raised: 225000, progress: 45, startDate: '2026-01-15', endDate: '2026-12-31', status: 'published', focalId: 'fp-1', changemakerIds: ['cm-1', 'cm-2'], narrative: 'Support 50 underprivileged students in computing, AI, and digital technology programs over the next 3 years.', sdgGoals: ['SDG 4', 'SDG 9'], calendarDate: '' },
+  { id: 'cmp-2', name: 'Merit Scholarship for Underprivileged Students', category: 'Scholarships', goal: 300000, raised: 180000, progress: 60, startDate: '2026-02-01', endDate: '2027-01-31', status: 'published', focalId: 'fp-2', changemakerIds: ['cm-2'], narrative: 'Need-based merit scholarships for top-performing students from low-income households across all UTP faculties.', sdgGoals: ['SDG 4', 'SDG 1', 'SDG 10'], calendarDate: '' },
+  { id: 'cmp-3', name: 'Endowed Chair in AI & Data Science', category: 'Endowed Chairs',        goal: 2500000, raised: 1800000, progress: 72, startDate: '2025-08-01', endDate: '2027-07-31', status: 'published', focalId: 'fp-3', changemakerIds: ['cm-3'], narrative: 'Establish a permanent endowed chair to lead UTP\'s AI research cluster and mentor post-graduate scholars.', sdgGoals: ['SDG 9', 'SDG 4'], calendarDate: '' },
+  { id: 'cmp-4', name: 'Endowed Chair in Sustainable Energy', category: 'Endowed Chairs',      goal: 2500000, raised: 750000,  progress: 30, startDate: '2026-01-01', endDate: '2028-06-30', status: 'published', focalId: 'fp-4', changemakerIds: [], narrative: 'Establish a permanent endowed chair focused on sustainable energy transition — hydrogen, biofuels, and renewables.', sdgGoals: ['SDG 7', 'SDG 13'], calendarDate: '' },
+  { id: 'cmp-5', name: 'Carbon Capture Research Initiative', category: 'Research',           goal: 1000000, raised: 500000,  progress: 50, startDate: '2026-01-15', endDate: '2027-12-31', status: 'published', focalId: 'fp-5', changemakerIds: ['cm-4'], narrative: 'Advance pilot-scale carbon capture, utilisation, and storage (CCUS) research with industry partners.', sdgGoals: ['SDG 13', 'SDG 9', 'SDG 7'], calendarDate: '' },
+  { id: 'cmp-6', name: 'Petroleum Engineering Excellence Fund', category: 'Academic Programs', goal: 500000, raised: 190000,  progress: 38, startDate: '2026-03-01', endDate: '2027-02-28', status: 'published', focalId: 'fp-6', changemakerIds: [], narrative: 'Modernise petroleum engineering labs, sponsor field trips, and bring in industry adjunct professors.', sdgGoals: ['SDG 9'], calendarDate: '' },
+  { id: 'cmp-7', name: 'Student Wellness & Counselling Fund', category: 'Student Affairs', goal: 200000, raised: 110000, progress: 55, startDate: '2026-01-10', endDate: '2026-12-31', status: 'published', focalId: 'fp-7', changemakerIds: ['cm-5'], narrative: 'Fund professional counselling, peer-support training, and mental-health awareness workshops on campus.', sdgGoals: ['SDG 3', 'SDG 10'], calendarDate: '2026-09-08' },
+  { id: 'cmp-8', name: 'Faculty Research Grant Pool', category: 'Grants',                    goal: 800000, raised: 336000,  progress: 42, startDate: '2026-02-15', endDate: '2027-02-14', status: 'published', focalId: 'fp-8', changemakerIds: [], narrative: 'A flexible pool that funds early-career faculty research — seed grants, conference travel, and equipment.', sdgGoals: ['SDG 9', 'SDG 4'], calendarDate: '' },
+  { id: 'cmp-9', name: 'Library Digital Transformation', category: 'Library',                goal: 400000, raised: 112000,  progress: 28, startDate: '2026-04-01', endDate: '2028-03-31', status: 'published', focalId: 'fp-9', changemakerIds: [], narrative: 'Digitise archives, expand e-journal subscriptions, and create collaborative study spaces with new technology.', sdgGoals: ['SDG 4'], calendarDate: '' },
+  { id: 'cmp-10', name: 'New Research Laboratory Building', category: 'Capital Projects',   goal: 10000000, raised: 1500000, progress: 15, startDate: '2026-06-01', endDate: '2029-05-31', status: 'published', focalId: 'fp-10', changemakerIds: [], narrative: 'Construct a new 5-storey interdisciplinary research laboratory building on the UTP campus.', sdgGoals: ['SDG 9', 'SDG 11'], calendarDate: '' },
 ];
 
 const initialEmailTemplates: EmailTemplate[] = [
@@ -351,6 +379,11 @@ export function WFContributionBackend() {
   const [categoryConfigs, setCategoryConfigs] = useState<CategoryMinConfig[]>(initialCategoryConfigs);
   const [categoryDirty, setCategoryDirty] = useState(false);
 
+  // §Drag-and-drop reorder state for category configs. Per user spec:
+  // "instead of the order up down can we do the click and drag?"
+  const [draggedIdx, setDraggedIdx] = useState<number | null>(null);
+  const [dragOverIdx, setDragOverIdx] = useState<number | null>(null);
+
   // ── Focal persons ──
   const [focalPersons, setFocalPersons] = useState<FocalPerson[]>(initialFocalPersons);
   const [focalEdit, setFocalEdit] = useState<FocalPerson | null>(null);
@@ -407,7 +440,21 @@ export function WFContributionBackend() {
                 <p className="text-[10px] text-muted-foreground">{categoryConfigs.length} categories · {categoryConfigs.filter(c => c.active).length} active</p>
                 <div className="flex gap-2">
                   <Button variant="outline" size="sm" className="text-[10px] h-8" onClick={() => { setCategoryConfigs(initialCategoryConfigs); setCategoryDirty(false); }} disabled={!categoryDirty}>Reset</Button>
-                  <Button size="sm" className="text-[10px] h-8 bg-emerald-600 hover:bg-emerald-700" onClick={() => { alert('Wireframe: Saved category min-amount configuration.'); setCategoryDirty(false); }} disabled={!categoryDirty}>{categoryDirty ? 'Save changes' : 'No changes'}</Button>
+                  <Button size="sm" className="text-[10px] h-8 bg-emerald-600 hover:bg-emerald-700" onClick={() => {
+                    // §Push category configs to sessionStorage so the donor
+                    // contribution page reflects the updated categories +
+                    // presets on next mount. Also push the category order
+                    // (labels array) for the homepage category grid.
+                    try {
+                      sessionStorage.setItem('contribution_category_configs', JSON.stringify(categoryConfigs));
+                      // §Category order for the homepage — just the labels
+                      // in the current order, so the homepage grid reflects
+                      // the same ordering.
+                      sessionStorage.setItem('contribution_category_order', JSON.stringify(categoryConfigs.map(c => c.label)));
+                    } catch (e) {}
+                    alert('Wireframe: Saved category configuration. The donor Contribution page and homepage category grid will reflect the updated categories + order on next visit/refresh.');
+                    setCategoryDirty(false);
+                  }} disabled={!categoryDirty}>{categoryDirty ? 'Save & Push to Frontend' : 'No changes'}</Button>
                 </div>
               </div>
 
@@ -415,16 +462,56 @@ export function WFContributionBackend() {
                 <table className="w-full text-[11px]">
                   <thead>
                     <tr className="bg-muted/30 text-muted-foreground border-b">
+                      <th className="p-2 text-left font-medium w-8">↕</th>
                       <th className="p-2 text-left font-medium">Category</th>
                       <th className="p-2 text-left font-medium">Currency</th>
                       <th className="p-2 text-left font-medium">Minimum (MYR)</th>
                       <th className="p-2 text-left font-medium">Preset amounts (comma-separated)</th>
                       <th className="p-2 text-left font-medium">Active</th>
+                      <th className="p-2 text-left font-medium">Remove</th>
                     </tr>
                   </thead>
                   <tbody>
                     {categoryConfigs.map((c, idx) => (
-                      <tr key={c.key} className="border-b last:border-b-0 hover:bg-muted/10">
+                      <tr
+                        key={c.key}
+                        draggable
+                        onDragStart={() => setDraggedIdx(idx)}
+                        onDragOver={(e) => { e.preventDefault(); setDragOverIdx(idx); }}
+                        onDragEnd={() => {
+                          if (draggedIdx !== null && draggedIdx !== idx && dragOverIdx !== null) {
+                            setCategoryConfigs(prev => {
+                              const next = [...prev];
+                              const [moved] = next.splice(draggedIdx, 1);
+                              next.splice(dragOverIdx, 0, moved);
+                              return next;
+                            });
+                            setCategoryDirty(true);
+                          }
+                          setDraggedIdx(null);
+                          setDragOverIdx(null);
+                        }}
+                        onDrop={(e) => {
+                          e.preventDefault();
+                          if (draggedIdx !== null && draggedIdx !== idx) {
+                            setCategoryConfigs(prev => {
+                              const next = [...prev];
+                              const [moved] = next.splice(draggedIdx, 1);
+                              next.splice(idx, 0, moved);
+                              return next;
+                            });
+                            setCategoryDirty(true);
+                          }
+                          setDraggedIdx(null);
+                          setDragOverIdx(null);
+                        }}
+                        className={`border-b last:border-b-0 hover:bg-muted/10 cursor-move ${draggedIdx === idx ? 'opacity-40' : ''} ${dragOverIdx === idx && draggedIdx !== null && draggedIdx !== idx ? 'border-t-2 border-t-emerald-400' : ''}`}
+                      >
+                        {/* §Drag handle — leftmost column, before Category.
+                            Entire row is draggable. */}
+                        <td className="p-2 whitespace-nowrap">
+                          <svg className="w-4 h-4 text-muted-foreground cursor-move" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="9" cy="6" r="1" /><circle cx="9" cy="12" r="1" /><circle cx="9" cy="18" r="1" /><circle cx="15" cy="6" r="1" /><circle cx="15" cy="12" r="1" /><circle cx="15" cy="18" r="1" /></svg>
+                        </td>
                         <td className="p-2 font-medium">{c.label}</td>
                         <td className="p-2">{c.currency}</td>
                         <td className="p-2 w-40">
@@ -460,12 +547,58 @@ export function WFContributionBackend() {
                             <span className={`absolute top-0.5 left-0.5 w-4 h-4 bg-white rounded-full shadow transform transition-transform ${c.active ? 'translate-x-4' : 'translate-x-0'}`} />
                           </button>
                         </td>
+                        <td className="p-2">
+                          <button
+                            onClick={() => {
+                              if (!confirm(`Remove category "${c.label}"? Campaigns linked to this category will need reassignment.`)) return;
+                              setCategoryConfigs(prev => prev.filter((x, i) => i !== idx));
+                              setCategoryDirty(true);
+                            }}
+                            className="text-[10px] text-red-600 hover:text-red-700 underline"
+                            title={`Remove ${c.label}`}
+                          >
+                            Remove
+                          </button>
+                        </td>
                       </tr>
                     ))}
                   </tbody>
                 </table>
               </div>
-              <p className="text-[9px] text-muted-foreground">Changes here are reflected on the donor contribution page §2 (Amount &amp; Frequency) — the preset quick-pick buttons and the minimum allowed input value.</p>
+              {/* §Add Category — per user spec, allow adding new categories so
+                  the donor contribution page dynamically adjusts. */}
+              <div className="flex items-center gap-2 pt-2">
+                <Input
+                  type="text"
+                  placeholder="New category name..."
+                  className="h-8 text-[11px] flex-1"
+                  id="new-category-name"
+                />
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="text-[10px] h-8"
+                  onClick={() => {
+                    const input = document.getElementById('new-category-name') as HTMLInputElement;
+                    const name = input?.value?.trim();
+                    if (!name) { alert('Please enter a category name.'); return; }
+                    if (categoryConfigs.some(c => c.key === name || c.label === name)) { alert('Category already exists.'); return; }
+                    setCategoryConfigs(prev => [...prev, {
+                      key: name,
+                      label: name,
+                      minAmount: 100,
+                      presets: [100, 500, 1000, 5000],
+                      currency: 'MYR',
+                      active: true,
+                    }]);
+                    setCategoryDirty(true);
+                    input.value = '';
+                  }}
+                >
+                  + Add Category
+                </Button>
+              </div>
+              <p className="text-[9px] text-muted-foreground">Changes here are reflected on the donor Contribution page (category buttons, preset amounts, minimum). Category order (↑/↓) is also pushed to the homepage category grid on next visit/refresh.</p>
             </CardContent>
           </Card>
         </TabsContent>
@@ -628,7 +761,7 @@ function CampaignsTab({
 
   const startNew = () => {
     const id = 'cmp-' + Date.now();
-    setDraft({ id, name: '', category: categoryConfigs[0]?.key ?? '', goal: 0, raised: 0, progress: 0, startDate: new Date().toISOString().slice(0, 10), endDate: '', status: 'draft', focalId: focalPersons[0]?.id ?? '', changemakerIds: [], narrative: '' });
+    setDraft({ id, name: '', category: categoryConfigs[0]?.key ?? '', goal: 0, raised: 0, progress: 0, startDate: new Date().toISOString().slice(0, 10), endDate: '', status: 'draft', focalId: focalPersons[0]?.id ?? '', changemakerIds: [], narrative: '', sdgGoals: [], calendarDate: '' });
     setFormOpen(true);
   };
 
@@ -641,8 +774,31 @@ function CampaignsTab({
     if (!draft) return;
     setCampaigns(prev => {
       const exists = prev.some(c => c.id === draft.id);
-      if (exists) return prev.map(c => c.id === draft.id ? (draft as CampaignRecord) : c);
-      return [...prev, draft as CampaignRecord];
+      const updated = exists ? prev.map(c => c.id === draft.id ? (draft as CampaignRecord) : c) : [...prev, draft as CampaignRecord];
+      // §Push campaign list to sessionStorage so the donor Contribution
+      // page reflects the updated campaigns on next mount.
+      try {
+        sessionStorage.setItem('contribution_campaign_configs', JSON.stringify(updated));
+      } catch (e) {}
+      // §Push Student Affairs calendar-linked campaigns to a separate
+      // sessionStorage key so the homepage calendar can read them. Per
+      // user spec: "for student affairs category should have the option
+      // add to calendar ... linked to the main calendar in student affairs".
+      try {
+        const calendarActivities = updated
+          .filter(c => c.category === 'Student Affairs' && c.calendarDate && c.status === 'published')
+          .map(c => ({
+            id: c.id,
+            title: c.name,
+            sdg: c.sdgGoals[0] ? `${c.sdgGoals[0]}: ${SDG_GOAL_LIST.find(g => g.key === c.sdgGoals[0])?.name ?? ''}` : 'SDG 4: Quality Education',
+            date: c.calendarDate,
+            spots: 100,
+            enrolled: Math.round((c.raised / c.goal) * 100),
+            location: 'UTP Campus',
+          }));
+        sessionStorage.setItem('contribution_calendar_activities', JSON.stringify(calendarActivities));
+      } catch (e) {}
+      return updated;
     });
     setFormOpen(false);
     setDraft(null);
@@ -771,6 +927,47 @@ function CampaignsTab({
                     placeholder="Short paragraph describing the campaign's purpose and impact."
                   />
                 </div>
+                {/* §SDG multi-select — min 1, max 4 per user spec. If more
+                    than 4 are selected they only show on the campaign detail
+                    page (not the homepage calendar). */}
+                <div className="md:col-span-2">
+                  <Label className="text-[10px] text-muted-foreground">SDG Goals (min 1, max 4 shown on homepage/calendar; all shown on campaign detail)</Label>
+                  <div className="grid grid-cols-3 md:grid-cols-6 gap-1.5 mt-1 max-h-32 overflow-y-auto p-1.5 border rounded-md bg-white">
+                    {SDG_GOAL_LIST.map(g => {
+                      const checked = (draft.sdgGoals ?? []).includes(g.key);
+                      const canSelect = (draft.sdgGoals ?? []).length < 4 || checked;
+                      return (
+                        <label key={g.key} className={`flex items-center gap-1 p-1 rounded text-[9px] cursor-pointer ${checked ? 'bg-emerald-50 border border-emerald-300' : canSelect ? 'hover:bg-muted/30 border border-transparent' : 'opacity-40 cursor-not-allowed border border-transparent'}`}>
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            disabled={!canSelect}
+                            onChange={() => {
+                              const next = checked
+                                ? (draft.sdgGoals ?? []).filter(x => x !== g.key)
+                                : [...(draft.sdgGoals ?? []), g.key];
+                              if (next.length === 0) { alert('Minimum 1 SDG goal required.'); return; }
+                              if (next.length > 4 && !confirm('More than 4 SDG goals selected — these will only show on the campaign detail page, not on the homepage/calendar. Continue?')) return;
+                              setDraft({ ...draft, sdgGoals: next });
+                            }}
+                            className="w-3 h-3 accent-emerald-600"
+                          />
+                          <span className={`inline-block w-2 h-2 rounded-full ${g.color} flex-shrink-0`} />
+                          <span className="truncate">{g.key}</span>
+                        </label>
+                      );
+                    })}
+                  </div>
+                  {(draft.sdgGoals ?? []).length > 4 && <p className="text-[8px] text-amber-700 mt-0.5">Note: {draft.sdgGoals.length} SDG goals selected — only the first 4 will show on the homepage calendar/cards. All {draft.sdgGoals.length} will show on the campaign detail page.</p>}
+                </div>
+                {/* §Calendar date — shown only for "Student Affairs" category.
+                    Links the campaign to the main calendar on the homepage. */}
+                {draft.category === 'Student Affairs' && (
+                  <div className="md:col-span-2">
+                    <Label className="text-[10px] text-muted-foreground">Calendar Date (links this campaign to the homepage SDG calendar)</Label>
+                    <Input type="date" value={draft.calendarDate ?? ''} onChange={e => setDraft({ ...draft, calendarDate: e.target.value })} className="h-9 text-[11px] mt-1 w-48" />
+                  </div>
+                )}
               </div>
               <div className="flex gap-2 pt-2 border-t">
                 <Button variant="outline" size="sm" className="text-[10px] h-8 flex-1" onClick={() => { setFormOpen(false); setDraft(null); }}>Cancel</Button>

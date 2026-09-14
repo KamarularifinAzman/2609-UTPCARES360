@@ -42,7 +42,7 @@ const AMOUNT_PRESETS_BY_CATEGORY: Record<string, number[]> = {
   'Endowed Chairs': [50000, 100000, 250000, 500000],
   'Research': [10000, 25000, 50000, 100000],
   'Academic Programs': [5000, 10000, 25000, 50000],
-  'Student Affairs Programs': [1000, 2500, 5000, 10000],
+  'Student Affairs': [1000, 2500, 5000, 10000],
   'Grants': [5000, 10000, 25000, 50000],
   'Library': [1000, 5000, 10000, 25000],
   'Capital Projects': [50000, 100000, 250000, 500000],
@@ -113,7 +113,7 @@ const CAMPAIGNS_BY_CATEGORY: Record<string, Campaign[]> = {
   ],
   'Research': [{ name: 'Carbon Capture Research Initiative', progress: 50, focal: { name: 'Dr. Rajesh Kumar', position: 'Principal Investigator, CCUS', phone: '+605-368-8000 ext. 8401', email: 'rajesh.kumar@utp.edu.my' } }],
   'Academic Programs': [{ name: 'Petroleum Engineering Excellence Fund', progress: 38, focal: { name: 'Dr. Mohd Azrin', position: 'Head, Petroleum Engineering', phone: '+605-368-8000 ext. 8210', email: 'azrin@utp.edu.my' } }],
-  'Student Affairs Programs': [{ name: 'Student Wellness & Counselling Fund', progress: 55, focal: { name: 'Ms. Lim Wei Ming', position: 'Director, Student Affairs', phone: '+605-368-8000 ext. 8601', email: 'weiming.lim@utp.edu.my' } }],
+  'Student Affairs': [{ name: 'Student Wellness & Counselling Fund', progress: 55, focal: { name: 'Ms. Lim Wei Ming', position: 'Director, Student Affairs', phone: '+605-368-8000 ext. 8601', email: 'weiming.lim@utp.edu.my' } }],
   'Grants': [{ name: 'Faculty Research Grant Pool', progress: 42, focal: { name: 'Dr. Tan Boon Kiat', position: 'Research Grant Coordinator', phone: '+605-368-8000 ext. 8405', email: 'boon.kiat@utp.edu.my' } }],
   'Library': [{ name: 'Library Digital Transformation', progress: 28, focal: { name: 'Ms. Siti Aminah', position: 'University Librarian', phone: '+605-368-8000 ext. 8701', email: 'siti.aminah@utp.edu.my' } }],
   'Capital Projects': [{ name: 'New Research Laboratory Building', progress: 15, focal: { name: 'Ir. Hassan bin Othman', position: 'Director, Facilities & Capital Projects', phone: '+605-368-8000 ext. 8801', email: 'hassan.othman@utp.edu.my' } }],
@@ -148,6 +148,21 @@ function AddressFields({ prefix, state, setState, country, setCountry, addrLine1
 export function WFContribution() {
   const { navigateTo } = useNav();
   const [activeTab, setActiveTab] = useState<'support' | 'manage' | 'help'>('support');
+
+  // §Category configs — read from sessionStorage (written by the
+  // Contribution Management backend when admin saves). Falls back to
+  // the static CAMPAIGNS_BY_CATEGORY keys. Per user spec: "if category
+  // are edited and saved it will reflect at the front end".
+  const [dynamicCategories, setDynamicCategories] = useState<string[]>(
+    Object.keys(CAMPAIGNS_BY_CATEGORY)
+  );
+  // §Amount presets per category — read from sessionStorage. Falls back
+  // to the static AMOUNT_PRESETS_BY_CATEGORY.
+  const [dynamicPresetsByCategory, setDynamicPresetsByCategory] = useState<Record<string, number[]>>(AMOUNT_PRESETS_BY_CATEGORY);
+  // §Dynamic campaigns — read from sessionStorage (written by the backend
+  // when admin saves/edits/deletes campaigns). Falls back to the static
+  // CAMPAIGNS_BY_CATEGORY.
+  const [dynamicCampaigns, setDynamicCampaigns] = useState<Record<string, Campaign[]>>(CAMPAIGNS_BY_CATEGORY);
 
   // §1 Support — 2 options + Zakat under "Select an area"
   const [supportType, setSupportType] = useState<'where-needed' | 'campaign'>('where-needed');
@@ -222,7 +237,7 @@ export function WFContribution() {
   const [priorityLastUpdated, setPriorityLastUpdated] = useState<string>('—');
 
   // §2 Amount & Frequency
-  const [amount, setAmount] = useState(100);
+  const [amount, setAmount] = useState(50);
   const [frequency, setFrequency] = useState('one-off');
   const [recurringCount, setRecurringCount] = useState(12);
 
@@ -322,7 +337,51 @@ export function WFContribution() {
     try { const ps = sessionStorage.getItem('contribution_preselect');
       if (ps) { const d = JSON.parse(ps);
         if (d.supportType === 'campaign') { setSupportType('campaign'); if (d.category) setSelectedCategory(d.category); if (d.campaign) setSelectedCampaign(d.campaign); }
+        // §Zakat mode pre-activation from homepage Zakat button.
+        if (d.zakatMode) { setIsZakatMode(true); setSupportType('campaign'); setSelectedCategory(null); setSelectedCampaign(null); }
         sessionStorage.removeItem('contribution_preselect');
+      }
+    } catch (e) {}
+  }, []);
+
+  // §Read category configs + campaign configs from sessionStorage on mount.
+  // Written by the Contribution Management backend. Per user spec: "if
+  // category are edited and saved it will reflect at the front end" +
+  // "page content campaign leading to payment".
+  useEffect(() => {
+    try {
+      // Category configs (min amounts + presets + active flag)
+      const ccRaw = sessionStorage.getItem('contribution_category_configs');
+      if (ccRaw) {
+        const cc = JSON.parse(ccRaw);
+        if (Array.isArray(cc)) {
+          // §Extract category labels + presets from the config array
+          const activeCats = cc.filter((c: any) => c.active).map((c: any) => c.label);
+          const presets: Record<string, number[]> = {};
+          cc.forEach((c: any) => { presets[c.label] = c.presets; });
+          if (activeCats.length > 0) setDynamicCategories(activeCats);
+          if (Object.keys(presets).length > 0) setDynamicPresetsByCategory(presets);
+        }
+      }
+    } catch (e) {}
+    try {
+      // Campaign configs (list of campaigns with category + focal + changemakers)
+      const cmpRaw = sessionStorage.getItem('contribution_campaign_configs');
+      if (cmpRaw) {
+        const cmp = JSON.parse(cmpRaw);
+        if (Array.isArray(cmp)) {
+          // §Group campaigns by category to match CAMPAIGNS_BY_CATEGORY shape
+          const grouped: Record<string, Campaign[]> = {};
+          cmp.forEach((c: any) => {
+            if (!grouped[c.category]) grouped[c.category] = [];
+            grouped[c.category].push({
+              name: c.name,
+              progress: c.progress,
+              focal: c.focalId ? { name: '', position: '', phone: '', email: '' } : { name: '', position: '', phone: '', email: '' },
+            });
+          });
+          if (Object.keys(grouped).length > 0) setDynamicCampaigns(grouped);
+        }
       }
     } catch (e) {}
   }, []);
@@ -408,16 +467,21 @@ export function WFContribution() {
   const isRecurring = frequency !== 'one-off';
   const recurringTotal = isRecurring ? amount * recurringCount : amount;
   const freqLabel = FREQUENCIES.find(f => f.value === frequency)?.label ?? 'Once-Off';
-  const activeCampaigns = selectedCategory ? (CAMPAIGNS_BY_CATEGORY[selectedCategory] ?? []) : [];
+  const activeCampaigns = selectedCategory ? (dynamicCampaigns[selectedCategory] ?? []) : [];
   // §Flattened list of ALL campaigns across ALL categories — used by the
   // "Wherever Needed Most → Support Priority Campaign" picker so the user can
   // select any 3 campaigns regardless of which category they sit under.
-  const allCampaignsFlat = Object.entries(CAMPAIGNS_BY_CATEGORY).flatMap(
+  const allCampaignsFlat = Object.entries(dynamicCampaigns).flatMap(
     ([category, list]) => list.map(c => ({ name: c.name, category, progress: c.progress, focal: c.focal }))
   );
   const donorDisplayName = donorType === 'anonymous' ? 'Anonymous' : donorType === 'individual' ? (fullName || 'Individual') : companyType === 'malaysian' ? (companyName || 'Malaysian Company') : companyType === 'government' ? (govName || 'Government') : (intlCompanyName || 'International Company');
-  const getSupportLabel = () => supportType === 'where-needed' ? 'Give Wherever Most Needed' : (selectedCampaign ?? selectedCategory ?? 'Campaign');
-  const ctaText = () => { const a = `MYR ${amount.toFixed(2)}`; return !isRecurring ? `Proceed to Contribution — ${a}` : `Proceed to Contribution — ${a}/${frequency === 'monthly' ? 'month' : frequency === 'quarterly' ? 'quarter' : 'year'} × ${recurringCount} = MYR ${recurringTotal.toFixed(2)}`; };
+  const getSupportLabel = () => isZakatMode ? 'Zakat (TAZU)' : supportType === 'where-needed' ? 'Give Wherever Most Needed' : (selectedCampaign ?? selectedCategory ?? 'Campaign');
+  // §Number formatting helper — formats as XXX,XXX,XXX.XX with MYR prefix.
+  // Per user spec: "update the numbering format throughout the contribution
+  // wf page to XXX,XXX,XXX.XX depending on value. the MYR stays."
+  const fmtMYR = (n: number) => `MYR ${Number(n).toLocaleString('en-MY', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  const fmtNum = (n: number) => Number(n).toLocaleString('en-MY', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const ctaText = () => { const a = fmtMYR(amount); return !isRecurring ? `Proceed to Contribution — ${a}` : `Proceed to Contribution — ${a}/${frequency === 'monthly' ? 'month' : frequency === 'quarterly' ? 'quarter' : 'year'} × ${recurringCount} = ${fmtMYR(recurringTotal)}`; };
 
   // §Whether to show full or minimal fields based on tax exemption checkbox.
   // (Declared here so the mandatory helpers below can reference it.)
@@ -425,7 +489,7 @@ export function WFContribution() {
 
   // §Amount presets — depend on selected campaign category.
   const amountPresets = (supportType === 'campaign' && selectedCategory)
-    ? (AMOUNT_PRESETS_BY_CATEGORY[selectedCategory] ?? DEFAULT_AMOUNT_PRESETS)
+    ? (dynamicPresetsByCategory[selectedCategory] ?? DEFAULT_AMOUNT_PRESETS)
     : DEFAULT_AMOUNT_PRESETS;
 
   // §TIN default per selected ID type — applies when TIN field is left blank.
@@ -583,10 +647,7 @@ export function WFContribution() {
                       <div className="border rounded-lg p-3 bg-muted/20 space-y-3">
                         <div><Label className="text-[10px] text-muted-foreground">Select an area:</Label>
                           <div className="grid grid-cols-2 md:grid-cols-4 gap-2 mt-2">
-                            {Object.keys(CAMPAIGNS_BY_CATEGORY).map(cat => <button key={cat} onClick={() => {
-                              // §Exit Zakat mode if active when clicking any
-                              // category — clicking a category should revert
-                              // the form to the standard non-Zakat mode.
+                            {dynamicCategories.map(cat => <button key={cat} onClick={() => {
                               if (isZakatMode) {
                                 setIsZakatMode(false);
                                 setFrequency('one-off');
@@ -599,47 +660,19 @@ export function WFContribution() {
                               setSelectedCampaign(null);
                               setCategoryChangeCount(c => c + 1);
                             }} className={`px-3 py-2 rounded-md text-[10px] border transition-colors ${selectedCategory === cat ? 'bg-emerald-600 text-white border-emerald-600' : 'hover:bg-muted/50'}`}>{cat}</button>)}
-                          </div>
-                          {/* §Zakat button — toggles Zakat mode directly (no
-                              more redirect to TAZU). Per user spec, the
-                              button no longer leaves the page; instead, the
-                              About Me + Amount + Payment sections adapt to
-                              Zakat-specific rules below.
-                              §When entering Zakat mode, KEEP the supportType
-                              on 'campaign' so the "Specific Area / Campaign"
-                              radio indicator stays selected and the Zakat
-                              button remains visible under Select-an-area.
-                              Previously we were switching supportType to
-                              'where-needed' which moved the indicator to
-                              "Wherever Needed Most" — per user spec that
-                              should NOT happen. Only the payment route
-                              changes; the support-type indicator stays put.
-                              §Clear any previously-selected category/campaign
-                              so the active campaigns panel closes (per user
-                              spec "the previously selected area active
-                              campaigns doesn't close").
-                              §When exiting Zakat mode, reset the form inputs
-                              so the user returns to a clean standard mode. */}
-                          <div className="mt-2">
+                            {/* §Zakat button — placed inside the same grid as the
+                                category buttons so it's the same size per user
+                                spec ("the zakat will be same size as the other
+                                campaign category button"). */}
                             <button
                               onClick={() => {
                                 const newMode = !isZakatMode;
                                 setIsZakatMode(newMode);
                                 if (newMode) {
-                                  // §Entering Zakat mode — keep supportType on
-                                  // 'campaign' so the Zakat button stays
-                                  // visible under Select-an-area (per user
-                                  // spec — "clicking on zakat moves the
-                                  // indicator to Wherever Needed Most instead
-                                  // of where it is by category zakat" — the
-                                  // fix is to NOT switch supportType).
                                   setSupportType('campaign');
                                   setSelectedCategory(null);
                                   setSelectedCampaign(null);
                                 } else {
-                                  // §Exiting Zakat mode — reset all Zakat-specific
-                                  // form inputs so reverting returns a clean
-                                  // standard-mode form.
                                   setFrequency('one-off');
                                   setPaymentMethod('mastercard');
                                   setDonorType('anonymous');
@@ -647,9 +680,9 @@ export function WFContribution() {
                                   setRequestTaxReceipt(false);
                                 }
                               }}
-                              className={`w-full px-3 py-2 rounded-md text-[10px] border-2 transition-colors font-medium ${isZakatMode ? 'border-amber-500 bg-amber-100 text-amber-800' : 'border-amber-300 text-amber-700 hover:bg-amber-50'}`}
+                              className={`px-3 py-2 rounded-md text-[10px] border-2 transition-colors font-medium ${isZakatMode ? 'border-amber-500 bg-amber-500 text-white' : 'border-amber-300 text-amber-700 hover:bg-amber-50'}`}
                             >
-                              {isZakatMode ? '✓ Zakat (TAZU) mode active — click to exit' : 'Zakat (TAZU) — Click to enter Zakat mode →'}
+                              {isZakatMode ? '✓ Zakat' : 'Zakat (TAZU)'}
                             </button>
                           </div>
                         </div>
@@ -686,9 +719,31 @@ export function WFContribution() {
                         frequency selector (monthly/quarterly/yearly). */}
                     {!isZakatMode && (
                       <>
-                        <div className="flex items-center gap-3 flex-wrap">
-                          <div className="flex gap-1.5 flex-wrap">{amountPresets.map(p => <button key={p} onClick={() => setAmount(p)} className={`px-3 py-1.5 text-[10px] border rounded-md ${amount === p ? 'bg-emerald-600 text-white border-emerald-600' : 'hover:bg-muted/50'}`}>RM {p.toLocaleString()}</button>)}</div>
-                          <Input type="number" min={1} value={amount} onChange={e => setAmount(Math.max(0, Number(e.target.value)))} className="h-9 text-sm font-semibold w-28" />
+                        {/* §Preset quick-pick buttons — first row */}
+                        <div className="flex gap-1.5 flex-wrap">
+                          {amountPresets.map(p => <button key={p} onClick={() => setAmount(p)} className={`px-3 py-1.5 text-[10px] border rounded-md ${amount === p ? 'bg-emerald-600 text-white border-emerald-600' : 'hover:bg-muted/50'}`}>RM {p.toLocaleString('en-MY', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</button>)}
+                        </div>
+                        {/* §Custom amount — on its own line below the presets.
+                            Per user spec: "the entered amount as next line
+                            instead of inline with the selection". Display
+                            uses MYR [XXX,XXX.XX] format. */}
+                        <div>
+                          <Label className="text-[10px] text-muted-foreground mb-1.5 block">Custom Amount</Label>
+                          <div className="relative">
+                            <span className="absolute left-3 top-2.5 text-sm font-semibold text-muted-foreground pointer-events-none">MYR</span>
+                            <Input
+                              type="text"
+                              value={amount > 0 ? fmtNum(amount) : ''}
+                              onChange={e => {
+                                // Strip non-numeric chars (except decimal point)
+                                const cleaned = e.target.value.replace(/[^0-9.]/g, '');
+                                const num = Number(cleaned);
+                                setAmount(isNaN(num) ? 0 : num);
+                              }}
+                              className="h-9 text-sm font-semibold pl-12 text-right"
+                              placeholder="0.00"
+                            />
+                          </div>
                         </div>
                         <div><Label className="text-[10px] text-muted-foreground mb-1.5 block">Frequency</Label>
                           <div className="flex items-center gap-3 flex-wrap">
@@ -708,14 +763,16 @@ export function WFContribution() {
                         <div>
                           <Label className="text-[10px] text-muted-foreground">Amount (MYR)</Label>
                           <div className="relative mt-1">
-                            <span className="absolute left-3 top-2.5 text-[11px] font-semibold text-muted-foreground">RM</span>
+                            <span className="absolute left-3 top-2.5 text-[11px] font-semibold text-muted-foreground pointer-events-none">MYR</span>
                             <Input
-                              type="number"
-                              min={0}
-                              step="0.01"
-                              value={amount}
-                              onChange={e => setAmount(Math.max(0, Number(e.target.value)))}
-                              className="h-9 text-sm font-semibold pl-10"
+                              type="text"
+                              value={amount > 0 ? fmtNum(amount) : ''}
+                              onChange={e => {
+                                const cleaned = e.target.value.replace(/[^0-9.]/g, '');
+                                const num = Number(cleaned);
+                                setAmount(isNaN(num) ? 0 : num);
+                              }}
+                              className="h-9 text-sm font-semibold pl-12 text-right"
                               placeholder="0.00"
                             />
                           </div>
@@ -1335,7 +1392,7 @@ export function WFContribution() {
 
                     {/* §Dynamic CTA — Zakat mode CTA text differs. */}
                     <Button className="w-full bg-emerald-600 hover:bg-emerald-700 text-white h-12 text-sm font-semibold" disabled={!agreedToTC} onClick={() => setShowGateway(true)}>
-                      {isZakatMode ? `Proceed to Pay Zakat — MYR ${amount.toFixed(2)}` : ctaText()}
+                      {isZakatMode ? `Proceed to Pay Zakat — ${fmtMYR(amount)}` : ctaText()}
                     </Button>
                     {!agreedToTC && <p className="text-[9px] text-muted-foreground text-center">{isZakatMode ? 'Please acknowledge the Zakat declaration to proceed.' : 'Please agree to the Terms &amp; Conditions to proceed.'}</p>}
                   </CardContent>
@@ -1358,13 +1415,13 @@ export function WFContribution() {
                           just show monthly contribution amount"). For non-
                           Zakat monthly/quarterly/yearly, the total is still
                           shown. */}
-                      <div className="flex justify-between"><span className="text-muted-foreground">Amount</span><span className="font-medium">{isZakatMode && isRecurring ? 'MYR ' + amount.toFixed(2) + ' / month' : 'MYR ' + amount.toFixed(2)}</span></div>
+                      <div className="flex justify-between"><span className="text-muted-foreground">Amount</span><span className="font-medium">{isZakatMode && isRecurring ? fmtMYR(amount) + ' / month' : fmtMYR(amount)}</span></div>
                       <div className="flex justify-between"><span className="text-muted-foreground">Frequency</span><span className="font-medium">{freqLabel}</span></div>
                       {/* §Duration + Total — hidden in Zakat mode (per user
                           spec, only the monthly contribution amount should
                           be shown, not the multiplied total). */}
                       {!isZakatMode && isRecurring && <div className="flex justify-between"><span className="text-muted-foreground">Duration</span><span className="font-medium">{recurringCount} {frequency === 'monthly' ? 'months' : frequency === 'quarterly' ? 'quarters' : 'years'}</span></div>}
-                      {!isZakatMode && isRecurring && <div className="flex justify-between"><span className="text-muted-foreground">Total</span><span className="font-medium text-emerald-600">MYR {recurringTotal.toFixed(2)}</span></div>}
+                      {!isZakatMode && isRecurring && <div className="flex justify-between"><span className="text-muted-foreground">Total</span><span className="font-medium text-emerald-600">{fmtMYR(recurringTotal)}</span></div>}
                       <div className="flex justify-between"><span className="text-muted-foreground">Payment</span><span className="font-medium">{paymentMethod === 'mastercard' ? 'Mastercard/Visa' : paymentMethod === 'qr' ? 'QR Payment' : paymentMethod === 'fpx' ? 'FPX' : paymentMethod === 'setel' ? 'Setel' : paymentMethod === 'tng' ? 'Touch \'n Go' : 'Standing Instructions'}</span></div>
                     </div>
                     <Separator />
@@ -1388,7 +1445,7 @@ export function WFContribution() {
                   <svg className="w-5 h-5 text-blue-600" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><rect x="3" y="11" width="18" height="11" rx="2" ry="2" /><path d="M7 11V7a5 5 0 0 1 10 0v4" /></svg>
                   Payment Gateway {paymentMethod === 'mastercard' ? 'Mastercard' : paymentMethod === 'qr' ? 'QR Payment' : paymentMethod === 'fpx' ? `FPX — ${fpxBank || 'Select Bank'}` : paymentMethod === 'setel' ? 'Setel' : paymentMethod === 'tng' ? 'Touch \'n Go' : 'Standing Instructions'}
                 </CardTitle>
-                <div className="flex items-center justify-between"><span className="text-[10px] text-muted-foreground">Payment Session: <code className="font-mono font-semibold">{paymentSessionId}</code></span><span className="text-lg font-bold text-blue-600">MYR {amount.toFixed(2)}</span></div>
+                <div className="flex items-center justify-between"><span className="text-[10px] text-muted-foreground">Payment Session: <code className="font-mono font-semibold">{paymentSessionId}</code></span><span className="text-lg font-bold text-blue-600">{fmtMYR(amount)}</span></div>
               </CardHeader>
               <CardContent className="space-y-4">
                 {/* QR Payment — show QR code in blue */}
@@ -1434,7 +1491,7 @@ export function WFContribution() {
                       <ul className="list-disc pl-5 space-y-0.5 text-[9px]">
                         <li>Donor: <strong>{donorDisplayName}</strong></li>
                         <li>Purpose: <strong>{getSupportLabel()}</strong></li>
-                        <li>Amount: <strong>MYR {amount.toFixed(2)}</strong></li>
+                        <li>Amount: <strong>{fmtMYR(amount)}</strong></li>
                         {isRecurring && <li>Recurring: {freqLabel} × {recurringCount}</li>}
                       </ul>
                       <p className="text-[9px] text-muted-foreground italic">You will be contacted in 3-5 business days to arrange the standing-instructions setup.</p>
@@ -1450,7 +1507,7 @@ export function WFContribution() {
                   </div>
                 )}
 
-                <Button className="w-full bg-blue-600 hover:bg-blue-700 text-white h-12 text-sm font-semibold" onClick={processPayment}>Proceed with Contribution — MYR {isRecurring ? `${amount.toFixed(2)}/${frequency === 'monthly' ? 'month' : frequency === 'quarterly' ? 'quarter' : 'year'}` : amount.toFixed(2)}</Button>
+                <Button className="w-full bg-blue-600 hover:bg-blue-700 text-white h-12 text-sm font-semibold" onClick={processPayment}>Proceed with Contribution — {fmtMYR(amount)}{isRecurring ? ` / ${frequency === 'monthly' ? 'month' : frequency === 'quarterly' ? 'quarter' : 'year'}` : ''}</Button>
                 <Button variant="outline" className="w-full h-9 text-[10px]" onClick={resetPayment}>{'\u2190'} Back to Contribution Form</Button>
               </CardContent>
             </Card>
@@ -1467,7 +1524,7 @@ export function WFContribution() {
               <Card className="border-emerald-200 bg-emerald-50/30"><CardContent className="p-8 text-center">
                 <div className="w-16 h-16 bg-emerald-100 rounded-full mx-auto mb-4 flex items-center justify-center text-2xl">{'\u2713'}</div>
                 <h3 className="text-lg font-bold">{isZakatMode ? 'Thank you for your Zakat contribution.' : 'Thank you for your contribution.'}</h3>
-                <p className="text-sm text-muted-foreground mt-2">{isRecurring ? <>Your contribution of <strong>MYR {amount.toFixed(2)} per {frequency === 'monthly' ? 'month' : frequency === 'quarterly' ? 'quarter' : 'year'}</strong> to &quot;{getSupportLabel()}&quot;, over {recurringCount} {frequency === 'monthly' ? 'months' : frequency === 'quarterly' ? 'quarters' : 'years'} (MYR {recurringTotal.toFixed(2)}), has been received as a recurring contribution.</> : <>Your contribution of <strong>MYR {amount.toFixed(2)}</strong>{isZakatMode ? ' in Zakat' : ''} to &quot;{getSupportLabel()}&quot; has been received.</>}</p>
+                <p className="text-sm text-muted-foreground mt-2">{isRecurring ? <>Your contribution of <strong>{fmtMYR(amount)} per {frequency === 'monthly' ? 'month' : frequency === 'quarterly' ? 'quarter' : 'year'}</strong> to &quot;{getSupportLabel()}&quot;, over {recurringCount} {frequency === 'monthly' ? 'months' : frequency === 'quarterly' ? 'quarters' : 'years'} ({fmtMYR(recurringTotal)}), has been received as a recurring contribution.</> : <>Your contribution of <strong>{fmtMYR(amount)}</strong>{isZakatMode ? ' in Zakat' : ''} to &quot;{getSupportLabel()}&quot; has been received.</>}</p>
                 {(behalfMode === 'behalf' || behalfMode === 'honour') && behalfName && <p className="text-[10px] text-muted-foreground mt-1">This contribution is {behalfMode === 'behalf' ? 'on behalf of' : 'in honour of'} <strong>{behalfName}</strong>.</p>}
                 <div className="mt-4 p-3 bg-white border rounded-lg text-left space-y-2 text-[11px]">
                   <div className="flex justify-between"><span className="text-muted-foreground">Transaction ID</span><code className="font-mono">{txnId}</code></div><div className="flex justify-between"><span className="text-muted-foreground">Receipt No.</span><code className="font-mono">{receiptNo}</code></div><div className="flex justify-between"><span className="text-muted-foreground">Date</span><span>8 Sep 2026, 16:04 MYT</span></div><div className="flex justify-between"><span className="text-muted-foreground">Status</span><span className="text-emerald-600 font-medium">Successful</span></div><Separator /><p className="text-[9px] text-muted-foreground"><strong>GC015:</strong> Tax-deductible receipt generated. Available for download.</p>

@@ -127,6 +127,31 @@ export function WFCampaignDetail() {
               ensuring UTP remains at the forefront of technology education and research.
             </p>
 
+            {/* §SDG icons — show the campaign's SDG goals as coloured dots
+                with hover balloon tooltips. Per user spec: "edit also the
+                wf-campaign-details page". */}
+            <div className="flex items-center gap-2 mt-3">
+              <span className="text-[10px] text-muted-foreground">SDG Goals:</span>
+              {['SDG 4: Quality Education', 'SDG 9: Industry, Innovation and Infrastructure', 'SDG 17: Partnerships for the Goals'].map((sdg, i) => {
+                const colorMap: Record<string, string> = {
+                  'SDG 4': 'bg-[#C5192D]', 'SDG 9': 'bg-[#FD6925]', 'SDG 17': 'bg-[#19486A]',
+                };
+                const nameMap: Record<string, string> = {
+                  'SDG 4': 'Quality Education', 'SDG 9': 'Industry, Innovation and Infrastructure', 'SDG 17': 'Partnerships for the Goals',
+                };
+                const key = sdg.split(':')[0].trim();
+                return (
+                  <span key={i} className="relative group inline-flex items-center gap-0.5">
+                    <span className={`inline-block w-3 h-3 rounded-full ${colorMap[key] ?? 'bg-emerald-500'}`} />
+                    <span className="text-[9px] text-muted-foreground">{key}</span>
+                    <span className="absolute bottom-full left-1/2 -translate-x-1/2 mb-1 hidden group-hover:block whitespace-nowrap px-2 py-1 bg-foreground text-background text-[8px] rounded shadow-lg z-50">
+                      {nameMap[key] ?? sdg}
+                    </span>
+                  </span>
+                );
+              })}
+            </div>
+
             {/* §D refinement: focal person card removed from the campaign header.
                 The focal person (contact person) is now shown in the "About This
                 Campaign" section below, with a show/hide toggle button. */}
@@ -173,7 +198,20 @@ export function WFCampaignDetail() {
             <div className="flex gap-3">
               <Button
                 className="bg-emerald-600 hover:bg-emerald-700 text-white"
-                onClick={() => navigateTo('contribution')}
+                onClick={() => {
+                  // Pre-select the campaign in the contribution journey
+                  // The campaign page passes: category + campaign name + focal person
+                  // The contribution page reads this on mount and pre-populates
+                  try {
+                    sessionStorage.setItem('contribution_preselect', JSON.stringify({
+                      supportType: 'campaign',
+                      category: 'Endowed Chairs',
+                      campaign: c.name, // "Endowed Chair in AI & Data Science"
+                      focalName: focal.name,
+                    }));
+                  } catch (e) { /* ignore */ }
+                  navigateTo('contribution');
+                }}
               >
                 Contribute to This Campaign
               </Button>
