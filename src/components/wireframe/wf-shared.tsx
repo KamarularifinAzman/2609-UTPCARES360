@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -1433,6 +1433,42 @@ export function SharedSiteFooter() {
   const [copyrightModalOpen, setCopyrightModalOpen] = useState(false);
   const [disclaimerModalOpen, setDisclaimerModalOpen] = useState(false);
   const [whistleblowingModalOpen, setWhistleblowingModalOpen] = useState(false);
+
+  // §Cross-component TCC bridge — listens for window CustomEvents so other
+  // components on the page (e.g. the homepage's inline cookie modal) can
+  // open the footer's TCC modal at a specific tab. Per user spec: "the
+  // modal pop-up settings button does not link to the cookie setting tab
+  // in the trust and compliance centre" and "the text hyperlink in the
+  // modal pop up Trust & Compliance Centre in the privacy and transparency,
+  // Cookies, tracking and consent is also not linked to footer TCC".
+  // Events:
+  //   'open-tcc-cookies'  → open TCC at Cookies tab
+  //   'open-tcc-privacy'  → open TCC at Privacy tab
+  //   'open-tcc-data'     → open TCC at Data tab
+  //   'open-tcc-ai'       → open TCC at AI tab
+  //   'open-tcc-security' → open TCC at Security tab
+  //   'open-tcc-rights'   → open TCC at Rights tab
+  useEffect(() => {
+    const handler = (e: Event) => {
+      const detail = (e as CustomEvent).detail as { tab?: TCCView } | undefined;
+      const tab = detail?.tab ?? 'cookies';
+      setTccView(tab);
+    };
+    window.addEventListener('open-tcc-cookies', handler as EventListener);
+    window.addEventListener('open-tcc-privacy', handler as EventListener);
+    window.addEventListener('open-tcc-data',    handler as EventListener);
+    window.addEventListener('open-tcc-ai',      handler as EventListener);
+    window.addEventListener('open-tcc-security',handler as EventListener);
+    window.addEventListener('open-tcc-rights',  handler as EventListener);
+    return () => {
+      window.removeEventListener('open-tcc-cookies',  handler as EventListener);
+      window.removeEventListener('open-tcc-privacy',  handler as EventListener);
+      window.removeEventListener('open-tcc-data',     handler as EventListener);
+      window.removeEventListener('open-tcc-ai',       handler as EventListener);
+      window.removeEventListener('open-tcc-security',  handler as EventListener);
+      window.removeEventListener('open-tcc-rights',    handler as EventListener);
+    };
+  }, []);
 
   return (
     <>

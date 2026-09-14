@@ -106,17 +106,50 @@ const CAMPAIGNS_BY_CATEGORY: Record<string, Campaign[]> = {
   'Scholarships': [
     { name: 'Digital Futures Scholarship', progress: 45, focal: { name: 'Dr. Aisha Rahman', position: 'Dean of Admissions & Scholarship Chair', phone: '+605-368-8000 ext. 8501', email: 'aisha.rahman@utp.edu.my' } },
     { name: 'Merit Scholarship for Underprivileged Students', progress: 60, focal: { name: 'Ms. Nurul Huda', position: 'Scholarship Office Manager', phone: '+605-368-8000 ext. 8502', email: 'nurul.huda@utp.edu.my' } },
+    // §Past campaigns — synced with the homepage (c18, c26) and the
+    // backend (cmp-11, cmp-19). Per user spec: "the data of past is not
+    // there. its also linked to contribution-backend and contribution
+    // page, probably the logic is not synced".
+    { name: '2025 Year-End Scholarship Drive', progress: 100, focal: { name: 'Dr. Aisha Rahman', position: 'Dean of Admissions & Scholarship Chair', phone: '+605-368-8000 ext. 8501', email: 'aisha.rahman@utp.edu.my' } },
+    { name: '2024 Founders Day Scholarship', progress: 100, focal: { name: 'Dr. Aisha Rahman', position: 'Dean of Admissions & Scholarship Chair', phone: '+605-368-8000 ext. 8501', email: 'aisha.rahman@utp.edu.my' } },
   ],
   'Endowed Chairs': [
     { name: 'Endowed Chair in AI & Data Science', progress: 72, focal: { name: 'Prof. Dr. Ahmad Faisal', position: 'Chairholder, AI & Data Science', phone: '+605-368-8000 ext. 8301', email: 'ahmad.faisal@utp.edu.my' } },
     { name: 'Endowed Chair in Sustainable Energy', progress: 30, focal: { name: 'Prof. Dr. Siti Khadijah', position: 'Chairholder, Sustainable Energy', phone: '+605-368-8000 ext. 8302', email: 'siti.khadijah@utp.edu.my' } },
+    { name: '2023 Endowed Chair in Data Engineering', progress: 100, focal: { name: 'Prof. Dr. Ahmad Faisal', position: 'Chairholder, AI & Data Science', phone: '+605-368-8000 ext. 8301', email: 'ahmad.faisal@utp.edu.my' } },
+    { name: '2021 Endowed Chair in Geosciences', progress: 100, focal: { name: 'Prof. Dr. Siti Khadijah', position: 'Chairholder, Sustainable Energy', phone: '+605-368-8000 ext. 8302', email: 'siti.khadijah@utp.edu.my' } },
   ],
-  'Research': [{ name: 'Carbon Capture Research Initiative', progress: 50, focal: { name: 'Dr. Rajesh Kumar', position: 'Principal Investigator, CCUS', phone: '+605-368-8000 ext. 8401', email: 'rajesh.kumar@utp.edu.my' } }],
-  'Academic Programs': [{ name: 'Petroleum Engineering Excellence Fund', progress: 38, focal: { name: 'Dr. Mohd Azrin', position: 'Head, Petroleum Engineering', phone: '+605-368-8000 ext. 8210', email: 'azrin@utp.edu.my' } }],
-  'Student Affairs': [{ name: 'Student Wellness & Counselling Fund', progress: 55, focal: { name: 'Ms. Lim Wei Ming', position: 'Director, Student Affairs', phone: '+605-368-8000 ext. 8601', email: 'weiming.lim@utp.edu.my' } }],
-  'Grants': [{ name: 'Faculty Research Grant Pool', progress: 42, focal: { name: 'Dr. Tan Boon Kiat', position: 'Research Grant Coordinator', phone: '+605-368-8000 ext. 8405', email: 'boon.kiat@utp.edu.my' } }],
-  'Library': [{ name: 'Library Digital Transformation', progress: 28, focal: { name: 'Ms. Siti Aminah', position: 'University Librarian', phone: '+605-368-8000 ext. 8701', email: 'siti.aminah@utp.edu.my' } }],
-  'Capital Projects': [{ name: 'New Research Laboratory Building', progress: 15, focal: { name: 'Ir. Hassan bin Othman', position: 'Director, Facilities & Capital Projects', phone: '+605-368-8000 ext. 8801', email: 'hassan.othman@utp.edu.my' } }],
+  'Research': [
+    { name: 'Carbon Capture Research Initiative', progress: 50, focal: { name: 'Dr. Rajesh Kumar', position: 'Principal Investigator, CCUS', phone: '+605-368-8000 ext. 8401', email: 'rajesh.kumar@utp.edu.my' } },
+    { name: '2025 Renewable Energy Symposium', progress: 100, focal: { name: 'Dr. Rajesh Kumar', position: 'Principal Investigator, CCUS', phone: '+605-368-8000 ext. 8401', email: 'rajesh.kumar@utp.edu.my' } },
+    { name: '2023 Carbon Capture Pilot Phase 1', progress: 100, focal: { name: 'Dr. Rajesh Kumar', position: 'Principal Investigator, CCUS', phone: '+605-368-8000 ext. 8401', email: 'rajesh.kumar@utp.edu.my' } },
+    { name: '2021 Hydrogen Storage Feasibility Study', progress: 100, focal: { name: 'Dr. Rajesh Kumar', position: 'Principal Investigator, CCUS', phone: '+605-368-8000 ext. 8401', email: 'rajesh.kumar@utp.edu.my' } },
+  ],
+  'Academic Programs': [
+    { name: 'Petroleum Engineering Excellence Fund', progress: 38, focal: { name: 'Dr. Mohd Azrin', position: 'Head, Petroleum Engineering', phone: '+605-368-8000 ext. 8210', email: 'azrin@utp.edu.my' } },
+    { name: '2024 Petroleum Engineering Field Trip', progress: 100, focal: { name: 'Dr. Mohd Azrin', position: 'Head, Petroleum Engineering', phone: '+605-368-8000 ext. 8210', email: 'azrin@utp.edu.my' } },
+    { name: '2023 Industry-Linked Curriculum Refresh', progress: 100, focal: { name: 'Dr. Mohd Azrin', position: 'Head, Petroleum Engineering', phone: '+605-368-8000 ext. 8210', email: 'azrin@utp.edu.my' } },
+  ],
+  'Student Affairs': [
+    { name: 'Student Wellness & Counselling Fund', progress: 55, focal: { name: 'Ms. Lim Wei Ming', position: 'Director, Student Affairs', phone: '+605-368-8000 ext. 8601', email: 'weiming.lim@utp.edu.my' } },
+    { name: '2025 Cultural Diversity Festival', progress: 100, focal: { name: 'Ms. Lim Wei Ming', position: 'Director, Student Affairs', phone: '+605-368-8000 ext. 8601', email: 'weiming.lim@utp.edu.my' } },
+    { name: '2024 Alumni Homecoming Gala Fund', progress: 100, focal: { name: 'Ms. Lim Wei Ming', position: 'Director, Student Affairs', phone: '+605-368-8000 ext. 8601', email: 'weiming.lim@utp.edu.my' } },
+    { name: '2023 Wellness Peer Support Pilot', progress: 100, focal: { name: 'Ms. Lim Wei Ming', position: 'Director, Student Affairs', phone: '+605-368-8000 ext. 8601', email: 'weiming.lim@utp.edu.my' } },
+  ],
+  'Grants': [
+    { name: 'Faculty Research Grant Pool', progress: 42, focal: { name: 'Dr. Tan Boon Kiat', position: 'Research Grant Coordinator', phone: '+605-368-8000 ext. 8405', email: 'boon.kiat@utp.edu.my' } },
+    { name: '2024 Women in STEM Conference Sponsorship', progress: 100, focal: { name: 'Dr. Tan Boon Kiat', position: 'Research Grant Coordinator', phone: '+605-368-8000 ext. 8405', email: 'boon.kiat@utp.edu.my' } },
+    { name: '2022 Early-Career Research Seed Grants', progress: 100, focal: { name: 'Dr. Tan Boon Kiat', position: 'Research Grant Coordinator', phone: '+605-368-8000 ext. 8405', email: 'boon.kiat@utp.edu.my' } },
+  ],
+  'Library': [
+    { name: 'Library Digital Transformation', progress: 28, focal: { name: 'Ms. Siti Aminah', position: 'University Librarian', phone: '+605-368-8000 ext. 8701', email: 'siti.aminah@utp.edu.my' } },
+    { name: '2025 Library Modernisation Drive', progress: 100, focal: { name: 'Ms. Siti Aminah', position: 'University Librarian', phone: '+605-368-8000 ext. 8701', email: 'siti.aminah@utp.edu.my' } },
+    { name: '2022 Library Rare Archives Digitisation', progress: 100, focal: { name: 'Ms. Siti Aminah', position: 'University Librarian', phone: '+605-368-8000 ext. 8701', email: 'siti.aminah@utp.edu.my' } },
+  ],
+  'Capital Projects': [
+    { name: 'New Research Laboratory Building', progress: 15, focal: { name: 'Ir. Hassan bin Othman', position: 'Director, Facilities & Capital Projects', phone: '+605-368-8000 ext. 8801', email: 'hassan.othman@utp.edu.my' } },
+    { name: '2022 Capital Lab Refurbishment', progress: 100, focal: { name: 'Ir. Hassan bin Othman', position: 'Director, Facilities & Capital Projects', phone: '+605-368-8000 ext. 8801', email: 'hassan.othman@utp.edu.my' } },
+  ],
 };
 
 function FocalPersonCard({ focal }: { focal: FocalPerson }) {

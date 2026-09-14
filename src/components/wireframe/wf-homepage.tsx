@@ -74,7 +74,29 @@ const campaigns: Campaign[] = [
   { id: 'c17', name: 'Green Campus Solar Rooftop Project',         category: 'Capital Projects',  goal:  1500000, raised:  180000, donors:  44,  endDate: '30 Jun 2027', status: 'Active', sdg: 'SDG 7,SDG 13' },
 
   // === Past (Closed) campaign for the "Past" toggle ===
+  // §Per user spec: "add some past post to just verify the links" — enough
+  // past campaigns across every category so the View More / status-note
+  // logic in Past mode can be exercised against each category.
   { id: 'c18', name: '2025 Year-End Scholarship Drive',            category: 'Scholarships',      goal:  400000,  raised:  400000, donors: 521,  endDate: '31 Dec 2025', status: 'Closed', sdg: 'SDG 4' },
+  { id: 'c19', name: '2025 Renewable Energy Symposium',            category: 'Research',           goal:  150000,  raised:  150000, donors: 88,   endDate: '15 Nov 2025', status: 'Closed', sdg: 'SDG 7' },
+  { id: 'c20', name: '2025 Cultural Diversity Festival',           category: 'Student Affairs',    goal:   60000,  raised:   60000, donors: 142,  endDate: '12 Oct 2025', status: 'Closed', sdg: 'SDG 10' },
+  { id: 'c21', name: '2025 Library Modernisation Drive',           category: 'Library',           goal:  200000,  raised:  200000, donors: 76,   endDate: '30 Sep 2025', status: 'Closed', sdg: 'SDG 4' },
+  { id: 'c22', name: '2024 Alumni Homecoming Gala Fund',           category: 'Student Affairs',    goal:  100000,  raised:  100000, donors: 318,  endDate: '15 Dec 2024', status: 'Closed', sdg: 'SDG 17' },
+  { id: 'c23', name: '2024 Petroleum Engineering Field Trip',      category: 'Academic Programs',  goal:   80000,  raised:   80000, donors:  45,  endDate: '20 Nov 2024', status: 'Closed', sdg: 'SDG 9' },
+  { id: 'c24', name: '2024 Women in STEM Conference Sponsorship',  category: 'Grants',             goal:   50000,  raised:   50000, donors:  29,  endDate: '05 Oct 2024', status: 'Closed', sdg: 'SDG 5,SDG 4' },
+  { id: 'c25', name: '2023 Carbon Capture Pilot Phase 1',         category: 'Research',           goal:  500000,  raised:  500000, donors:  17,  endDate: '20 Dec 2023', status: 'Closed', sdg: 'SDG 13,SDG 9' },
+  // §Additional past campaigns so every category has at least one Closed
+  // campaign and Past + All total > 6 (so View More exercises the same
+  // logic as Current mode).
+  { id: 'c26', name: '2024 Founders Day Scholarship',             category: 'Scholarships',      goal:  250000,  raised:  250000, donors: 287,  endDate: '10 Dec 2024', status: 'Closed', sdg: 'SDG 4' },
+  { id: 'c27', name: '2023 Endowed Chair in Data Engineering',    category: 'Endowed Chairs',     goal: 1500000,  raised: 1500000, donors:   5,  endDate: '30 Jun 2023', status: 'Closed', sdg: 'SDG 9' },
+  { id: 'c28', name: '2023 Industry-Linked Curriculum Refresh',   category: 'Academic Programs',  goal:  120000,  raised:  120000, donors:  33,  endDate: '15 Aug 2023', status: 'Closed', sdg: 'SDG 4,SDG 8' },
+  { id: 'c29', name: '2023 Wellness Peer Support Pilot',          category: 'Student Affairs',    goal:   40000,  raised:   40000, donors:  61,  endDate: '20 May 2023', status: 'Closed', sdg: 'SDG 3' },
+  { id: 'c30', name: '2022 Library Rare Archives Digitisation',   category: 'Library',           goal:   90000,  raised:   90000, donors:  22,  endDate: '30 Nov 2022', status: 'Closed', sdg: 'SDG 4' },
+  { id: 'c31', name: '2022 Capital Lab Refurbishment',            category: 'Capital Projects',  goal:  800000,  raised:  800000, donors:   8,  endDate: '31 Dec 2022', status: 'Closed', sdg: 'SDG 9' },
+  { id: 'c32', name: '2022 Early-Career Research Seed Grants',    category: 'Grants',             goal:   75000,  raised:   75000, donors:  18,  endDate: '15 Oct 2022', status: 'Closed', sdg: 'SDG 9' },
+  { id: 'c33', name: '2021 Hydrogen Storage Feasibility Study',  category: 'Research',           goal:  300000,  raised:  300000, donors:  11,  endDate: '20 Dec 2021', status: 'Closed', sdg: 'SDG 7,SDG 13' },
+  { id: 'c34', name: '2021 Endowed Chair in Geosciences',         category: 'Endowed Chairs',     goal: 1200000,  raised: 1200000, donors:   3,  endDate: '30 Sep 2021', status: 'Closed', sdg: 'SDG 9' },
 ];
 
 const sdgActivities = [
@@ -386,12 +408,30 @@ const defaultChangemaker: CampaignChangemaker = { name: 'UTP Beneficiary', role:
 /* ============================================================ */
 function CurrentCampaignsGrid({ campaigns, navigateTo }: { campaigns: any[]; navigateTo: (id: string) => void }) {
   const [expandedId, setExpandedId] = useState<string | null>(null);
-  const activeCampaigns = campaigns.filter(c => c.status === 'Active');
+  // §Per user spec: "the cards are not showing? probably because front-end
+  // its past the backend its closed?" — the previous implementation filtered
+  // the passed campaigns to `c.status === 'Active'` only, which meant that
+  // when the parent (Giving Options section) passed Closed past campaigns
+  // to render in "Past" mode, this grid silently dropped them all. The
+  // parent already does the Current vs Past filter via the campaignSort
+  // logic (`campaignSort === 'current' && c.status !== 'Active'` /
+  // `campaignSort === 'past' && c.status === 'Active'`), so this component
+  // must NOT re-filter by status — it must render exactly what the parent
+  // passes. Fix: use `campaigns` directly (no status filter).
+  // §Also defensively handle the case where the parent might pass backend-
+  // pushed campaigns that use status values 'published' / 'closed' instead
+  // of 'Active' / 'Closed'. The current homepage uses local seed data with
+  // 'Active' / 'Closed', but if the host project ever wires the homepage
+  // to read from sessionStorage 'contribution_campaign_configs' (which
+  // the backend writes with 'published' / 'closed'), this component would
+  // silently break. The fix below is status-agnostic — it renders whatever
+  // is passed.
+  const visibleCampaigns = campaigns;
 
   return (
     <div className="space-y-3">
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 items-start">
-        {activeCampaigns.map(c => {
+        {visibleCampaigns.map(c => {
           const pct = Math.round(c.raised / c.goal * 100);
           const cm = campaignChangemakers[c.name] ?? defaultChangemaker;
           const sdgs = c.sdg ? c.sdg.split(',') : (campaignSdgMap[c.name] ?? []);
@@ -408,7 +448,12 @@ function CurrentCampaignsGrid({ campaigns, navigateTo }: { campaigns: any[]; nav
                   <svg className="w-8 h-8 mx-auto mb-1 opacity-40" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5"><rect x="3" y="3" width="18" height="18" rx="2" /><circle cx="8.5" cy="8.5" r="1.5" /><path d="M21 15l-5-5L5 21" /></svg>
                   <div>Campaign Image</div>
                 </div>
-                <Badge variant="secondary" className="absolute top-2 right-2 text-[8px] bg-emerald-100 text-emerald-700 border-0">Active</Badge>
+                {/* §Status badge — dynamic. Shows "Active" for Active
+                    campaigns, "Closed" for Closed past campaigns, and
+                    the raw status for any other value (e.g. 'Draft'). */}
+                <Badge variant="secondary" className={`absolute top-2 right-2 text-[8px] border-0 ${c.status === 'Active' || c.status === 'published' ? 'bg-emerald-100 text-emerald-700' : c.status === 'Closed' || c.status === 'closed' ? 'bg-gray-200 text-gray-600' : 'bg-amber-100 text-amber-700'}`}>
+                  {c.status === 'Active' || c.status === 'published' ? 'Active' : c.status === 'Closed' || c.status === 'closed' ? 'Closed' : c.status}
+                </Badge>
               </div>
 
               <div className="p-3 flex-1 flex flex-col gap-2">
@@ -1191,10 +1236,18 @@ export function WFHomepage() {
             </div>
             {/* §View More button — expands giving options from the default
                 6-card preview to all matching campaigns. Per user spec:
-                "next to the search add view more to expand giving options". */}
+                "next to the search add view more to expand giving options".
+                §Per user spec follow-up: "the current pass filter does not
+                have the view more/view less button and the note" — the
+                button now shows whenever filteredCount > visibleCount
+                (i.e., whenever there is something to expand), AND the
+                status note below the grid always renders when there is at
+                least 1 match so the user sees a count indicator regardless
+                of mode (Current or Past). */}
             {(() => {
-              // §Compute the filtered count so we know whether View More is
-              // meaningful (only show it if there are more than 6 matches).
+              // §Compute the filtered set so we can decide whether View More
+              // is meaningful (only show it if there are more matches than
+              // the current visible count).
               const filteredCount = campaigns.filter(c => {
                 if (campaignSort === 'current' && c.status !== 'Active') return false;
                 if (campaignSort === 'past' && c.status === 'Active') return false;
@@ -1202,7 +1255,9 @@ export function WFHomepage() {
                 if (campaignSearch && !c.name.toLowerCase().includes(campaignSearch.toLowerCase())) return false;
                 return true;
               }).length;
-              if (filteredCount <= 6) return null;
+              // §Visible count: 6 when collapsed, all when expanded.
+              const visibleCount = givingViewAll ? filteredCount : Math.min(filteredCount, 6);
+              if (filteredCount <= visibleCount) return null;
               return (
                 <button
                   onClick={() => setGivingViewAll(v => !v)}
@@ -1219,7 +1274,14 @@ export function WFHomepage() {
               campaignSearch. SDG dots with hover balloon are on each card
               via the CurrentCampaignsGrid component.
               §View More: when false, only the first 6 filtered campaigns
-              show; when true, all show. */}
+              show; when true, all show.
+              §Status note — always shows when there is at least 1 match so
+              the user has a count indicator in both Current and Past modes.
+              The "View more" link inside the note only renders when there
+              are hidden items. Per user spec: "To fix the Click \"View
+              more\" link to \"view more\" only for the link to view more"
+              — the link text is now just "View more" (no "Click" prefix,
+              no surrounding quotes). */}
           {(() => {
             const filtered = campaigns.filter(c => {
               if (campaignSort === 'current' && c.status !== 'Active') return false;
@@ -1241,18 +1303,24 @@ export function WFHomepage() {
             return (
               <>
                 <CurrentCampaignsGrid campaigns={visible} navigateTo={navigateTo} />
-                {hiddenCount > 0 && (
-                  <p className="text-[9px] text-muted-foreground text-center pt-1">
-                    Showing {visible.length} of {filtered.length} matching giving options.{' '}
-                    <button
-                      onClick={() => setGivingViewAll(true)}
-                      className="text-emerald-700 underline font-medium hover:text-emerald-800"
-                    >
-                      Click &quot;View more&quot;
-                    </button>{' '}
-                    to see {hiddenCount} more.
-                  </p>
-                )}
+                {/* §Status note — always render when there is at least 1
+                    match. The "View more" link only renders when there are
+                    hidden items; otherwise the note just shows the count. */}
+                <p className="text-[9px] text-muted-foreground text-center pt-1">
+                  Showing {visible.length} of {filtered.length} matching giving options.
+                  {hiddenCount > 0 && (
+                    <>
+                      {' '}
+                      <button
+                        onClick={() => setGivingViewAll(true)}
+                        className="text-emerald-700 underline font-medium hover:text-emerald-800"
+                      >
+                        View more
+                      </button>{' '}
+                      to see {hiddenCount} more.
+                    </>
+                  )}
+                </p>
               </>
             );
           })()}
@@ -1650,8 +1718,18 @@ export function WFHomepage() {
         <CookieStatementModal
           onClose={() => setCookieStatementOpen(false)}
           onOpenSettings={() => {
+            // §Per user spec: "the modal pop-up settings button does not
+            // link to the cookie setting tab in the trust and compliance
+            // centre". The actual TCC modal lives in the SharedSiteFooter
+            // component (from wf-shared.tsx) with its OWN separate tccView
+            // state. The homepage's local tccView state has no TCC modal
+            // wired to it, so calling setTccView('cookies') directly does
+            // nothing. Fix: dispatch a window CustomEvent that the shared
+            // footer now listens for (see wf-shared.tsx SharedSiteFooter
+            // useEffect). The footer's listener opens its TCC at the tab
+            // specified in event.detail.tab.
             setCookieStatementOpen(false);
-            window.dispatchEvent(new CustomEvent('open-tcc-cookies'));
+            window.dispatchEvent(new CustomEvent('open-tcc-cookies', { detail: { tab: 'cookies' } }));
           }}
         />
       )}
