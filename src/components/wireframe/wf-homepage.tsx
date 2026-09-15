@@ -1246,8 +1246,17 @@ export function WFHomepage() {
                 of mode (Current or Past). */}
             {(() => {
               // §Compute the filtered set so we can decide whether View More
-              // is meaningful (only show it if there are more matches than
-              // the current visible count).
+              // is meaningful. Per user spec follow-up: "the current view
+              // more button in the homepage once clicked sort of disappears
+              // the show less is no longer there". The previous condition
+              // `filteredCount <= visibleCount` meant that when the user
+              // clicked View More (givingViewAll=true → visibleCount =
+              // filteredCount), the button disappeared, so the user had no
+              // way to collapse back to "View less". Fix: only hide the
+              // button when there's no point in having it (filteredCount ≤ 6,
+              // i.e., not enough to need expanding). When filteredCount > 6,
+              // keep the button visible at all times — its label toggles
+              // between "View more" (collapsed) and "View less" (expanded).
               const filteredCount = campaigns.filter(c => {
                 if (campaignSort === 'current' && c.status !== 'Active') return false;
                 if (campaignSort === 'past' && c.status === 'Active') return false;
@@ -1255,9 +1264,7 @@ export function WFHomepage() {
                 if (campaignSearch && !c.name.toLowerCase().includes(campaignSearch.toLowerCase())) return false;
                 return true;
               }).length;
-              // §Visible count: 6 when collapsed, all when expanded.
-              const visibleCount = givingViewAll ? filteredCount : Math.min(filteredCount, 6);
-              if (filteredCount <= visibleCount) return null;
+              if (filteredCount <= 6) return null;
               return (
                 <button
                   onClick={() => setGivingViewAll(v => !v)}
