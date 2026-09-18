@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -8,7 +8,35 @@ import { Input } from '@/components/ui/input';
 import { Progress } from '@/components/ui/progress';
 import { Textarea } from '@/components/ui/textarea';
 import { Separator } from '@/components/ui/separator';
-import { campaigns, donations } from '@/lib/wireframe-data';
+
+/* ============================================================ */
+/* LOCAL SEED DATA                                              */
+/* §Replaces `import { campaigns, donations } from              */
+/* '@/lib/wireframe-data'`. The wireframe-data module is part  */
+/* of the host Next.js project; when this file is dropped in,   */
+/* you can switch back to the import if you want a single       */
+/* source of truth. For the standalone wireframe preview, the   */
+/* local arrays below keep the page self-contained.             */
+/* ============================================================ */
+interface Campaign { id: string; name: string; category: string; goal: number; raised: number; donors: number; endDate: string; status: 'Active' | 'Completed'; }
+interface Donation { id: string; donor: string; amount: number; status: 'Confirmed' | 'Pending Finance' | 'Failed' | 'Refunded'; }
+
+const campaigns: Campaign[] = [
+  { id: 'C001', name: 'Endowed Chair in AI & Data Science',   category: 'Endowed Chairs',    goal: 2500000, raised: 1800000, donors: 12,  endDate: '31 Jul 2027', status: 'Active' },
+  { id: 'C002', name: 'Student Emergency Fund',               category: 'Student Affairs',   goal:  200000, raised:  110000, donors: 156, endDate: '31 Dec 2026', status: 'Active' },
+  { id: 'C003', name: 'Green Campus Research Initiative',     category: 'Research',          goal:  500000, raised:  250000, donors: 41,  endDate: '31 Dec 2027', status: 'Active' },
+  { id: 'C004', name: 'Library Digital Transformation',        category: 'Library',          goal:  400000, raised:  112000, donors: 38,  endDate: '31 Mar 2028', status: 'Active' },
+  { id: 'C005', name: 'Digital Futures Scholarship',          category: 'Scholarships',      goal:  500000, raised:  225000, donors: 412, endDate: '31 Dec 2026', status: 'Active' },
+  { id: 'C006', name: '2025 Year-End Scholarship Drive',       category: 'Scholarships',      goal:  400000, raised:  400000, donors: 521, endDate: '31 Dec 2025', status: 'Completed' },
+];
+
+const donations: Donation[] = [
+  { id: 'TXN-2026-00847', donor: 'Ahmad bin Ismail',  amount:  50000, status: 'Confirmed' },
+  { id: 'TXN-2026-00846', donor: 'Siti binti Rahman', amount:   5000, status: 'Confirmed' },
+  { id: 'TXN-2026-00845', donor: 'Lim Wei Ming',      amount:   1000, status: 'Confirmed' },
+  { id: 'TXN-2026-00844', donor: 'Priya Menon',       amount:  25000, status: 'Pending Finance' },
+  { id: 'TXN-2026-00843', donor: 'Tan Boon Kiat',     amount:  10000, status: 'Confirmed' },
+];
 
 const apiServices = [
   { name: 'Marketing Website', status: 'Operational', uptime: '99.98%', latency: '142ms', sparkline: [98, 99, 100, 99, 98, 100, 99, 100, 100, 99] },
@@ -28,6 +56,29 @@ export function WFAdminDashboard() {
   const [expandedApi, setExpandedApi] = useState<string | null>(null);
   const [digitOpen, setDigitOpen] = useState(false);
   const [aiChatOpen, setAiChatOpen] = useState(false);
+
+  // §Push uptime status to sessionStorage on mount so other backend pages
+  // (e.g. Donation Ledger's "Server Uptime & Payment Correlation" card)
+  // can read the same data. Per user spec: "Server Uptime & Payment
+  // Correlation this pull the main wf-admin-dashboard.tsx".
+  useEffect(() => {
+    try {
+      const overallUptime = '99.97%';
+      const apiLatency = '45ms';
+      const lastIncident = '14 days ago';
+      const allOperational = apiServices.every(s => s.status === 'Operational');
+      const activeAlerts = apiServices.filter(s => s.status !== 'Operational').length;
+      sessionStorage.setItem('admin_uptime_status', JSON.stringify({
+        services: apiServices,
+        overallUptime,
+        apiLatency,
+        lastIncident,
+        allOperational,
+        activeAlerts,
+        timestamp: new Date().toISOString(),
+      }));
+    } catch (e) {}
+  }, []);
   const [chatMessages, setChatMessages] = useState<
     { role: 'user' | 'assistant'; text: string }[]
   >([

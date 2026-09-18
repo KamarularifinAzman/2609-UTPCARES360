@@ -454,6 +454,20 @@ function CurrentCampaignsGrid({ campaigns, navigateTo }: { campaigns: any[]; nav
                 <Badge variant="secondary" className={`absolute top-2 right-2 text-[8px] border-0 ${c.status === 'Active' || c.status === 'published' ? 'bg-emerald-100 text-emerald-700' : c.status === 'Closed' || c.status === 'closed' ? 'bg-gray-200 text-gray-600' : 'bg-amber-100 text-amber-700'}`}>
                   {c.status === 'Active' || c.status === 'published' ? 'Active' : c.status === 'Closed' || c.status === 'closed' ? 'Closed' : c.status}
                 </Badge>
+                {/* §Year bookmark — only for past (Closed) campaigns. Per
+                    user spec: "in the past add a book mark to each card and
+                    that book mark is the year of the campaign instead of
+                    having the year in text in the title". A ribbon-style
+                    badge at the top-left corner showing the year extracted
+                    from the endDate. */}
+                {(c.status === 'Closed' || c.status === 'closed') && (() => {
+                  const yr = c.endDate ? c.endDate.split(' ').pop() : '';
+                  return yr ? (
+                    <div className="absolute top-0 left-0 bg-blue-600 text-white text-[9px] font-bold px-2 py-0.5 rounded-br-md shadow-sm" title={`Campaign year: ${yr}`}>
+                      {yr}
+                    </div>
+                  ) : null;
+                })()}
               </div>
 
               <div className="p-3 flex-1 flex flex-col gap-2">
@@ -480,8 +494,22 @@ function CurrentCampaignsGrid({ campaigns, navigateTo }: { campaigns: any[]; nav
                     card title to use 2 row of text with top aligned when long
                     text the title goes to two line if more than space it shows
                     ' ...' on click expand it shows the full length of title as
-                    to maintain aesthetics". */}
-                <h4 className={`text-xs font-semibold leading-snug min-h-[2.5rem] ${isExpanded ? '' : 'line-clamp-2'}`}>{c.name}</h4>
+                    to maintain aesthetics".
+                    §Per user spec follow-up: "in the past add a book mark to
+                    each card and that book mark is the year of the campaign
+                    instead of having the year in text in the title" — for
+                    past (Closed) campaigns whose title starts with a 4-digit
+                    year prefix (e.g. "2025 Year-End Scholarship Drive"), the
+                    leading "YYYY " is stripped from the displayed title
+                    because the year is now shown as a bookmark badge on the
+                    card image. */}
+                <h4 className={`text-xs font-semibold leading-snug min-h-[2.5rem] ${isExpanded ? '' : 'line-clamp-2'}`}>{(() => {
+                  const isClosed = c.status === 'Closed' || c.status === 'closed';
+                  if (isClosed && /^\d{4}\s+/.test(c.name)) {
+                    return c.name.replace(/^\d{4}\s+/, '');
+                  }
+                  return c.name;
+                })()}</h4>
 
                 {/* Progress */}
                 <div>
@@ -600,6 +628,13 @@ export function WFHomepage() {
   }, []);
   const [campaignSort, setCampaignSort] = useState<'current' | 'past'>('current');
   const [campaignSearch, setCampaignSearch] = useState('');
+  // §Year + Month filter — per user spec: "add the year month filter next to
+  // past and push the squeeze the search bar a bit". Applied to the campaign
+  // list based on the campaign's endDate (format "DD Mon YYYY"). When the
+  // user picks a year/month, only campaigns whose endDate falls in that
+  // year/month show. 'all' = no year/month filter.
+  const [campaignYearFilter, setCampaignYearFilter] = useState<string>('all');
+  const [campaignMonthFilter, setCampaignMonthFilter] = useState<string>('all');
   // §View More — when false, only the first 6 filtered campaigns show; when
   // true, all filtered campaigns show. Per user spec: "next to the search add
   // view more to expand giving options".
@@ -721,6 +756,27 @@ export function WFHomepage() {
     // ~5 seconds (5 pulses at ~1s each)
     langPulseTimer.current = setTimeout(() => setLangDisplayCode(null), 5000);
   };
+
+  // §Year/Month helpers — parse endDate ("DD Mon YYYY" e.g. "31 Dec 2026")
+  // into a numeric year + 0-indexed month. Used by the Giving Options
+  // year/month filter AND by the past-campaign year bookmark badge.
+  const MONTH_ABBR = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+  function getYearFromEndDate(endDate: string): number {
+    if (!endDate) return 0;
+    const parts = endDate.split(' ');
+    const y = Number(parts[parts.length - 1]);
+    return isNaN(y) ? 0 : y;
+  }
+  function getMonthFromEndDate(endDate: string): number {
+    if (!endDate) return -1;
+    const parts = endDate.split(' ');
+    if (parts.length < 2) return -1;
+    const m = MONTH_ABBR.indexOf(parts[parts.length - 2]);
+    return m; // 0-indexed, or -1 if not found
+  }
+  // §Available years — computed from the campaigns list so the year
+  // dropdown only shows years that actually exist in the data.
+  const availableCampaignYears = Array.from(new Set(campaigns.map(c => getYearFromEndDate(c.endDate)))).filter(y => y > 0).sort((a, b) => b - a);
 
   // Calendar — extended to August → November (4-month view window)
   // Anchor year is 2026. Aug=7, Sep=8, Oct=9, Nov=10.
@@ -1212,7 +1268,17 @@ export function WFHomepage() {
             </button>
           </div>
 
-          {/* §Status + Search + View More row */}
+          {/* §Status + (Past only: Year + Month) + Search + View More row.
+              §Per user spec follow-up: "for current there should not be any
+              button next to it for years and months. just the search to width
+              and the view more and view less. for past keep it 5 years.
+              stretch the search bar to width of screen or adjust a bit
+              instead of fix".
+              - Current mode: only Current/Past select + search (flex-1, full
+                width) + View More button. No Year/Month dropdowns.
+              - Past mode: Current/Past select + Year dropdown (limited to 5
+                most recent past years) + Month dropdown + search (flex-1)
+                + View More button. */}
           <div className="flex items-center gap-2 flex-wrap">
             <div className="flex items-center gap-1">
               <select
@@ -1224,6 +1290,36 @@ export function WFHomepage() {
                 <option value="past">Past</option>
               </select>
             </div>
+            {/* §Year filter — only in Past mode. Limited to 5 most recent
+                past years per user spec: "for past keep it 5 years". */}
+            {campaignSort === 'past' && (
+              <select
+                value={campaignYearFilter}
+                onChange={e => setCampaignYearFilter(e.target.value)}
+                className="h-7 text-[10px] border rounded-md px-2 bg-white"
+              >
+                <option value="all">All Years</option>
+                {availableCampaignYears.filter(y => y < 2026).slice(0, 5).map(y => (
+                  <option key={y} value={String(y)}>{y}</option>
+                ))}
+              </select>
+            )}
+            {/* §Month filter — only in Past mode. */}
+            {campaignSort === 'past' && (
+              <select
+                value={campaignMonthFilter}
+                onChange={e => setCampaignMonthFilter(e.target.value)}
+                className="h-7 text-[10px] border rounded-md px-2 bg-white"
+              >
+                <option value="all">All Months</option>
+                {MONTH_NAMES.map((m, i) => (
+                  <option key={i} value={String(i)}>{m}</option>
+                ))}
+              </select>
+            )}
+            {/* §Search bar — stretched to fill remaining width (flex-1, no
+                max-w cap) per user spec: "stretch the search bar to width of
+                screen or adjust a bit instead of fix". */}
             <div className="relative flex-1 min-w-[120px]">
               <svg className="w-3.5 h-3.5 text-muted-foreground absolute left-2 top-1.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="11" cy="11" r="8" /><path d="M21 21l-4.35-4.35" /></svg>
               <Input
@@ -1262,6 +1358,11 @@ export function WFHomepage() {
                 if (campaignSort === 'past' && c.status === 'Active') return false;
                 if (selectedCatFilters.length > 0 && !selectedCatFilters.includes(c.category)) return false;
                 if (campaignSearch && !c.name.toLowerCase().includes(campaignSearch.toLowerCase())) return false;
+                // §Year + Month filter — per user spec: "add the year month
+                // filter next to past". Applied to both Current and Past modes
+                // based on the campaign's endDate.
+                if (campaignYearFilter !== 'all' && String(getYearFromEndDate(c.endDate)) !== campaignYearFilter) return false;
+                if (campaignMonthFilter !== 'all' && String(getMonthFromEndDate(c.endDate)) !== campaignMonthFilter) return false;
                 return true;
               }).length;
               if (filteredCount <= 6) return null;
@@ -1295,6 +1396,10 @@ export function WFHomepage() {
               if (campaignSort === 'past' && c.status === 'Active') return false;
               if (selectedCatFilters.length > 0 && !selectedCatFilters.includes(c.category)) return false;
               if (campaignSearch && !c.name.toLowerCase().includes(campaignSearch.toLowerCase())) return false;
+              // §Year + Month filter — same logic as the View More button's
+              // filteredCount above.
+              if (campaignYearFilter !== 'all' && String(getYearFromEndDate(c.endDate)) !== campaignYearFilter) return false;
+              if (campaignMonthFilter !== 'all' && String(getMonthFromEndDate(c.endDate)) !== campaignMonthFilter) return false;
               return true;
             });
             if (filtered.length === 0) {

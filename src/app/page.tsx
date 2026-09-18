@@ -7,7 +7,6 @@ import { Separator } from '@/components/ui/separator';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import {
-  LayoutDashboard,
   Globe,
   Heart,
   Target,
@@ -23,6 +22,7 @@ import {
   FileText,
   Moon, // zakat icon
   Gift, // yutp / foundation icon
+  Headset, // executive dashboard icon
 } from 'lucide-react';
 
 import { WFHomepage } from '@/components/wireframe/wf-homepage';
@@ -31,13 +31,13 @@ import { WFCampaignDetail } from '@/components/wireframe/wf-campaign-detail';
 import { WFAlumniPortal } from '@/components/wireframe/wf-alumni-portal';
 import { WFTazu } from '@/components/wireframe/wf-tazu';
 import { WFYutp } from '@/components/wireframe/wf-yutp';
-import { WFAdminDashboard } from '@/components/wireframe/wf-admin-dashboard';
 import { WFDonationLedger } from '@/components/wireframe/wf-donation-ledger';
 import { WFCRMKanban } from '@/components/wireframe/wf-crm-kanban';
 import { WFCRMTools } from '@/components/wireframe/wf-crm-tools';
 import { WFReports } from '@/components/wireframe/wf-reports';
 import { WFCompliance } from '@/components/wireframe/wf-compliance';
 import { WFContributionBackend } from '@/components/wireframe/wf-contribution-backend';
+import { WFStaffDashboard } from '@/components/wireframe/wf-staff-dashboard';
 
 // Shared navigation context so child components can navigate between screens
 interface NavContextType {
@@ -64,8 +64,11 @@ const screens: Screen[] = [
   { id: 'yutp', label: 'Yayasan UTP (YUTP) Portal', group: 'frontend', icon: Gift, component: WFYutp, refTags: 'YUTP · Foundation · Scholarships · Research' },
   { id: 'campaign', label: 'Campaign Detail Page', group: 'frontend', icon: Target, component: WFCampaignDetail, refTags: 'GC009 · GC012 · DP002' },
   { id: 'alumni', label: 'Alumni Portal', group: 'frontend', icon: Users, component: WFAlumniPortal, refTags: 'BR011-1 to BR011-11' },
-  { id: 'dashboard', label: 'Admin Dashboard', group: 'backend', icon: LayoutDashboard, component: WFAdminDashboard, refTags: 'GC002 · GC007 · GC012 · DP002 · DP003' },
-  { id: 'ledger', label: 'Donation Ledger', group: 'backend', icon: Table2, component: WFDonationLedger, refTags: 'DP003 · GC005 · GC014 · GC015 · GC017' },
+  // §Admin Dashboard screen removed per spec — its content (KPI tiles,
+  // Campaign Performance Management table, Channel Attribution) is now
+  // merged into the Fund-Raising Ledger above the tabs.
+  { id: 'ledger', label: 'Fund-Raising Ledger', group: 'backend', icon: Table2, component: WFDonationLedger, refTags: 'DP003 · GC005 · GC012 · GC014 · GC015 · GC017' },
+  { id: 'staff-dashboard', label: 'Executive Dashboard', group: 'backend', icon: Headset, component: WFStaffDashboard, refTags: 'Executive Dashboard · Case Management · Reconciliation' },
   { id: 'kanban', label: 'Prospect CRM (Kanban)', group: 'backend', icon: Kanban, component: WFCRMKanban, refTags: 'DP004 · DP009 · C.3' },
   { id: 'crm-tools', label: 'CRM Tools (Clause/Memo/News)', group: 'backend', icon: Wrench, component: WFCRMTools, refTags: 'DP005 · DP006 · DP007 · DP010 · App B' },
   { id: 'reports', label: 'Reports & Analytics', group: 'backend', icon: BarChart3, component: WFReports, refTags: 'C.1 NPS · C.2 Freq · C.3 Pyramid' },
@@ -229,18 +232,10 @@ export default function Home() {
       {/* Sidebar — Desktop */}
       <aside className="hidden lg:flex flex-col w-72 border-r bg-card flex-shrink-0">
         <div className="p-4 border-b">
-          {/* Reverted UTP logo — standard site logo presentation (not favicon) */}
+          {/* UTP logo — inline SVG placeholder (no external image load → avoids
+              `webkit-masked-url` console error in sandboxed browsers) */}
           <div className="flex items-center gap-2">
-            <img
-              src="/logo.svg"
-              alt="UTP"
-              className="w-8 h-8"
-              onError={(e) => {
-                (e.target as HTMLImageElement).style.display = 'none';
-                (e.target as HTMLImageElement).nextElementSibling?.classList.remove('hidden');
-              }}
-            />
-            <div className="w-8 h-8 bg-emerald-600 rounded-md items-center justify-center hidden">
+            <div className="w-8 h-8 bg-emerald-600 rounded-md flex items-center justify-center flex-shrink-0">
               <FileText className="w-4 h-4 text-white" />
             </div>
             <div>
@@ -349,20 +344,11 @@ export default function Home() {
         {/* Header — Reverted: standard UTP logo on left, hamburger on right (per screenshot) */}
         <header className="sticky top-0 z-40 border-b bg-card/95 backdrop-blur-sm">
           <div className="flex items-center justify-between px-4 py-3">
-            {/* LEFT: UTP site logo + screen title — reverted to standard presentation */}
+            {/* LEFT: UTP site logo + screen title — inline SVG placeholder (no
+                external image load → avoids `webkit-masked-url` console error) */}
             <div className="flex items-center gap-3">
-              {/* Reverted UTP site logo — visible on all viewports (not the favicon-only change) */}
               <div className="flex items-center gap-2">
-                <img
-                  src="/logo.svg"
-                  alt="Universiti Teknologi PETRONAS"
-                  className="h-7 w-auto"
-                  onError={(e) => {
-                    (e.target as HTMLImageElement).style.display = 'none';
-                    (e.target as HTMLImageElement).nextElementSibling?.classList.remove('hidden');
-                  }}
-                />
-                <span className="w-16 h-7 bg-muted rounded flex items-center justify-center text-[9px] text-muted-foreground font-medium hidden">UTP Logo</span>
+                <div className="w-16 h-7 bg-muted rounded flex items-center justify-center text-[9px] text-muted-foreground font-medium">UTP Logo</div>
               </div>
               <Separator orientation="vertical" className="h-6 hidden md:block" />
               <div className="hidden md:flex items-center gap-2">
