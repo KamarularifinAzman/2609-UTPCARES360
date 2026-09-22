@@ -482,12 +482,25 @@ export function WFCompliance() {
                 </div>
                 <div className="p-2 border-b">
                   <div className="text-[10px] text-muted-foreground px-1 pb-1">Navigate to</div>
-                  <button onClick={()=>navigateTo('ledger')} className="w-full text-left px-2 py-1.5 hover:bg-muted/30 text-[11px] rounded flex items-center gap-1.5"><svg className="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><rect x="3" y="3" width="18" height="18" rx="2"/></svg>Fund-Raising Ledger</button>
-                  <button onClick={()=>navigateTo('contribution-backend')} className="w-full text-left px-2 py-1.5 hover:bg-muted/30 text-[11px] rounded flex items-center gap-1.5"><svg className="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M9 8h6"/></svg>Contribution Management</button>
-                  <button onClick={()=>navigateTo('reports')} className="w-full text-left px-2 py-1.5 hover:bg-muted/30 text-[11px] rounded flex items-center gap-1.5"><svg className="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><polyline points="3 17 9 11 13 15 21 7"/></svg>Reports & Analytics</button>
-                  <button onClick={()=>navigateTo('account-management')} className="w-full text-left px-2 py-1.5 hover:bg-muted/30 text-[11px] rounded flex items-center gap-1.5"><svg className="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/></svg>Account Management</button>
-                  {/* §Audit Log — nested in the gear dropdown. Per user spec: "the nested is in the gear." */}
-                  <button onClick={()=>navigateTo('ledger')} className="w-full text-left px-2 py-1.5 hover:bg-muted/30 text-[11px] rounded flex items-center gap-1.5 pl-5"><svg className="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>↳ Audit Log</button>
+                  <div className="space-y-0.5">
+                    <button onClick={()=>navigateTo('ledger')} className="w-full text-left px-2 py-1.5 hover:bg-muted/30 text-[11px] rounded flex items-center gap-1.5"><svg className="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><rect x="3" y="3" width="18" height="18" rx="2"/></svg>Fund-Raising Ledger</button>
+                    {/* §Audit Log — nested under Fund-Raising Ledger */}
+                    <button onClick={()=>navigateTo('ledger')} className="w-full text-left px-2 py-1.5 hover:bg-muted/30 text-[11px] rounded flex items-center gap-1.5 pl-5">↳ Audit Log</button>
+                    <button onClick={()=>navigateTo('contribution-backend')} className="w-full text-left px-2 py-1.5 hover:bg-muted/30 text-[11px] rounded flex items-center gap-1.5"><svg className="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><rect x="3" y="3" width="18" height="18" rx="2"/></svg>Contribution Management</button>
+                    {/* §Current page — Compliance & Data Governance (with bookmark) */}
+                    <div className="flex items-center gap-0 text-[11px]">
+                      <span className="w-1 h-6 bg-blue-500 rounded-l-sm flex-shrink-0"/>
+                      <span className="w-full px-2 py-1.5 bg-blue-50 rounded-r flex items-center gap-1.5"><svg className="w-3 h-3 text-blue-600" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>Compliance & Data Governance<Badge variant="outline" className="text-[8px] ml-auto border-blue-300 text-blue-700 bg-blue-50">here</Badge></span>
+                    </div>
+                    <button onClick={()=>navigateTo('reports')} className="w-full text-left px-2 py-1.5 hover:bg-muted/30 text-[11px] rounded flex items-center gap-1.5"><svg className="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><polyline points="3 17 9 11 13 15 21 7"/></svg>Reports & Analytics</button>
+                    <button onClick={()=>navigateTo('account-management')} className="w-full text-left px-2 py-1.5 hover:bg-muted/30 text-[11px] rounded flex items-center gap-1.5"><svg className="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/></svg>Account Management</button>
+                  </div>
+                </div>
+                {/* §Log out */}
+                <div className="p-2">
+                  <button onClick={()=>{ setGearMenuOpen(false); alert('Wireframe: Log out.'); }} className="w-full text-left px-2 py-1.5 hover:bg-red-50 text-[11px] rounded flex items-center gap-1.5 text-red-600">
+                    <svg className="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>Log out
+                  </button>
                 </div>
               </div>
             )}

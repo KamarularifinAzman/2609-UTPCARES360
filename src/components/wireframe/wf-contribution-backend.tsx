@@ -8,7 +8,8 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Separator } from '@/components/ui/separator';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { SharedSiteNav, SharedSiteFooter as SharedSiteFooterImpl } from '@/components/wireframe/wf-shared';
+import { useNav } from '@/app/page';
+// §SharedSiteNav removed — replaced by the standardized backend header.
 
 // §SDG goal list — all 17 UN Sustainable Development Goals with official
 // colours. Used in the campaign edit form's multi-select.
@@ -402,6 +403,8 @@ const initialNotices: NoticeRecord[] = [
 /* ============================================================ */
 
 export function WFContributionBackend() {
+  const { navigateTo } = useNav();
+  const [gearMenuOpen, setGearMenuOpen] = useState(false);
   // ── Category min amounts ──
   const [categoryConfigs, setCategoryConfigs] = useState<CategoryMinConfig[]>(initialCategoryConfigs);
   const [categoryDirty, setCategoryDirty] = useState(false);
@@ -425,13 +428,67 @@ export function WFContributionBackend() {
   // ── Emails & Notices ── (managed inside their own sub-components for simplicity)
 
   return (
-    <div className="space-y-6">
-      <div className="flex items-center gap-3 mb-6 flex-wrap">
-        <Badge variant="outline" className="text-xs font-mono">BACKEND</Badge>
-        <h2 className="text-lg font-semibold text-foreground">Contribution Management</h2>
-        <Badge variant="secondary" className="text-xs">Campaigns · Categories · Focal · Changemakers · Emails · Notices</Badge>
+    <div className="space-y-4">
+      {/* §Standardized top navigation header — same pattern as the
+          Fund-Raising Ledger. Per user spec: "standardise the header
+          back-end form donation-ledger to the all backend page." This
+          replaces the old front-end header (SharedSiteNav) which was
+          inherited from the front-end layout. */}
+      <div className="flex items-center gap-3 flex-wrap border rounded-lg p-3 bg-card">
+        <Badge variant="outline" className="text-xs font-mono bg-amber-50 border-amber-300 text-amber-700">BACK-END</Badge>
+        <h2 className="text-lg font-semibold text-foreground flex items-center gap-2">Contribution Management</h2>
+        <div className="flex items-center gap-2 min-w-0">
+          <svg className="w-4 h-4 text-red-700 flex-shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 11v2a4 4 0 0 1-4 4H3"/></svg>
+          <span className="text-[12px] font-semibold text-foreground">Good morning, Hassan Rahman</span>
+          <span className="text-[10px] font-mono text-muted-foreground hidden sm:inline">(admin-004 · Admin)</span>
+          <Badge variant="outline" className="text-[10px] bg-white inline-flex items-center gap-1 flex-shrink-0">
+            <span className="relative inline-flex items-center justify-center w-1.5 h-1.5">
+              <span className="absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75 animate-ping"/>
+              <span className="relative inline-flex rounded-full h-1 w-1 bg-emerald-500"/>
+            </span>
+            Online
+          </Badge>
+          <Badge variant="outline" className="text-[10px] bg-white flex-shrink-0 hidden md:inline-flex">
+            {new Date().toLocaleDateString('en-MY', { day: 'numeric', month: 'long', year: 'numeric' })}
+          </Badge>
+        </div>
+        <div className="ml-auto flex items-center gap-2">
+          {/* §Gear icon — standardized dropdown */}
+          <div className="relative">
+            <button type="button" onClick={()=>setGearMenuOpen(o=>!o)} className="p-1.5 border rounded-md hover:bg-muted/40 text-foreground" title="Account menu — navigate, audit log, log out">
+              <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h0a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h0a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v0a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+            </button>
+            {gearMenuOpen && (
+              <div className="absolute right-0 top-full mt-1 z-50 w-72 border rounded-md bg-white shadow-lg" onClick={()=>setGearMenuOpen(false)}>
+                <div className="p-3 border-b bg-muted/20">
+                  <div className="text-[12px] font-semibold">Hassan Rahman</div>
+                  <div className="text-[10px] text-muted-foreground font-mono mt-0.5">admin-004 · Admin</div>
+                </div>
+                <div className="p-2 border-b">
+                  <div className="text-[10px] text-muted-foreground px-1 pb-1">Navigate to</div>
+                  <div className="space-y-0.5">
+                    <button onClick={()=>navigateTo('ledger')} className="w-full text-left px-2 py-1.5 hover:bg-muted/30 text-[11px] rounded">Fund-Raising Ledger</button>
+                    <button onClick={()=>navigateTo('ledger')} className="w-full text-left px-2 py-1.5 hover:bg-muted/30 text-[11px] rounded pl-5">↳ Audit Log</button>
+                    {/* §Current page — Contribution Management (with bookmark) */}
+                    <div className="flex items-center gap-0 text-[11px]">
+                      <span className="w-1 h-6 bg-blue-500 rounded-l-sm flex-shrink-0"/>
+                      <span className="w-full px-2 py-1.5 bg-blue-50 rounded-r flex items-center gap-1.5">Contribution Management<Badge variant="outline" className="text-[8px] ml-auto border-blue-300 text-blue-700 bg-blue-50">here</Badge></span>
+                    </div>
+                    <button onClick={()=>navigateTo('compliance')} className="w-full text-left px-2 py-1.5 hover:bg-muted/30 text-[11px] rounded">Compliance & Data Governance</button>
+                    <button onClick={()=>navigateTo('reports')} className="w-full text-left px-2 py-1.5 hover:bg-muted/30 text-[11px] rounded">Reports & Analytics</button>
+                    <button onClick={()=>navigateTo('account-management')} className="w-full text-left px-2 py-1.5 hover:bg-muted/30 text-[11px] rounded">Account Management</button>
+                  </div>
+                </div>
+                <div className="p-2">
+                  <button onClick={()=>{ setGearMenuOpen(false); alert('Wireframe: Log out.'); }} className="w-full text-left px-2 py-1.5 hover:bg-red-50 text-[11px] rounded flex items-center gap-1.5 text-red-600">
+                    <svg className="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>Log out
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
       </div>
-      <SharedSiteNav activeScreen="contribution-backend" />
 
       <div className="flex items-center justify-between p-3 bg-amber-50/40 border border-amber-200 rounded-lg">
         <div className="flex items-center gap-2">
@@ -740,13 +797,16 @@ export function WFContributionBackend() {
 
         {/* ============================================================ */}
         {/* TAB 8 — ZAKAT CALCULATOR PRESETS                              */}
+        {/* §Per Task 6, also includes a "Nisab Rate Configuration"      */}
+        {/* section at the top of the ZakatCalcPresetsTab sub-component    */}
+        {/* for managing JAWHAR gold rates (Gold & Silver Zakat).          */}
         {/* ============================================================ */}
         <TabsContent value="zakat-calc" className="space-y-4">
           <Card className="border-dashed">
             <CardHeader className="pb-2">
               <CardTitle className="text-sm">Zakat Calculator Presets (KIRAAN ZAKAT PENDAPATAN)</CardTitle>
               <p className="text-[10px] text-muted-foreground">
-                Edit the default amounts and caps used in the donor-facing Zakat Calculator (sections A–I per JAWHAR / MAIPk formula). The calculator pyscript definition (formulas + per-child amounts + Zakat rate) is also editable here. Click <strong>Push refresh presets</strong> to write the current configuration to sessionStorage — the donor-facing calculator will reflect the new values on its next mount.
+                Configure both the Nisab Rate Configuration (JAWHAR gold rates for Gold &amp; Silver Zakat, pushed to the donor-facing Nisab calculator) AND the default amounts + caps used in the donor-facing Zakat Earnings Calculator (sections A–I per JAWHAR / MAIPk formula). The calculator pyscript definition (formulas + per-child amounts + Zakat rate) is also editable here. Click <strong>Save &amp; Push to Frontend</strong> (Nisab) or <strong>Push refresh presets</strong> (Zakat Earnings) to write the current configuration to sessionStorage — the donor-facing calculators will reflect the new values on their next mount.
               </p>
             </CardHeader>
             <CardContent className="space-y-4">
@@ -756,7 +816,7 @@ export function WFContributionBackend() {
         </TabsContent>
       </Tabs>
 
-      <SharedSiteFooterImpl />
+      {/* §SharedSiteFooter removed — backend pages don't use the front-end footer. */}
     </div>
   );
 }
@@ -1552,7 +1612,7 @@ function CurrentPriorityTab({ categories }: { categories: string[] }) {
             className="text-[10px] h-8 bg-emerald-600 hover:bg-emerald-700"
             onClick={pushRefresh}
           >
-            {justPushed ? '✓ Refresh pushed' : 'Push refresh selection'}
+            {justPushed ? ' Refresh pushed' : 'Push refresh selection'}
           </Button>
         </div>
       </div>
@@ -1652,6 +1712,135 @@ function ZakatCalcPresetsTab() {
     anakBawahPerChild: 2300, anakIPTPerChild: 2800,
   };
 
+  // §Nisab Rate Configuration (Task 6) — JAWHAR gold rates for the
+  // current Islamic month. The donor-facing Nisab Calculator (Gold &
+  // Silver Zakat sub-type on the contribution page) reads this snapshot
+  // from sessionStorage ('contribution_zakat_nisab_config') on mount.
+  // Falls back to the JAWHAR Safar 1448H sample data from the user spec.
+  const ISLAMIC_MONTHS = ['Muharram', 'Safar', 'Rabiulawal', 'Rabiulakhir', 'Jamadilawal', 'Jamadilakhir', 'Rejab', 'Syaaban', 'Ramadan', 'Syawal', 'Zulkaedah', 'Zulhijah'];
+  const DEFAULT_NISAB_RATES: number[] = [519.44, 525.50, 530.20, 528.75, 535.00, 540.10, 538.20, 545.30, 550.00, 548.50, 552.00, 558.40, 560.20, 555.80, 548.90, 544.30, 542.00, 538.50, 535.20, 540.80, 571.28];
+  const [nisabMonth, setNisabMonth] = useState('Safar');
+  const [nisabYear, setNisabYear] = useState('1448H');
+  const [nisabRates, setNisabRates] = useState<number[]>(() => {
+    try {
+      const raw = sessionStorage.getItem('contribution_zakat_nisab_config');
+      if (raw) {
+        const d = JSON.parse(raw);
+        if (d && Array.isArray(d.rates) && d.rates.length === 21) return d.rates.map((r: any) => Number(r) || 0);
+      }
+    } catch (e) {}
+    return DEFAULT_NISAB_RATES;
+  });
+  const [nisabDirty, setNisabDirty] = useState(false);
+  const [nisabJustPushed, setNisabJustPushed] = useState(false);
+
+  // §Auto-calculated Nisab fields (read-only). Recomputed on every render
+  // from the current nisabRates snapshot. Total = sum of 21 rates,
+  // Monthly Average = Total / 21, Nisab = Monthly Average × 85.
+  const nisabTotal = Number(nisabRates.reduce((s, r) => s + (Number(r) || 0), 0).toFixed(2));
+  const nisabLowest = nisabRates.length > 0 ? Math.min(...nisabRates.map(r => Number(r) || 0)) : 0;
+  const nisabHighest = nisabRates.length > 0 ? Math.max(...nisabRates.map(r => Number(r) || 0)) : 0;
+  const nisabTradingDays = nisabRates.length || 21;
+  const nisabAverage = nisabTradingDays > 0 ? Number((nisabTotal / nisabTradingDays).toFixed(2)) : 0;
+  const nisabThreshold = Number((nisabAverage * 85).toFixed(2));
+
+  const updateNisabRate = (idx: number, value: number) => {
+    setNisabRates(prev => prev.map((r, i) => i === idx ? Math.max(0, value) : r));
+    setNisabDirty(true);
+  };
+
+  // §Per Task 8 — excel-style editable table. Admin can add a new row
+  // at the bottom when a new trading day's rate comes in (instead of
+  // re-entering all 21 rows). Each row has a remove (×) button. The
+  // Total + Average + Nisab auto-recalculate live as rows change.
+  const addNisabRow = () => {
+    setNisabRates(prev => [...prev, 0]);
+    setNisabDirty(true);
+  };
+  const removeNisabRow = (idx: number) => {
+    setNisabRates(prev => prev.filter((_, i) => i !== idx));
+    setNisabDirty(true);
+  };
+
+  // §Save & Push to Frontend — writes the nisab config snapshot to
+  // sessionStorage so the donor-facing Nisab Calculator (Gold & Silver
+  // Zakat sub-type) reads it on its next mount.
+  const pushNisabConfig = () => {
+    try {
+      sessionStorage.setItem('contribution_zakat_nisab_config', JSON.stringify({
+        month: nisabMonth,
+        year: nisabYear,
+        rates: nisabRates,
+        total: nisabTotal,
+        lowest: nisabLowest,
+        highest: nisabHighest,
+        average: nisabAverage,
+        tradingDays: nisabTradingDays,
+        nisab: nisabThreshold,
+      }));
+    } catch (e) {}
+    setNisabDirty(false);
+    setNisabJustPushed(true);
+    setTimeout(() => setNisabJustPushed(false), 2500);
+  };
+
+  const resetNisabDefaults = () => {
+    if (!confirm('Reset the Nisab gold rates to the JAWHAR Safar 1448H sample defaults? This does NOT push the refresh — click "Save & Push to Frontend" afterwards to update the donor-facing Nisab calculator.')) return;
+    setNisabMonth('Safar');
+    setNisabYear('1448H');
+    setNisabRates(DEFAULT_NISAB_RATES);
+    setNisabDirty(true);
+  };
+
+  // §Fitrah Rate Configuration (Task 9) — drives the donor-facing
+  // Zakat Fitrah calculator on the contribution page. Three editable
+  // rates: basic (8.00), moderate (15.00), premium (25.00). Pushed to
+  // sessionStorage 'contribution_zakat_fitrah_rates' on Save. Falls
+  // back to the MAIS defaults if no entry exists.
+  const DEFAULT_FITRAH_RATES = { basic: 8.00, moderate: 15.00, premium: 25.00 };
+  const [fitrahRates, setFitrahRates] = useState(() => {
+    try {
+      const raw = sessionStorage.getItem('contribution_zakat_fitrah_rates');
+      if (raw) {
+        const d = JSON.parse(raw);
+        if (d && typeof d === 'object') {
+          return {
+            basic: Number(d.basic) || DEFAULT_FITRAH_RATES.basic,
+            moderate: Number(d.moderate) || DEFAULT_FITRAH_RATES.moderate,
+            premium: Number(d.premium) || DEFAULT_FITRAH_RATES.premium,
+          };
+        }
+      }
+    } catch (e) {}
+    return DEFAULT_FITRAH_RATES;
+  });
+  const [fitrahDirty, setFitrahDirty] = useState(false);
+  const [fitrahJustPushed, setFitrahJustPushed] = useState(false);
+
+  const updateFitrahRate = (tier: 'basic' | 'moderate' | 'premium', value: number) => {
+    setFitrahRates(prev => ({ ...prev, [tier]: Math.max(0, value) }));
+    setFitrahDirty(true);
+  };
+
+  const pushFitrahRates = () => {
+    try {
+      sessionStorage.setItem('contribution_zakat_fitrah_rates', JSON.stringify({
+        basic: fitrahRates.basic,
+        moderate: fitrahRates.moderate,
+        premium: fitrahRates.premium,
+      }));
+    } catch (e) {}
+    setFitrahDirty(false);
+    setFitrahJustPushed(true);
+    setTimeout(() => setFitrahJustPushed(false), 2500);
+  };
+
+  const resetFitrahDefaults = () => {
+    if (!confirm('Reset the Fitrah rates to the MAIS defaults (RM 8.00 / 15.00 / 25.00)? This does NOT push the refresh — click "Save & Push to Frontend" afterwards to update the donor-facing Zakat Fitrah calculator.')) return;
+    setFitrahRates(DEFAULT_FITRAH_RATES);
+    setFitrahDirty(true);
+  };
+
   const [presets, setPresets] = useState(() => {
     try {
       const raw = sessionStorage.getItem('contribution_zakat_calc_presets');
@@ -1731,12 +1920,230 @@ def calculate_zakat(income_a, deductions_b, nisab, tabung_haji, rate, anak_bawah
 
   return (
     <div className="space-y-4">
+      {/* ============================================================ */}
+      {/* §NISAB RATE CONFIGURATION (Task 6) — JAWHAR gold rates for   */}
+      {/* the current Islamic month. Drives the donor-facing Nisab      */}
+      {/* Calculator (Gold & Silver Zakat sub-type). Pushed to          */}
+      {/* sessionStorage 'contribution_zakat_nisab_config'.             */}
+      {/* ============================================================ */}
+      <div className="p-4 border-2 border-amber-300 rounded-lg bg-amber-50/20 space-y-4">
+        <div className="flex items-center justify-between flex-wrap gap-2">
+          <div>
+            <div className="text-[11px] font-bold text-amber-900 flex items-center gap-2">
+              <span className="w-5 h-5 rounded-full bg-amber-500 text-white flex items-center justify-center text-[9px] font-bold">N</span>
+              Nisab Rate Configuration
+            </div>
+            <p className="text-[10px] text-muted-foreground mt-0.5">JAWHAR gold rates for the current Islamic month — drives the Gold &amp; Silver Zakat Nisab calculator on the contribution page (Kadar Nisab = Monthly Average × 85g).</p>
+          </div>
+          <div className="flex gap-2">
+            <Button variant="outline" size="sm" className="text-[10px] h-8 border-amber-300 text-amber-700 hover:bg-amber-50" onClick={resetNisabDefaults}>Reset to defaults</Button>
+            <Button size="sm" className="text-[10px] h-8 bg-amber-600 hover:bg-amber-700 text-white" onClick={pushNisabConfig} disabled={!nisabDirty}>
+              {nisabJustPushed ? ' Pushed to frontend' : 'Save & Push to Frontend'}
+            </Button>
+          </div>
+        </div>
+
+        {/* §Task 6 — Saturday/Sunday NA note + business-days clarification. */}
+        <div className="p-2.5 border-l-2 border-amber-400 bg-amber-50/40 text-[10px] text-amber-900 leading-relaxed">
+          <strong>Weekend handling.</strong> Saturday and Sunday rates are marked as <strong>NA</strong> and are <strong>NOT</strong> included in the 21 business-day calculation. Only Monday–Friday trading days count toward the monthly average. If a weekend falls inside the Islamic month, simply skip that day in the grid below — the 21 rows correspond to the 21 business (Mon–Fri) trading days.
+        </div>
+
+        {/* §Islamic Month + Year + Trading Days summary — larger inputs + clearer labels per Task 6. */}
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+          <div>
+            <Label className="text-[11px] font-semibold text-amber-900">Islamic Month (Hijri)</Label>
+            <select value={nisabMonth} onChange={e => { setNisabMonth(e.target.value); setNisabDirty(true); }} className="w-full h-10 text-[12px] border-2 border-amber-200 rounded-md px-3 mt-1 bg-white font-medium">
+              {ISLAMIC_MONTHS.map(m => <option key={m} value={m}>{m}</option>)}
+            </select>
+            <p className="text-[9px] text-muted-foreground mt-0.5">Pick the Islamic month these rates apply to.</p>
+          </div>
+          <div>
+            <Label className="text-[11px] font-semibold text-amber-900">Year (Hijri)</Label>
+            <Input value={nisabYear} onChange={e => { setNisabYear(e.target.value); setNisabDirty(true); }} className="h-10 text-[12px] mt-1 border-2 border-amber-200 px-3 font-medium" placeholder="1448H" />
+            <p className="text-[9px] text-muted-foreground mt-0.5">Enter the Hijri year (e.g. 1448H).</p>
+          </div>
+          <div>
+            <Label className="text-[11px] font-semibold text-amber-900">Trading Days (Business Days)</Label>
+            <Input value={nisabTradingDays} disabled className="h-10 text-[12px] mt-1 border-2 border-amber-200 px-3 bg-amber-50 cursor-not-allowed text-amber-900 font-mono font-semibold" />
+            <p className="text-[9px] text-muted-foreground mt-0.5">Auto-updates as rows are added/removed. Default = 21 business days per JAWHAR formula (excludes Sat &amp; Sun).</p>
+          </div>
+        </div>
+
+        {/* §Excel-style editable gold-rate table (Task 8) — replaces
+            the old 21 fixed input grid. Admin can add a new row at
+            the bottom when a new trading day's rate comes in (instead
+            of re-entering all 21 rows), or remove obsolete rows. The
+            Total + Average + Nisab auto-recalculate live as rows
+            change. Each row has a remove (×) button. */}
+        <div>
+          <div className="flex items-center justify-between flex-wrap gap-2 mb-2">
+            <div className="text-[11px] font-semibold text-amber-900">Gold Rates per Gram (Excel-style — add/remove rows)</div>
+            <div className="text-[9px] text-muted-foreground italic">Edit any row below. Saturday &amp; Sunday are excluded — only Mon–Fri trading days count. Click "+ Add Row" to append a new trading day; click the red × to remove a row.</div>
+          </div>
+          {/* §Running total + average display — shown above the table so
+              the admin sees the live values as they edit. */}
+          <div className="mb-2 p-2 border-2 border-amber-200 rounded-md bg-amber-50/40 flex items-center justify-between flex-wrap gap-3 text-[11px]">
+            <div className="flex items-center gap-3 flex-wrap">
+              <span className="text-amber-900"><strong>Rows:</strong> <span className="font-mono font-bold">{nisabRates.length}</span></span>
+              <span className="text-muted-foreground">|</span>
+              <span className="text-amber-900"><strong>Running Total:</strong> <span className="font-mono font-bold">RM {nisabTotal.toFixed(2)}</span></span>
+              <span className="text-muted-foreground">|</span>
+              <span className="text-amber-900"><strong>Running Average:</strong> <span className="font-mono font-bold">RM {nisabAverage.toFixed(2)}</span></span>
+            </div>
+            <span className="text-amber-900 font-mono font-bold">Nisab = RM {nisabThreshold.toFixed(2)}</span>
+          </div>
+          {/* §Table header + rows. */}
+          <div className="border-2 border-amber-200 rounded-md overflow-hidden bg-white">
+            <div className="grid grid-cols-[40px_1fr_140px_40px] gap-0 bg-amber-100 border-b border-amber-300">
+              <div className="p-2 text-[10px] font-bold text-amber-900 text-center">#</div>
+              <div className="p-2 text-[10px] font-bold text-amber-900">Day Label</div>
+              <div className="p-2 text-[10px] font-bold text-amber-900 text-right">RM per gram</div>
+              <div className="p-2 text-[10px] font-bold text-amber-900 text-center">×</div>
+            </div>
+            {nisabRates.map((r, i) => (
+              <div key={i} className="grid grid-cols-[40px_1fr_140px_40px] gap-0 border-b border-amber-100 last:border-b-0 hover:bg-amber-50/30">
+                <div className="p-2 text-[11px] text-muted-foreground font-mono text-center self-center">{i + 1}</div>
+                <div className="p-2 text-[11px] text-foreground self-center">
+                  Day {i + 1}
+                  <span className="text-[9px] text-muted-foreground italic ml-2">({i < 5 ? 'Week 1' : i < 10 ? 'Week 2' : i < 15 ? 'Week 3' : 'Week 4+'})</span>
+                </div>
+                <div className="p-2">
+                  <Input
+                    type="number"
+                    min={0}
+                    step="0.01"
+                    value={r}
+                    onChange={e => updateNisabRate(i, Math.max(0, Number(e.target.value)))}
+                    className="h-9 text-[12px] font-mono font-semibold text-right border-2 border-amber-200 focus:border-amber-400 px-2"
+                  />
+                </div>
+                <div className="p-2 flex items-center justify-center">
+                  <button
+                    type="button"
+                    onClick={() => removeNisabRow(i)}
+                    disabled={nisabRates.length <= 1}
+                    title={nisabRates.length <= 1 ? 'Cannot remove the last row' : 'Remove this row'}
+                    aria-label="Remove this row"
+                    className="w-7 h-7 flex items-center justify-center rounded-md border border-red-300 text-red-600 hover:bg-red-50 disabled:opacity-30 disabled:cursor-not-allowed"
+                  >
+                    <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" /></svg>
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+          <button
+            type="button"
+            onClick={addNisabRow}
+            className="w-full mt-2 flex items-center justify-center gap-1.5 py-2 border-2 border-dashed border-amber-300 rounded-md text-[10px] font-medium text-amber-700 hover:bg-amber-50"
+          >
+            <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" /></svg>
+            Add Row (new trading day)
+          </button>
+        </div>
+
+        {/* §Auto-calculated fields (read-only) — clearer labels per Task 6. */}
+        <div>
+          <div className="text-[11px] font-semibold text-amber-900 mb-2">Auto-calculated (read-only)</div>
+          <div className="grid grid-cols-2 md:grid-cols-5 gap-2">
+            <div>
+              <Label className="text-[10px] font-semibold text-amber-900">Total (Jumlah Harga)</Label>
+              <Input value={nisabTotal.toFixed(2)} disabled className="h-10 text-[12px] mt-0.5 bg-amber-50 border-2 border-amber-200 cursor-not-allowed font-mono font-semibold text-amber-900 text-right" />
+            </div>
+            <div>
+              <Label className="text-[10px] font-semibold text-amber-900">Lowest (Harga Terendah)</Label>
+              <Input value={nisabLowest.toFixed(2)} disabled className="h-10 text-[12px] mt-0.5 bg-amber-50 border-2 border-amber-200 cursor-not-allowed font-mono font-semibold text-amber-900 text-right" />
+            </div>
+            <div>
+              <Label className="text-[10px] font-semibold text-amber-900">Highest (Harga Tertinggi)</Label>
+              <Input value={nisabHighest.toFixed(2)} disabled className="h-10 text-[12px] mt-0.5 bg-amber-50 border-2 border-amber-200 cursor-not-allowed font-mono font-semibold text-amber-900 text-right" />
+            </div>
+            <div>
+              <Label className="text-[10px] font-semibold text-amber-900">Monthly Average (Purata Bulanan)</Label>
+              <Input value={nisabAverage.toFixed(2)} disabled className="h-10 text-[12px] mt-0.5 bg-amber-100 border-2 border-amber-300 cursor-not-allowed font-mono font-semibold text-amber-900 text-right" />
+            </div>
+            <div>
+              <Label className="text-[10px] font-bold text-amber-900">Nisab Threshold (× 85g)</Label>
+              <Input value={nisabThreshold.toFixed(2)} disabled className="h-10 text-[13px] mt-0.5 bg-amber-200 border-2 border-amber-400 cursor-not-allowed font-mono font-bold text-amber-900 text-right" />
+            </div>
+          </div>
+          <p className="text-[10px] text-muted-foreground mt-2 font-mono">Formula: Nisab = (Monthly Average × 85g) = ({nisabAverage.toFixed(2)} × 85) = <span className="font-bold text-amber-900 text-[12px]">{nisabThreshold.toFixed(2)}</span></p>
+        </div>
+
+        <div className="p-2.5 border-l-2 border-amber-300 bg-amber-50/30 text-[10px] text-amber-900 leading-relaxed">
+          <strong>How this works.</strong> The donor-facing Nisab Calculator (Gold &amp; Silver Zakat sub-type on the contribution page) reads <code className="font-mono">contribution_zakat_nisab_config</code> from sessionStorage on mount. Clicking <em>Save &amp; Push to Frontend</em> writes the current snapshot (month + year + 21 rates + computed fields) to sessionStorage — the donor will see the updated rates the next time they open the Gold &amp; Silver Zakat calculator (or after a page refresh).
+        </div>
+      </div>
+
+      {/* ============================================================ */}
+      {/* §FITRAH RATE CONFIGURATION (Task 9) — drives the donor-facing */}
+      {/* Zakat Fitrah calculator on the contribution page. 3 editable  */}
+      {/* rates: basic / moderate / premium. Pushed to sessionStorage   */}
+      {/* 'contribution_zakat_fitrah_rates' on Save.                   */}
+      {/* ============================================================ */}
+      <div className="p-4 border-2 border-amber-300 rounded-lg bg-amber-50/20 space-y-4">
+        <div className="flex items-center justify-between flex-wrap gap-2">
+          <div>
+            <div className="text-[11px] font-bold text-amber-900 flex items-center gap-2">
+              <span className="w-5 h-5 rounded-full bg-amber-500 text-white flex items-center justify-center text-[9px] font-bold">F</span>
+              Fitrah Rate Configuration
+            </div>
+            <p className="text-[10px] text-muted-foreground mt-0.5">Zakat Fitrah per-person rates — set by the State Religious Council (MAIS). Drives the Zakat Fitrah calculator on the contribution page (Total = number of people × selected rate).</p>
+          </div>
+          <div className="flex gap-2">
+            <Button variant="outline" size="sm" className="text-[10px] h-8 border-amber-300 text-amber-700 hover:bg-amber-50" onClick={resetFitrahDefaults}>Reset to defaults</Button>
+            <Button size="sm" className="text-[10px] h-8 bg-amber-600 hover:bg-amber-700 text-white" onClick={pushFitrahRates} disabled={!fitrahDirty}>
+              {fitrahJustPushed ? ' Pushed to frontend' : 'Save & Push to Frontend'}
+            </Button>
+          </div>
+        </div>
+
+        {/* §3 editable rate tiers. */}
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+          {([
+            { key: 'basic',    label: 'Basic (Staple)',   hint: 'Standard staple food rate (e.g. rice)' },
+            { key: 'moderate', label: 'Moderate',          hint: 'Mid-tier staple food rate' },
+            { key: 'premium',  label: 'Premium',           hint: 'Higher-tier staple food rate' },
+          ] as const).map(t => (
+            <div key={t.key} className="p-3 border-2 border-amber-200 rounded-md bg-white">
+              <Label className="text-[11px] font-semibold text-amber-900">{t.label}</Label>
+              <div className="relative mt-1">
+                <span className="absolute left-3 top-2.5 text-[11px] font-semibold text-muted-foreground pointer-events-none">RM</span>
+                <Input
+                  type="number"
+                  min={0}
+                  step="0.01"
+                  value={fitrahRates[t.key]}
+                  onChange={e => updateFitrahRate(t.key, Math.max(0, Number(e.target.value)))}
+                  className="h-10 text-[12px] font-mono font-semibold text-right border-2 border-amber-200 focus:border-amber-400 pl-10"
+                />
+              </div>
+              <p className="text-[9px] text-muted-foreground mt-1">{t.hint}</p>
+            </div>
+          ))}
+        </div>
+
+        {/* §Preview — total at each tier for a family of 4. */}
+        <div className="p-3 border rounded-lg bg-muted/20 space-y-1">
+          <div className="text-[11px] font-semibold text-foreground">Preview — Fitrah payable for a family of 4</div>
+          <div className="grid grid-cols-3 gap-2 text-[10px] text-amber-900">
+            <div>Basic (4 × RM {fitrahRates.basic.toFixed(2)}): <span className="font-mono font-bold">RM {(4 * fitrahRates.basic).toFixed(2)}</span></div>
+            <div>Moderate (4 × RM {fitrahRates.moderate.toFixed(2)}): <span className="font-mono font-bold">RM {(4 * fitrahRates.moderate).toFixed(2)}</span></div>
+            <div>Premium (4 × RM {fitrahRates.premium.toFixed(2)}): <span className="font-mono font-bold">RM {(4 * fitrahRates.premium).toFixed(2)}</span></div>
+          </div>
+        </div>
+
+        <div className="p-2.5 border-l-2 border-amber-300 bg-amber-50/30 text-[10px] text-amber-900 leading-relaxed">
+          <strong>How this works.</strong> The donor-facing Zakat Fitrah calculator (Zakat Fitrah sub-type on the contribution page) reads <code className="font-mono">contribution_zakat_fitrah_rates</code> from sessionStorage on mount. Clicking <em>Save &amp; Push to Frontend</em> writes the current 3-tier snapshot (basic + moderate + premium) to sessionStorage — the donor will see the updated rates the next time they open the Zakat Fitrah calculator (or after a page refresh).
+        </div>
+      </div>
+
       <div className="flex items-center justify-between flex-wrap gap-2">
         <p className="text-[10px] text-muted-foreground">{Object.keys(presets).length} preset fields · {dirty ? 'Unsaved changes' : 'No changes'}</p>
         <div className="flex gap-2">
           <Button variant="outline" size="sm" className="text-[10px] h-8" onClick={resetDefaults}>Reset to defaults</Button>
           <Button size="sm" className="text-[10px] h-8 bg-emerald-600 hover:bg-emerald-700" onClick={pushRefresh} disabled={!dirty}>
-            {justPushed ? '✓ Refresh pushed' : 'Push refresh presets'}
+            {justPushed ? ' Refresh pushed' : 'Push refresh presets'}
           </Button>
         </div>
       </div>

@@ -36,15 +36,21 @@ interface UserAccount {
   twoFAEnabled: boolean;
   phone?: string;
   notes?: string;
+  /* §Microsoft Entra ID (Azure AD) fields — per user spec: "in account
+     management the accounts are Microsoft EntraID so where applicable
+     familiarise the interface." */
+  entraId?: string;
+  entraStatus?: 'Synced' | 'Pending' | 'Local Only';
+  entraGroups?: string[];
 }
 
 const INITIAL_ACCOUNTS: UserAccount[] = [
-  { id: 'admin-001', name: 'Sara Ahmad',     email: 'sara.ahmad@utp.edu.my',     role: 'Executive YUTP', adminId: 'admin-001', active: true,  accessPages: ['Fund-Raising Ledger'], lastLogin: '2026-09-22 08:15', department: 'YUTP', twoFAEnabled: true,  phone: '+6012-345-6789', notes: 'Primary fundraising officer for YUTP donations.' },
-  { id: 'admin-002', name: 'Lim Wei Jie',    email: 'wei.jie@utp.edu.my',        role: 'Executive YUTP', adminId: 'admin-002', active: true,  accessPages: ['Fund-Raising Ledger'], lastLogin: '2026-09-21 14:30', department: 'YUTP', twoFAEnabled: false, phone: '+6016-789-0123' },
-  { id: 'admin-003', name: 'Nurul Aina',     email: 'nurul.aina@utp.edu.my',    role: 'Executive TAZU', adminId: 'admin-003', active: true,  accessPages: ['Fund-Raising Ledger'], lastLogin: '2026-09-22 09:00', department: 'TAZU', twoFAEnabled: true,  phone: '+6013-222-3333', notes: 'Donor Relations specialist for zakat transactions.' },
-  { id: 'admin-004', name: 'Hassan Rahman',  email: 'hassan.rahman@utp.edu.my',  role: 'Admin',          adminId: 'admin-004', active: true,  accessPages: ['Fund-Raising Ledger', 'Contribution Management', 'Compliance & Data Governance', 'Reports & Analytics', 'Account Management'], lastLogin: '2026-09-22 07:45', department: 'All', twoFAEnabled: true,  phone: '+6019-567-8901', notes: 'System Administrator — full access to all backend pages.' },
-  { id: 'admin-005', name: 'Ahmad Wardi',     email: 'ahmad.wardi@utp.edu.my',    role: 'Manager YUTP',   adminId: 'admin-005', active: true,  accessPages: ['Fund-Raising Ledger', 'Contribution Management', 'Reports & Analytics'], lastLogin: '2026-09-22 08:30', department: 'YUTP', twoFAEnabled: true,  phone: '+6018-666-7777', notes: 'Senior Fundraising Manager — oversees YUTP donation processing.' },
-  { id: 'admin-006', name: 'Fatimah Yusof',  email: 'fatimah.yusof@utp.edu.my',  role: 'Manager TAZU',   adminId: 'admin-006', active: true,  accessPages: ['Fund-Raising Ledger', 'Compliance & Data Governance'], lastLogin: '2026-09-21 16:20', department: 'TAZU', twoFAEnabled: false, phone: '+6016-888-9999', notes: 'TAZU Compliance Manager — oversees zakat compliance.' },
+  { id: 'admin-001', name: 'Sara Ahmad',     email: 'sara.ahmad@utp.edu.my',     role: 'Executive YUTP', adminId: 'admin-001', active: true,  accessPages: ['Fund-Raising Ledger'], lastLogin: '2026-09-22 08:15', department: 'YUTP', twoFAEnabled: true,  phone: '+6012-345-6789', notes: 'Primary fundraising officer for YUTP donations.', entraId: 'entra-001-sara', entraStatus: 'Synced', entraGroups: ['UTP-Fundraising-Executives'] },
+  { id: 'admin-002', name: 'Lim Wei Jie',    email: 'wei.jie@utp.edu.my',        role: 'Executive YUTP', adminId: 'admin-002', active: true,  accessPages: ['Fund-Raising Ledger'], lastLogin: '2026-09-21 14:30', department: 'YUTP', twoFAEnabled: false, phone: '+6016-789-0123', entraId: 'entra-002-wei', entraStatus: 'Synced', entraGroups: ['UTP-Fundraising-Executives'] },
+  { id: 'admin-003', name: 'Nurul Aina',     email: 'nurul.aina@utp.edu.my',    role: 'Executive TAZU', adminId: 'admin-003', active: true,  accessPages: ['Fund-Raising Ledger'], lastLogin: '2026-09-22 09:00', department: 'TAZU', twoFAEnabled: true,  phone: '+6013-222-3333', notes: 'Donor Relations specialist for zakat transactions.', entraId: 'entra-003-nurul', entraStatus: 'Synced', entraGroups: ['TAZU-Zakat-Officers'] },
+  { id: 'admin-004', name: 'Hassan Rahman',  email: 'hassan.rahman@utp.edu.my',  role: 'Admin',          adminId: 'admin-004', active: true,  accessPages: ['Fund-Raising Ledger', 'Contribution Management', 'Compliance & Data Governance', 'Reports & Analytics', 'Account Management'], lastLogin: '2026-09-22 07:45', department: 'All', twoFAEnabled: true,  phone: '+6019-567-8901', notes: 'System Administrator — full access to all backend pages.', entraId: 'entra-004-hassan', entraStatus: 'Synced', entraGroups: ['UTP-Platform-Admins', 'UTP-Fundraising-Managers', 'TAZU-Zakat-Managers'] },
+  { id: 'admin-005', name: 'Ahmad Wardi',     email: 'ahmad.wardi@utp.edu.my',    role: 'Manager YUTP',   adminId: 'admin-005', active: true,  accessPages: ['Fund-Raising Ledger', 'Contribution Management', 'Reports & Analytics'], lastLogin: '2026-09-22 08:30', department: 'YUTP', twoFAEnabled: true,  phone: '+6018-666-7777', notes: 'Senior Fundraising Manager — oversees YUTP donation processing.', entraId: 'entra-005-wardi', entraStatus: 'Synced', entraGroups: ['UTP-Fundraising-Managers'] },
+  { id: 'admin-006', name: 'Fatimah Yusof',  email: 'fatimah.yusof@utp.edu.my',  role: 'Manager TAZU',   adminId: 'admin-006', active: true,  accessPages: ['Fund-Raising Ledger', 'Compliance & Data Governance'], lastLogin: '2026-09-21 16:20', department: 'TAZU', twoFAEnabled: false, phone: '+6016-888-9999', notes: 'TAZU Compliance Manager — oversees zakat compliance.', entraId: 'entra-006-fatimah', entraStatus: 'Pending', entraGroups: ['TAZU-Zakat-Managers'] },
 ];
 
 const ALL_PAGES = [
@@ -156,12 +162,23 @@ export function WFAccountManagement() {
                 </div>
                 <div className="p-2 border-b">
                   <div className="text-[10px] text-muted-foreground px-1 pb-1">Navigate to</div>
-                  <button onClick={()=>navigateTo('ledger')} className="w-full text-left px-2 py-1.5 hover:bg-muted/30 text-[11px] rounded">Fund-Raising Ledger</button>
-                  <button onClick={()=>navigateTo('contribution-backend')} className="w-full text-left px-2 py-1.5 hover:bg-muted/30 text-[11px] rounded">Contribution Management</button>
-                  <button onClick={()=>navigateTo('compliance')} className="w-full text-left px-2 py-1.5 hover:bg-muted/30 text-[11px] rounded">Compliance & Data Governance</button>
-                  <button onClick={()=>navigateTo('reports')} className="w-full text-left px-2 py-1.5 hover:bg-muted/30 text-[11px] rounded">Reports & Analytics</button>
-                  {/* §Audit Log — nested in the gear dropdown. Per user spec: "the nested is in the gear." */}
-                  <button onClick={()=>navigateTo('ledger')} className="w-full text-left px-2 py-1.5 hover:bg-muted/30 text-[11px] rounded pl-5">↳ Audit Log</button>
+                  <div className="space-y-0.5">
+                    <button onClick={()=>navigateTo('ledger')} className="w-full text-left px-2 py-1.5 hover:bg-muted/30 text-[11px] rounded">Fund-Raising Ledger</button>
+                    <button onClick={()=>navigateTo('ledger')} className="w-full text-left px-2 py-1.5 hover:bg-muted/30 text-[11px] rounded pl-5">↳ Audit Log</button>
+                    <button onClick={()=>navigateTo('contribution-backend')} className="w-full text-left px-2 py-1.5 hover:bg-muted/30 text-[11px] rounded">Contribution Management</button>
+                    <button onClick={()=>navigateTo('compliance')} className="w-full text-left px-2 py-1.5 hover:bg-muted/30 text-[11px] rounded">Compliance & Data Governance</button>
+                    <button onClick={()=>navigateTo('reports')} className="w-full text-left px-2 py-1.5 hover:bg-muted/30 text-[11px] rounded">Reports & Analytics</button>
+                    {/* §Current page — Account Management (with bookmark) */}
+                    <div className="flex items-center gap-0 text-[11px]">
+                      <span className="w-1 h-6 bg-blue-500 rounded-l-sm flex-shrink-0"/>
+                      <span className="w-full px-2 py-1.5 bg-blue-50 rounded-r flex items-center gap-1.5">Account Management<Badge variant="outline" className="text-[8px] ml-auto border-blue-300 text-blue-700 bg-blue-50">here</Badge></span>
+                    </div>
+                  </div>
+                </div>
+                <div className="p-2">
+                  <button onClick={()=>{ setGearMenuOpen(false); alert('Wireframe: Log out.'); }} className="w-full text-left px-2 py-1.5 hover:bg-red-50 text-[11px] rounded flex items-center gap-1.5 text-red-600">
+                    <svg className="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>Log out
+                  </button>
                 </div>
               </div>
             )}
@@ -174,6 +191,8 @@ export function WFAccountManagement() {
         <span className="font-medium text-foreground">Admin view</span>
         <span>·</span>
         <span>Full access: manage all user accounts, delegate page access, activate/deactivate accounts, reset passwords, manage 2FA.</span>
+        <span>·</span>
+        <span>Accounts are synced with <strong className="text-foreground">Microsoft Entra ID</strong> (Azure AD). User roles and groups are managed via Entra security groups.</span>
       </div>
 
       {/* §Add new account button */}
@@ -218,13 +237,14 @@ export function WFAccountManagement() {
       <Card className="border-dashed">
         <CardContent className="p-0">
           <div className="overflow-x-auto">
-            <table className="w-full text-[11px] min-w-[1000px]">
+            <table className="w-full text-[11px] min-w-[1100px]">
               <thead>
                 <tr className="border-b bg-muted/30">
                   <th className="text-left p-2 font-medium">Name</th>
                   <th className="text-left p-2 font-medium">Email</th>
                   <th className="text-left p-2 font-medium">Role</th>
                   <th className="text-center p-2 font-medium">Dept</th>
+                  <th className="text-center p-2 font-medium">Entra ID</th>
                   <th className="text-left p-2 font-medium">Page Access</th>
                   <th className="text-center p-2 font-medium">Status</th>
                   <th className="text-center p-2 font-medium">2FA</th>
@@ -280,6 +300,20 @@ export function WFAccountManagement() {
                       ) : (
                         <Badge variant="secondary" className="text-[9px] border-0">{a.department}</Badge>
                       )}
+                    </td>
+                    {/* §Microsoft Entra ID status — per user spec: "in account
+                        management the accounts are Microsoft EntraID so where
+                        applicable familiarise the interface." Shows Entra ID
+                        object ID + sync status + security groups. */}
+                    <td className="p-2 text-center">
+                      <div className="flex flex-col items-center gap-0.5">
+                        <Badge variant="outline" className={`text-[8px] ${a.entraStatus === 'Synced' ? 'border-emerald-300 text-emerald-700 bg-emerald-50' : a.entraStatus === 'Pending' ? 'border-amber-300 text-amber-700 bg-amber-50' : 'border-gray-300 text-gray-500 bg-gray-50'}`} title={`Entra ID: ${a.entraId ?? '—'}`}>
+                          {a.entraStatus ?? 'Local Only'}
+                        </Badge>
+                        {a.entraGroups && a.entraGroups.length > 0 && (
+                          <div className="text-[7px] text-muted-foreground mt-0.5">{a.entraGroups.length} group{a.entraGroups.length === 1 ? '' : 's'}</div>
+                        )}
+                      </div>
                     </td>
                     <td className="p-2">
                       {editingId === a.id ? (

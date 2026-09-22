@@ -5421,12 +5421,33 @@ export function WFDonationLedger() {
                     </button>
                   </div>
                 </div>
-                {/* §Page navigation + Audit Log (moved into gear menu) */}
+                {/* §Navigate to — Fund-Raising Ledger (current page, with
+                    bookmark indicator) first, then Audit Log nested under
+                    it, then other pages, then Log out. Per user spec:
+                    "in navigate to: add Fund Raising Ledger (add small left
+                    side bookmark to note page is currently here) move audit
+                    log as nested here. Compliance & Data Governance, Reports
+                    and Analytics, Account Management, Log out." */}
                 <div className="p-2 border-b">
                   <div className="text-[10px] text-muted-foreground px-1 pb-1">Navigate to</div>
                   <div className="space-y-0.5">
+                    {/* §Fund-Raising Ledger — current page, shown with a left
+                        bookmark indicator (blue bar) to denote "you are here" */}
+                    <div className="flex items-center gap-0 text-[11px]">
+                      <span className="w-1 h-6 bg-blue-500 rounded-l-sm flex-shrink-0"/>
+                      <button className="w-full text-left px-2 py-1.5 bg-blue-50 rounded-r flex items-center gap-1.5" title="You are currently on this page">
+                        <svg className="w-3 h-3 text-blue-600" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M9 8h6"/><path d="M9 12h6"/><path d="M9 16h4"/></svg>
+                        Fund-Raising Ledger
+                        <Badge variant="outline" className="text-[8px] ml-auto border-blue-300 text-blue-700 bg-blue-50">here</Badge>
+                      </button>
+                    </div>
+                    {/* §Audit Log — nested under Fund-Raising Ledger */}
+                    <button onClick={()=>{ setGearMenuOpen(false); setShowAuditLog(true); }} className="w-full text-left px-2 py-1.5 hover:bg-muted/30 text-[11px] rounded flex items-center gap-1.5 pl-5">
+                      <FileTextIcon className="w-3 h-3"/>
+                      ↳ Audit Log
+                    </button>
                     <button onClick={()=>{ setGearMenuOpen(false); navigateTo('contribution-backend'); }} className="w-full text-left px-2 py-1.5 hover:bg-muted/30 text-[11px] rounded flex items-center gap-1.5">
-                      <svg className="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M9 8h6"/><path d="M9 12h6"/><path d="M9 16h4"/></svg>
+                      <svg className="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M9 8h6"/></svg>
                       Contribution Management
                     </button>
                     <button onClick={()=>{ setGearMenuOpen(false); navigateTo('compliance'); }} className="w-full text-left px-2 py-1.5 hover:bg-muted/30 text-[11px] rounded flex items-center gap-1.5">
@@ -5434,20 +5455,22 @@ export function WFDonationLedger() {
                       Compliance & Data Governance
                     </button>
                     <button onClick={()=>{ setGearMenuOpen(false); navigateTo('reports'); }} className="w-full text-left px-2 py-1.5 hover:bg-muted/30 text-[11px] rounded flex items-center gap-1.5">
-                      <svg className="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><polyline points="3 17 9 11 13 15 21 7"/><polyline points="14 7 21 7 21 14"/></svg>
+                      <svg className="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><polyline points="3 17 9 11 13 15 21 7"/></svg>
                       Reports & Analytics
                     </button>
                     <button onClick={()=>{ setGearMenuOpen(false); navigateTo('account-management'); }} className="w-full text-left px-2 py-1.5 hover:bg-muted/30 text-[11px] rounded flex items-center gap-1.5">
                       <UserIcon className="w-3 h-3"/>
                       Account Management
-                      <Badge variant="outline" className="text-[9px] ml-auto border-purple-300 text-purple-700 bg-purple-50">admin only</Badge>
-                    </button>
-                    {/* §Audit Log — moved from the header into the gear menu */}
-                    <button onClick={()=>{ setGearMenuOpen(false); setShowAuditLog(true); }} className="w-full text-left px-2 py-1.5 hover:bg-muted/30 text-[11px] rounded flex items-center gap-1.5">
-                      <FileTextIcon className="w-3 h-3"/>
-                      Audit Log
+                      <Badge variant="outline" className="text-[9px] ml-auto border-purple-300 text-purple-700 bg-purple-50">admin</Badge>
                     </button>
                   </div>
+                </div>
+                {/* §Log out */}
+                <div className="p-2">
+                  <button onClick={()=>{ setGearMenuOpen(false); alert('Wireframe: Log out — would redirect to login page.'); }} className="w-full text-left px-2 py-1.5 hover:bg-red-50 text-[11px] rounded flex items-center gap-1.5 text-red-600">
+                    <svg className="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
+                    Log out
+                  </button>
                 </div>
                 {/* §Access hint */}
                 <div className="p-2 bg-muted/10">
