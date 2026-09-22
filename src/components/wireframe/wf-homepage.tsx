@@ -1927,7 +1927,7 @@ function CookieStatementModal({
             </div>
             <div className="min-w-0">
               <h3 className="text-sm font-bold truncate">Cookies, tracking and consent</h3>
-              <p className="text-[9px] text-muted-foreground">In accordance with PDPA Act 701 with amendment Act A1727, GDPR, TDDDG, and Art. 49 (1) (a).</p>
+              <p className="text-[9px] text-muted-foreground">In accordance with PDPA Act 701 with amendment Act A1727, GDPR, TDDDG.</p>
             </div>
           </div>
 

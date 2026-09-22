@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useRef, useEffect, Fragment } from 'react';
+import { useState, useRef, useEffect, Fragment, type ReactNode, useContext } from 'react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -9,6 +9,7 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { Textarea } from '@/components/ui/textarea';
 import { Progress } from '@/components/ui/progress';
 import { Separator } from '@/components/ui/separator';
+import { useNav } from '@/app/page';
 
 /* ============================================================ */
 /* TYPES                                                         */
@@ -46,132 +47,407 @@ interface Donation {
 interface AuditLogEntry {
   id: string;
   timestamp: string;
-  action: 'encrypt' | 'decrypt' | 'export_csv' | 'export_pdf' | 'export_pii' | 'lock_record' | 'release_decryption' | 'revoke_decryption' | 'refund_approved' | 'refund_processed' | 'send_to_finance' | 'finance_reverted' | 'e_invoice_issued' | 'issue_receipt';
+  action: 'encrypt' | 'decrypt' | 'export_csv' | 'export_pdf' | 'export_pii' | 'lock_record' | 'release_decryption' | 'revoke_decryption' | 'refund_processed' | 'issue_receipt' | 'verify' | 'authorise' | 'resolve' | 'record' | 'finance_verification' | 'push_to_finance' | 'save_progress' | 'send_email' | 'finance_response' | 'link_email' | 'push_to_record';
   user: string;
   recordCount: number;
+  details?: string;
 }
 
-type FollowUpStatus = 'UNASSIGNED' | 'ASSIGNED' | 'IN_PROGRESS' | 'WAITING' | 'RESOLVED' | 'CLOSED' | 'OVERDUE';
-type FollowUpPriority = 'normal' | 'high' | 'urgent';
-type FollowUpReason = 'payment_failure' | 'user_unsure' | 'server_down' | 'gateway_timeout' | 'finance_rejected' | 'tax_receipt_pending' | 'donor_query' | 'reconciliation';
+/* §SOP 3-step workflow types — replaces the old 4-step reconciliation. */
+type SOPType = 'YUTP-01' | 'YUTP-02' | 'YUTP-03' | 'TAZU-01' | 'TAZU-02' | 'TAZU-03';
+type SOPStepId = 'verify' | 'authorise' | 'resolve' | 'record';
+type Role = 'Executive' | 'Manager';
+type YutpTazuFilter = 'YUTP' | 'TAZU' | 'ALL';
+type SubTabId = 'verify' | 'authorise' | 'resolve';
+type MainTabId = 'performance' | 'mail' | 'live' | 'tasks' | 'lor' | 'faq';
+type FinanceVerifResult = 'Confirmed' | 'Not Received' | 'Amount Mismatch' | 'Further Verification Required';
+type VerifySubstate = 'Pending Finance Validation' | 'Finance Validated';
+type MailStatus = 'New' | 'In Progress' | 'Linked' | 'Resolved';
 
-interface ActivityEntry {
-  id: string;
-  timestamp: string;
-  actor: string;
-  action: string;
-  edited?: boolean;
-}
+/* §Per-field PII lock/unlock — Manager picks WHICH PII fields to release
+   to the assigned Executive (not all-or-nothing). */
+type PIIField = 'name' | 'email' | 'phone' | 'ic' | 'address';
+const PII_FIELD_LABELS: Record<PIIField, string> = {
+  name: 'Donor Name',
+  email: 'Email',
+  phone: 'Phone',
+  ic: 'IC/Passport',
+  address: 'Address',
+};
+const PII_FIELD_KEYS: PIIField[] = ['name','email','phone','ic','address'];
 
-/* §4-Step Reconciliation Workflow — clean + mobile-friendly, mirroring
-   the guarantee-letter mobile screenshot the user shared. 4 dots
-   connected by horizontal lines: gray=complete, amber=current, gray=pending. */
-interface ReconciliationStep {
-  id: number;
+/* §Step More Info — collapsible panel under each SOP step that holds
+   shared details (Manager → Executive) + "Request More Details" button
+   (Executive → Manager). The Manager sees a "Pending Detail Requests"
+   badge in the table row when any step has open requests. */
+interface DetailRequest { stepId: SOPStepId; text: string; ts: string; }
+
+interface SOPStep {
+  id: SOPStepId;
   title: string;
   shortTitle: string;
   description: string;
   completed: boolean;
   status: string;
-  statusOptions: string[];
   notes: string;
-  /** For Step 1 — type of request chosen + support's name */
-  requestType?: string;
-  supportName?: string;
-  requestTimestamp?: string;
-  /** Step 2 — Executive back-and-forth with Finance */
-  sentToFinance?: boolean;
-  screenshotAttached?: string;
-  /** Step 3 — Finance revert + admin approval */
-  financeRevertOutcome?: 'pending' | 'money_in' | 'refundable';
-  /** Step 4 — E-invoice tax exemption */
-  eInvoiceStatus?: 'Pending' | 'Issued';
 }
 
-interface ReconciliationState {
-  steps: ReconciliationStep[];
+interface FinanceVerification {
+  requested: boolean;
+  requestedAt?: string;
+  emailSentAt?: string;
+  result?: FinanceVerifResult;
+  amountReceived?: number;
+  remarks?: string;
+  fileName?: string;
+  verifiedBy?: string;
+  verifiedAt?: string;
+  responseLoggedAt?: string;
 }
 
-/* §Simplified Tax Receipt Workflow — 2-option approach per user spec.
-   "Received email with receipt from donor?" (Yes/No) → branches. */
-interface TaxReceiptWorkflow {
-  receiptEmailedToUs: boolean;
-  sentToFinance: boolean;
-  financeReverted: boolean;
+interface ResolutionState {
+  outcome?: 'A_donation_retained' | 'B_refund_requested';
+  donorContactedAt?: string;
+  donorDecisionNote?: string;
+}
+
+interface AuditTrail {
+  sopType: SOPType;
+  verifiedBy?: string;
+  verifiedAt?: string;
+  verifiedRole?: Role;
+  authorisedBy?: string;
+  authorisedAt?: string;
+  authorisedRole?: Role;
+  resolvedBy?: string;
+  resolvedAt?: string;
+  resolvedRole?: Role;
+  receiptIssued?: boolean;
+  receiptNumber?: string;
+  receiptIssuedAt?: string;
+  receiptEmailSentAt?: string;
+  receiptEmailSentTo?: string;
+  recordedBy?: string;
+  recordedAt?: string;
+  recordedRole?: Role;
+}
+
+interface SOPState {
+  type: SOPType;
+  steps: SOPStep[];
+  financeVerification: FinanceVerification;
+  resolution: ResolutionState;
+  receiptIssued?: boolean;
+  receiptNumber?: string;
+  recordedAt?: string;
+  verifySubstate?: VerifySubstate;
+  auditTrail?: AuditTrail;
+  savedAt?: string;
+  savedBy?: string;
+  pushedToFinanceAt?: string;
+  financeRespondedAt?: string;
+  pushedToRecordAt?: string;
+  receiptEmailSentAt?: string;
+  linkedEmailIds?: string[];
+  /* §selfVerifiedGwFail — set to true when the manager/exec clicks the
+     "Self-Verify (GW Fail)" button. Per user spec: "if gateway fails
+     manager exec can self verify then the next task to include
+     directly is the finance verification." So:
+       1. selfVerifiedGwFail = true → user has self-verified the gateway
+          failure (no Finance round-trip for the gateway status).
+       2. After self-verify, Finance verification is the next task
+          (YUTP) — Finance confirms whether the payment was actually
+          received despite the gateway failure.
+       3. For TAZU, no Finance verification needed (direct account access). */
+  selfVerifiedGwFail?: boolean;
+}
+
+interface EmailAttachment { name: string; size: string; }
+interface EmailAuditEntry { ts: string; by: string; action: string; }
+interface EmailNote { id: string; author: string; ts: string; text: string; }
+interface Email {
+  id: string;
+  from: string;
+  fromName?: string;
+  to: string;
+  subject: string;
+  date: string;
+  body: string;
+  status: MailStatus;
+  linkedTxnId?: string;
+  pickedUpBy?: string;
+  attachments?: EmailAttachment[];
+  followUp?: boolean;
+  read?: boolean;
+  assignee?: string;
+  notes?: EmailNote[];
+  audit?: EmailAuditEntry[];
+  hasReplied?: boolean;
+  forwarded?: boolean;
+  /* §Email category — auto-detected from subject/body keywords.
+     Categories match the donation categories so emails can be tagged
+     by the same taxonomy. Users can manually override the auto-tag. */
+  category?: string;
+  /* §Manual tags — user can add free-form tags (e.g. "urgent", "vip",
+     "refund-request") for additional filtering. */
+  tags?: string[];
+}
+
+interface ServerReading {
+  ts: string;
+  status: 'Online' | 'Degraded' | 'Offline';
+}
+
+/* §Live Transaction interface — ported from wf-live-monitor.tsx.
+   Used by the new Live tab (Change 6). */
+interface LiveTransaction {
+  id: string;
+  sessionId: string;
+  donor: string;
+  isAlumni: boolean;
+  stage: 'browsing' | 'amount_selected' | 'details_entered' | 'payment_pending' | 'payment_processing' | 'completed' | 'failed' | 'abandoned';
+  amount?: number;
+  category?: string;
+  campaign?: string;
+  startedAt: string;
+  lastActivity: string;
+  secondsIdle: number;
+  serverStatus: 'Online' | 'Degraded' | 'Maintenance' | 'Offline';
+  needsNudge: boolean;
+  chatbotOffered: boolean;
+  chatbotAccepted: boolean;
+  delegatedTo?: string;
+  assisted: boolean;
+  donationAcquired: boolean;
   receiptIssued: boolean;
 }
 
-interface FollowUpState {
-  status: FollowUpStatus;
-  priority: FollowUpPriority;
-  owner: string;
-  reason: FollowUpReason;
-  dueDate: string;
-  internalNote: string;
-  contacted: boolean;
-  contactedDate: string;
-  adminNotes: string;
-  taxExemptionRequested: boolean;
-  taxReceiptEmailedToUs: boolean;
-  activity: ActivityEntry[];
-}
+/* ============================================================ */
+/* CONSTANTS                                                     */
+/* ============================================================ */
+
+/* §apiServices — copied from wf-admin-dashboard.tsx so the full OneUptime
+   monitoring UI matches the admin dashboard exactly (Change 1). */
+const apiServices = [
+  { name: 'Marketing Website', status: 'Operational', uptime: '99.98%', latency: '142ms', sparkline: [98, 99, 100, 99, 98, 100, 99, 100, 100, 99] },
+  { name: 'Admin Dashboard', status: 'Operational', uptime: '99.99%', latency: '96ms', sparkline: [100, 100, 99, 100, 100, 99, 100, 100, 100, 100] },
+  { name: 'Donation API', status: 'Operational', uptime: '99.95%', latency: '188ms', sparkline: [99, 98, 99, 100, 97, 98, 99, 100, 99, 100] },
+  { name: 'Payment Gateway', status: 'Degraded', uptime: '99.90%', latency: '5,204ms', sparkline: [98, 99, 100, 99, 95, 88, 72, 60, 45, 20] },
+  { name: 'Database (PostgreSQL)', status: 'Operational', uptime: '100%', latency: '12ms', sparkline: [100, 100, 100, 100, 100, 100, 100, 100, 100, 100] },
+  { name: 'CDN / Static Assets', status: 'Operational', uptime: '99.99%', latency: '23ms', sparkline: [100, 99, 100, 100, 100, 99, 100, 100, 100, 100] },
+];
+
+const SAMPLE_LIVE_TXNS: LiveTransaction[] = [
+  { id:'live-001', sessionId:'SES-2026-001', donor:'Guest (anonymous)', isAlumni:false, stage:'amount_selected', amount:5000, category:'Scholarships', campaign:'Digital Futures Scholarship', startedAt:'09:42:15', lastActivity:'12 seconds ago', secondsIdle:12, serverStatus:'Online', needsNudge:false, chatbotOffered:false, chatbotAccepted:false, assisted:false, donationAcquired:false, receiptIssued:false },
+  { id:'live-002', sessionId:'SES-2026-002', donor:'Alumni: Aishah Karim', isAlumni:true, stage:'details_entered', amount:2000, category:'Library', campaign:'Library Digital Transformation', startedAt:'09:38:42', lastActivity:'45 seconds ago', secondsIdle:45, serverStatus:'Online', needsNudge:false, chatbotOffered:false, chatbotAccepted:false, assisted:false, donationAcquired:false, receiptIssued:false },
+  { id:'live-003', sessionId:'SES-2026-003', donor:'Guest (anonymous)', isAlumni:false, stage:'payment_pending', amount:1500, category:'Student Affairs', campaign:'Cultural Diversity Festival Fund', startedAt:'09:31:08', lastActivity:'2 minutes ago', secondsIdle:120, serverStatus:'Degraded', needsNudge:true, chatbotOffered:false, chatbotAccepted:false, assisted:false, donationAcquired:false, receiptIssued:false },
+  { id:'live-004', sessionId:'SES-2026-004', donor:'Alumni: Yusuf Ahmad', isAlumni:true, stage:'payment_processing', amount:50000, category:'Endowed Chairs', campaign:'Endowed Chair in AI & Data Science', startedAt:'09:25:33', lastActivity:'8 seconds ago', secondsIdle:8, serverStatus:'Online', needsNudge:false, chatbotOffered:false, chatbotAccepted:false, assisted:false, donationAcquired:false, receiptIssued:false },
+  { id:'live-005', sessionId:'SES-2026-005', donor:'Guest (anonymous)', isAlumni:false, stage:'browsing', startedAt:'09:15:00', lastActivity:'5 minutes ago', secondsIdle:300, serverStatus:'Online', needsNudge:true, chatbotOffered:true, chatbotAccepted:false, assisted:false, donationAcquired:false, receiptIssued:false },
+  { id:'live-006', sessionId:'SES-2026-006', donor:'Alumni: Lim Wei Ming', isAlumni:true, stage:'abandoned', amount:1000, category:'Student Affairs', campaign:'Student Wellness & Counselling Fund', startedAt:'09:05:22', lastActivity:'12 minutes ago', secondsIdle:720, serverStatus:'Online', needsNudge:true, chatbotOffered:true, chatbotAccepted:true, assisted:true, donationAcquired:false, receiptIssued:false, delegatedTo:'Sara Ahmad' },
+  { id:'live-007', sessionId:'SES-2026-007', donor:'Guest (anonymous)', isAlumni:false, stage:'completed', amount:25000, category:'Research', campaign:'Carbon Capture Research Initiative', startedAt:'08:58:11', lastActivity:'completed 4 minutes ago', secondsIdle:240, serverStatus:'Online', needsNudge:false, chatbotOffered:false, chatbotAccepted:false, assisted:false, donationAcquired:true, receiptIssued:true },
+  { id:'live-008', sessionId:'SES-2026-008', donor:'Guest (anonymous)', isAlumni:false, stage:'failed', amount:3000, category:'Grants', campaign:'Women in STEM Travel Grant', startedAt:'08:52:45', lastActivity:'failed 6 minutes ago', secondsIdle:360, serverStatus:'Degraded', needsNudge:true, chatbotOffered:true, chatbotAccepted:false, assisted:false, donationAcquired:false, receiptIssued:false },
+];
 
 const STAFF_MEMBERS = [
   { id: 'admin-001', name: 'Sara Ahmad',     role: 'Fundraising Officer',   email: 'sara.ahmad@utp.edu.my' },
   { id: 'admin-002', name: 'Lim Wei Jie',    role: 'Finance Officer',       email: 'wei.jie@utp.edu.my' },
   { id: 'admin-003', name: 'Nurul Aina',     role: 'Donor Relations',       email: 'nurul.aina@utp.edu.my' },
   { id: 'admin-004', name: 'Hassan Rahman',  role: 'Compliance Officer',    email: 'hassan.rahman@utp.edu.my' },
-  { id: 'admin-005', name: 'Priya Devi',     role: 'Senior Fundraising',    email: 'priya.devi@utp.edu.my' },
+  { id: 'admin-005', name: 'Ahmad Wardi',     role: 'Senior Fundraising',    email: 'ahmad.wardi@utp.edu.my' },
 ];
 
-const REQUEST_TYPE_OPTIONS = ['Refund', 'Tax Receipt Issuance', 'Reconciliation (payment through but not recorded)'];
+const DEFAULT_LEDGER_CATEGORIES = ['Scholarships','Academic Programs','Endowed Chairs','Research','Student Affairs','Grants','Library','Capital Projects','Zakat'];
+const MONTH_NAMES = ['January','February','March','April','May','June','July','August','September','October','November','December'];
+const AVAILABLE_YEARS = ['2026','2025','2024','2023'];
+const PAGE_SIZE = 50;
 
-const FOLLOWUP_REASON_LABELS: Record<FollowUpReason, string> = {
-  payment_failure: 'Payment failure',
-  user_unsure: 'User unsure of transaction',
-  server_down: 'Server was down',
-  gateway_timeout: 'Gateway timeout',
-  finance_rejected: 'Finance rejected',
-  tax_receipt_pending: 'Tax receipt pending issuance',
-  donor_query: 'Donor query',
-  reconciliation: 'Reconciliation needed',
+const SOP_TYPE_LABELS: Record<SOPType, string> = {
+  'YUTP-01': 'YUTP-01 — No Tax Receipt',
+  'YUTP-02': 'YUTP-02 — With Tax Receipt',
+  'YUTP-03': 'YUTP-03 — Payment Exception',
+  'TAZU-01': 'TAZU-01 — Zakat, No Tax Receipt',
+  'TAZU-02': 'TAZU-02 — Zakat, With Tax Receipt',
+  'TAZU-03': 'TAZU-03 — Zakat, Payment Exception',
 };
 
-const STATUS_LABELS: Record<FollowUpStatus, string> = {
-  UNASSIGNED: 'Unassigned',
-  ASSIGNED: 'Assigned',
-  IN_PROGRESS: 'In Progress',
-  WAITING: 'Waiting',
-  RESOLVED: 'Resolved',
-  CLOSED: 'Closed',
-  OVERDUE: 'Overdue',
+const MAIL_STATUS_STYLES: Record<MailStatus, string> = {
+  'New': 'bg-blue-100 text-blue-700 border-blue-300',
+  'In Progress': 'bg-amber-100 text-amber-700 border-amber-300',
+  'Linked': 'bg-emerald-100 text-emerald-700 border-emerald-300',
+  'Resolved': 'bg-gray-200 text-gray-700 border-gray-300',
 };
 
-/* §Default 4-step reconciliation workflow. Step 2 status drives when
-   the Refund button (or Issue Receipt button) appears in the table
-   row + drawer footer — Step 3 status = 'Approved' for refund,
-   Step 4 status = 'Transaction resolved' for tax receipts. */
-const DEFAULT_RECONCILIATION_STEPS: ReconciliationStep[] = [
-  { id: 1, title: 'Request Received', shortTitle: 'Received', description: 'Reconciliation request created. Choose the type of request, who initiated it, and a UTP support focal (delegate-able to executive). Manager delegates to executive, or executive self-initiates.', completed: false, status: 'Not started', statusOptions: ['Not started','Admin initiated','Donor initiated','Auto-created'], notes: '', requestType: 'Reconciliation (payment through but not recorded)', supportName: '', requestTimestamp: '' },
-  { id: 2, title: 'Finance Processing', shortTitle: 'Processing', description: 'Verify server status snapshot (30 min before / after the transaction, centered on T0). Select transaction data and send to your email so you can forward to Finance. Attach email screenshot / payment-received evidence.', completed: false, status: 'Pending', statusOptions: ['Pending','In progress','Server verified','Finance notified','Approved','Rejected'], notes: '', sentToFinance: false, screenshotAttached: '' },
-  { id: 3, title: 'Approved', shortTitle: 'Approved', description: 'Finance reverts: money is in (issue receipt) or refundable (approve refund). Admin approves the action. Tax-receipt cases skip this step (go straight to Step 4).', completed: false, status: 'Pending approval', statusOptions: ['Pending approval','Finance reverted — money is in','Finance reverted — refundable','Approved','Rejected'], notes: '', financeRevertOutcome: 'pending' },
-  { id: 4, title: 'Refund / Receipt Issued', shortTitle: 'Resolved', description: 'Refund: Finance + executives notified in-app, transaction resolved. Tax receipt: receipt issued to donor + e-invoice tax exemption submitted. Wait for e-invoice revert.', completed: false, status: 'Pending', statusOptions: ['Pending','Finance notified','Executive notified','Transaction resolved'], notes: '', eInvoiceStatus: 'Pending' },
+const ICON_LEGEND: { label: string; desc: string }[] = [
+  { label: 'Lock icon', desc: 'Record locked — pushed to Record Management' },
+  { label: 'Unlock icon', desc: 'Decryption released by admin' },
+  { label: 'Clock icon', desc: 'Tax exemption requested — receipt pending issuance' },
+  { label: 'Checkmark icon', desc: 'Tax exemption receipt issued' },
+  { label: 'Circle icon', desc: 'No tax exemption requested' },
+  { label: 'Recurring icon', desc: 'Recurring donor' },
+  { label: 'Shield/Lock icon', desc: 'PII field — personally identifiable information' },
 ];
+
+const ONEUPTIME_STATUS = {
+  overall: 'Operational',
+  uptime30d: '99.982%',
+  lastIncident: '12 Sep 2026 · 14 min partial degradation (Payment Processor)',
+  services: [
+    { name: 'Donation Gateway', status: 'Online' as const, uptime: '99.99%' },
+    { name: 'Payment Processor (FPX/Card)', status: 'Online' as const, uptime: '99.97%' },
+    { name: 'UTPCARES360 Finance', status: 'Online' as const, uptime: '100.00%' },
+    { name: 'DigIT Audit Mirror', status: 'Online' as const, uptime: '99.95%' },
+  ],
+};
+
+/* ============================================================ */
+/* HELPERS                                                       */
+/* ============================================================ */
 
 function txnId(date: string, time: string, type: 'TXN' | 'ZKT', code: string, seq: number): string {
   const d = new Date(date);
   return `${d.getFullYear()}${String(d.getMonth()+1).padStart(2,'0')}${String(d.getDate()).padStart(2,'0')}-${time}HRS-${type}-${code}-${String(seq).padStart(5,'0')}`;
 }
-const DONOR_TYPE_LABELS: Record<string,string> = { ALM:'Alumni',IDV:'Individual',LOC:'Local Company',STA:'State',FCY:'Foreign Company',GOV:'Government body' };
 
 function maskName(name: string): string { return name.split(' ').map(w=>w.length<=2?w[0]+'*':w[0]+'*'.repeat(w.length-2)+w[w.length-1]).join(' '); }
 function maskEmail(email: string): string { const [l,d]=email.split('@'); if(!d) return email; const ml=(s:string)=>s.split('.').map(p=>p.length<=2?p[0]+'*':p[0]+'*'.repeat(p.length-2)+p[p.length-1]).join('.'); return `${ml(l)}@${ml(d)}`; }
 function maskPhone(p: string): string { return p.replace(/\d(?=\d{2})/g,'*'); }
 function maskIC(ic: string): string { return ic.replace(/[A-Z0-9](?=[A-Z0-9]{2})/g,'*'); }
 
+const DONOR_TYPE_LABELS: Record<string,string> = { ALM:'Alumni',IDV:'Individual',LOC:'Local Company',STA:'State',FCY:'Foreign Company',GOV:'Government body' };
+
+/* §SOP type detection — classifies a transaction into one of 6 SOPs
+   based on whether it's a zakat txn (TAZU vs YUTP), whether the donor
+   requested a tax receipt, and whether it's a payment exception. */
+function getSOPType(d: Donation): SOPType {
+  const isZakat = d.txnType === 'ZKT' || !!d.isZakat;
+  const isException = d.gatewayStatus === 'Fail' || d.gatewayStatus === 'Pending' || d.financeStatus === 'Failed' || d.financeStatus === 'Pending Finance';
+  const hasTaxReceipt = !!d.taxExemptionRequested;
+  if (isZakat) {
+    if (isException) return 'TAZU-03';
+    if (hasTaxReceipt) return 'TAZU-02';
+    return 'TAZU-01';
+  }
+  if (isException) return 'YUTP-03';
+  if (hasTaxReceipt) return 'YUTP-02';
+  return 'YUTP-01';
+}
+
+/* §Build the SOP steps for a given SOP type.
+   - YUTP-01 / TAZU-01: VERIFY → RECORD (2 steps)
+   - YUTP-02 / TAZU-02: VERIFY → AUTHORISE → RECORD (3 steps)
+   - YUTP-03 / TAZU-03: VERIFY → RESOLVE → RECORD (3 steps) */
+function makeSOPSteps(type: SOPType): SOPStep[] {
+  const verifyDesc = type.endsWith('03')
+    ? 'Review transaction + system info (gateway response, txn ref, amount, timestamp, error, server availability, DigIT incident info). Verify amount against financial account.'
+    : type.endsWith('02')
+      ? 'Review transaction details (donor, amount, gateway ref, payment date, payment status, tax receipt request). Verify amount against financial account. Request Finance verification if needed.'
+      : 'Review transaction, verify payment amount against financial account. If direct verification not available, request Finance verification.';
+  const verifyStep: SOPStep = {
+    id: 'verify',
+    title: 'Verify',
+    shortTitle: 'Verify',
+    description: verifyDesc,
+    completed: false,
+    status: 'Not started',
+    notes: '',
+  };
+  const recordStep: SOPStep = {
+    id: 'record',
+    title: 'Record',
+    shortTitle: 'Record',
+    description: type.endsWith('02')
+      ? 'System generates receipt, emails to donor, records receipt number, finalises transaction.'
+      : type.endsWith('03')
+        ? 'System records final resolution without deleting original transaction history.'
+        : 'System records the transaction as a completed donation, posts to ledger.',
+    completed: false,
+    status: 'Pending',
+    notes: '',
+  };
+  if (type.endsWith('01')) {
+    return [verifyStep, recordStep];
+  }
+  if (type.endsWith('02')) {
+    return [verifyStep, {
+      id: 'authorise',
+      title: 'Authorise',
+      shortTitle: 'Authorise',
+      description: 'Executive submits to Manager for authorisation. Manager authorises tax-deductible receipt issuance.',
+      completed: false,
+      status: 'Not started',
+      notes: '',
+    }, recordStep];
+  }
+  // YUTP-03 / TAZU-03
+  return [verifyStep, {
+    id: 'resolve',
+    title: 'Resolve',
+    shortTitle: 'Resolve',
+    description: 'Contact donor, record agreed outcome: (A) Donation retained → proceeds to normal process. (B) Refund requested → submit for Manager authorisation + Finance processing.',
+    completed: false,
+    status: 'Not started',
+    notes: '',
+  }, recordStep];
+}
+
+/* §Determine which sub-tab a transaction currently belongs in, based on
+   its SOP state. A transaction can be in VERIFY (still verifying),
+   then AUTHORISE (for tax receipts) or RESOLVE (for exceptions),
+   then it leaves all tabs once RECORD completes. */
+function getTabForSOPState(sop: SOPState): SubTabId | null {
+  const verify = sop.steps.find(s => s.id === 'verify');
+  const authorise = sop.steps.find(s => s.id === 'authorise');
+  const resolve = sop.steps.find(s => s.id === 'resolve');
+  const record = sop.steps.find(s => s.id === 'record');
+  if (record?.completed) return null;
+  if (!verify?.completed) return 'verify';
+  if (resolve && !resolve.completed) return 'resolve';
+  if (authorise && !authorise.completed) return 'authorise';
+  if (!record?.completed) return 'verify'; // fall-back: still needs recording
+  return null;
+}
+
+function getCurrentStepId(sop: SOPState): SOPStepId | null {
+  const next = sop.steps.find(s => !s.completed);
+  return next ? next.id : null;
+}
+
+function sopProgressPct(sop: SOPState): number {
+  const done = sop.steps.filter(s => s.completed).length;
+  return Math.round((done / sop.steps.length) * 100);
+}
+
+/* §Make synthetic OneUptime server readings — 15 minutes before + 15 minutes
+   after a transaction's timestamp. Used by the inline ServerStatusView
+   that appears in the expanded row when GW Pass/Fail is clicked. */
+function makeServerReadings(d: Donation): ServerReading[] {
+  const base = new Date(`${d.date}T${d.time.slice(0,2)}:${d.time.slice(2,4)}:00`);
+  const readings: ServerReading[] = [];
+  // 30 readings: -15 min to +15 min, 1-minute resolution
+  for (let i = -15; i <= 15; i++) {
+    const ts = new Date(base.getTime() + i * 60 * 1000);
+    let status: ServerReading['status'] = 'Online';
+    // Use server status + gateway to seed nearby states
+    if (d.serverStatus === 'Offline' && Math.abs(i) <= 4) status = 'Offline';
+    else if (d.serverStatus === 'Degraded' && Math.abs(i) <= 6) status = 'Degraded';
+    else if (d.serverStatus === 'Maintenance' && i >= -10 && i <= -2) status = 'Degraded';
+    else if (d.gatewayStatus === 'Fail' && Math.abs(i) <= 3) status = 'Degraded';
+    readings.push({
+      ts: ts.toLocaleString('en-MY', { hour: '2-digit', minute: '2-digit', hour12: false }),
+      status,
+    });
+  }
+  return readings;
+}
+
+function serverWasDegraded(readings: ServerReading[]): boolean {
+  return readings.some(r => r.status !== 'Online');
+}
+
 /* ============================================================ */
 /* SEED DATA                                                     */
 /* ============================================================ */
+
 const DONATIONS_SEED: Donation[] = [
   { id: txnId('2026-01-12','0930','TXN','ALM',1),  donor:'Ahmad bin Ismail',    email:'ahmad.ismail@example.com',  phone:'+6012-345-6789', icNumber:'800512-14-5678', address:'12 Jalan Utama, 50000 KL', amount:50000, category:'Endowed Chairs',   campaign:'Endowed Chair in AI & Data Science',         date:'2026-01-12', time:'0930', txnType:'TXN', donorTypeCode:'ALM', gatewayStatus:'Pass', financeStatus:'Confirmed',     method:'FPX',          tier:'P10', receipt:'RCP-2026-00001', serverStatus:'Online',     isRecurring:true,  taxExemptionRequested:true  },
   { id: txnId('2026-01-25','1415','TXN','IDV',2),  donor:'Siti binti Rahman',   email:'siti.rahman@example.com',   phone:'+6013-456-7890', icNumber:'910223-08-1234', address:'45 Lorong Bunga, 31650 Ipoh',          amount:5000,  category:'Scholarships',     campaign:'Digital Futures Scholarship',                 date:'2026-01-25', time:'1415', txnType:'TXN', donorTypeCode:'IDV', gatewayStatus:'Pass', financeStatus:'Confirmed',     method:'Card',         tier:'P70', receipt:'RCP-2026-00002', serverStatus:'Online',     isRecurring:false, taxExemptionRequested:true  },
@@ -210,141 +486,149 @@ const DONATIONS_SEED: Donation[] = [
   { id: txnId('2023-07-20','1300','TXN','STA',35), donor:'Mohd Azrin',           email:'azrin@example.com',           phone:'+604-333-4444', icNumber:'GOV-PER-002', address:'Wisma Negeri, 30000 Ipoh',               amount:3000,  category:'Academic Programs', campaign:'2023 Industry-Linked Curriculum Refresh',      date:'2023-07-20', time:'1300', txnType:'TXN', donorTypeCode:'STA', gatewayStatus:'Pass', financeStatus:'Confirmed',     method:'Card',         tier:'P70', receipt:'RCP-2023-00004', serverStatus:'Online',     isRecurring:false, taxExemptionRequested:false },
 ];
 
-const DEFAULT_LEDGER_CATEGORIES = ['Scholarships','Academic Programs','Endowed Chairs','Research','Student Affairs','Grants','Library','Capital Projects','Zakat'];
-const MONTH_NAMES = ['January','February','March','April','May','June','July','August','September','October','November','December'];
-const AVAILABLE_YEARS = ['2026','2025','2024','2023'];
-const PAGE_SIZE = 50;
-
-const FALLBACK_API_SERVICES = [
-  { name:'Marketing Website',status:'Operational',uptime:'99.98%',latency:'142ms',sparkline:[98,99,100,99,98,100,99,100,100,99] },
-  { name:'Admin Dashboard',status:'Operational',uptime:'99.99%',latency:'96ms',sparkline:[100,100,99,100,100,99,100,100,100,100] },
-  { name:'Donation API',status:'Operational',uptime:'99.95%',latency:'188ms',sparkline:[99,98,99,100,97,98,99,100,99,100] },
-  { name:'Payment Gateway',status:'Degraded',uptime:'99.90%',latency:'5,204ms',sparkline:[98,99,100,99,95,88,72,60,45,20] },
-  { name:'Database (PostgreSQL)',status:'Operational',uptime:'100%',latency:'12ms',sparkline:[100,100,100,100,100,100,100,100,100,100] },
-  { name:'CDN / Static Assets',status:'Operational',uptime:'99.99%',latency:'23ms',sparkline:[100,99,100,100,100,99,100,100,100,100] },
-];
-
-/* ============================================================ */
-/* ADMIN DASHBOARD MERGE — local seed data copied from           */
-/* wf-admin-dashboard.tsx so the Fund-Raising Ledger renders    */
-/* KPI tiles + Campaign Performance table + Channel Attribution  */
-/* inline (always visible above the tabs).                       */
-/* ============================================================ */
 interface LedgerCampaign {
-  id: string;
-  name: string;
-  category: string;
-  goal: number;
-  raised: number;
-  donors: number;
-  endDate: string;
-  status: 'Active' | 'Completed';
-  nps: number;
-  estDaysToGoal: number | string;
-  // §Per-campaign donor acquisition / retention / source attribution
-  // shown in the collapsible row expansion.
-  acquisition: { newDonors: number; returningDonors: number; churnRate: string };
-  retention: { rate: string; trend: 'up' | 'down' | 'flat' };
+  id: string; name: string; raised: number; goal: number; donors: number; nps: string;
+  status: 'Active' | 'Completed'; estDaysToGoal: string; endDate: string;
+  acquisition: { newDonors: number; returningDonors: number; churnRate: string; };
+  retention: { rate: string; trend: 'up' | 'down' | 'flat'; };
   sources: { channel: string; pct: number }[];
 }
 
 const LEDGER_CAMPAIGNS: LedgerCampaign[] = [
-  { id: 'C001', name: 'Endowed Chair in AI & Data Science', category: 'Endowed Chairs', goal: 2500000, raised: 1800000, donors: 12, endDate: '31 Jul 2027', status: 'Active', nps: 71, estDaysToGoal: 78, acquisition: { newDonors: 4, returningDonors: 8, churnRate: '3%' }, retention: { rate: '67%', trend: 'up' }, sources: [{ channel: 'Homepage CTA', pct: 42 }, { channel: 'Email Campaign', pct: 25 }, { channel: 'Direct / Alumni Portal', pct: 18 }, { channel: 'Other', pct: 15 }] },
-  { id: 'C002', name: 'Student Emergency Fund', category: 'Student Affairs', goal: 200000, raised: 110000, donors: 156, endDate: '31 Dec 2026', status: 'Active', nps: 58, estDaysToGoal: '—', acquisition: { newDonors: 102, returningDonors: 54, churnRate: '8%' }, retention: { rate: '35%', trend: 'flat' }, sources: [{ channel: 'Email Campaign', pct: 48 }, { channel: 'Social Media', pct: 32 }, { channel: 'Homepage CTA', pct: 15 }, { channel: 'Other', pct: 5 }] },
-  { id: 'C003', name: 'Green Campus Research Initiative', category: 'Research', goal: 500000, raised: 250000, donors: 41, endDate: '31 Dec 2027', status: 'Active', nps: 65, estDaysToGoal: 120, acquisition: { newDonors: 28, returningDonors: 13, churnRate: '5%' }, retention: { rate: '46%', trend: 'up' }, sources: [{ channel: 'Direct / Alumni Portal', pct: 38 }, { channel: 'Email Campaign', pct: 31 }, { channel: 'Homepage CTA', pct: 21 }, { channel: 'Other', pct: 10 }] },
-  { id: 'C004', name: 'Library Digital Transformation', category: 'Library', goal: 400000, raised: 112000, donors: 38, endDate: '31 Mar 2028', status: 'Active', nps: 54, estDaysToGoal: 45, acquisition: { newDonors: 22, returningDonors: 16, churnRate: '12%' }, retention: { rate: '42%', trend: 'down' }, sources: [{ channel: 'Homepage CTA', pct: 51 }, { channel: 'Social Media', pct: 22 }, { channel: 'Email Campaign', pct: 19 }, { channel: 'Other', pct: 8 }] },
-  { id: 'C005', name: 'Digital Futures Scholarship', category: 'Scholarships', goal: 500000, raised: 225000, donors: 412, endDate: '31 Dec 2026', status: 'Active', nps: 60, estDaysToGoal: 90, acquisition: { newDonors: 287, returningDonors: 125, churnRate: '7%' }, retention: { rate: '30%', trend: 'up' }, sources: [{ channel: 'Social Media', pct: 44 }, { channel: 'Email Campaign', pct: 28 }, { channel: 'Homepage CTA', pct: 18 }, { channel: 'Other', pct: 10 }] },
-  { id: 'C006', name: '2025 Year-End Scholarship Drive', category: 'Scholarships', goal: 400000, raised: 400000, donors: 521, endDate: '31 Dec 2025', status: 'Completed', nps: 48, estDaysToGoal: '—', acquisition: { newDonors: 412, returningDonors: 109, churnRate: '6%' }, retention: { rate: '21%', trend: 'flat' }, sources: [{ channel: 'Email Campaign', pct: 39 }, { channel: 'Social Media', pct: 31 }, { channel: 'Homepage CTA', pct: 22 }, { channel: 'Other', pct: 8 }] },
+  { id:'C001', name:'Endowed Chair in AI & Data Science', raised:2300000, goal:2500000, donors:142, nps:'A+', status:'Active', estDaysToGoal:'42', endDate:'31 Dec 2026', acquisition:{newDonors:58,returningDonors:84,churnRate:'4.2%'}, retention:{rate:'92%',trend:'up'}, sources:[{channel:'Direct',pct:42},{channel:'Alumni portal',pct:31},{channel:'Email',pct:18},{channel:'Social',pct:9}] },
+  { id:'C002', name:'Digital Futures Scholarship',        raised:485000,  goal:500000,  donors:312, nps:'A',  status:'Active', estDaysToGoal:'18', endDate:'15 Nov 2026', acquisition:{newDonors:198,returningDonors:114,churnRate:'6.8%'}, retention:{rate:'85%',trend:'flat'}, sources:[{channel:'Social',pct:48},{channel:'Email',pct:24},{channel:'Direct',pct:18},{channel:'Alumni portal',pct:10}] },
+  { id:'C003', name:'Carbon Capture Research Initiative', raised:1250000, goal:2000000, donors:64,  nps:'A',  status:'Active', estDaysToGoal:'120', endDate:'31 Mar 2027', acquisition:{newDonors:32,returningDonors:32,churnRate:'2.1%'}, retention:{rate:'95%',trend:'up'}, sources:[{channel:'Direct',pct:61},{channel:'Email',pct:22},{channel:'Alumni portal',pct:12},{channel:'Social',pct:5}] },
+  { id:'C004', name:'Student Wellness & Counselling Fund', raised:78000, goal:120000, donors:540, nps:'B+', status:'Active', estDaysToGoal:'60', endDate:'30 Jun 2026', acquisition:{newDonors:421,returningDonors:119,churnRate:'9.5%'}, retention:{rate:'78%',trend:'down'}, sources:[{channel:'Social',pct:55},{channel:'Email',pct:21},{channel:'Direct',pct:14},{channel:'Alumni portal',pct:10}] },
+  { id:'C005', name:'Library Digital Transformation',     raised:340000,  goal:400000,  donors:96,  nps:'A',  status:'Completed', estDaysToGoal:'—', endDate:'30 Sep 2026', acquisition:{newDonors:51,returningDonors:45,churnRate:'3.0%'}, retention:{rate:'89%',trend:'up'}, sources:[{channel:'Direct',pct:38},{channel:'Email',pct:30},{channel:'Alumni portal',pct:21},{channel:'Social',pct:11}] },
 ];
 
 const LEDGER_KPI_TILES = [
-  { label: 'Total Raised (YTD)', value: 'RM 2.9M', sub: '+12.3% vs last year', subCls: 'text-emerald-600' },
-  { label: 'Overall Progress', value: '64%', sub: null, subCls: '', progress: 64 },
-  { label: 'Total Donors', value: '1180', sub: '472 unique', subCls: 'text-muted-foreground' },
-  { label: 'Active Campaigns', value: '5', sub: 'of 6 total', subCls: 'text-muted-foreground' },
-  { label: 'Avg Gift Size', value: 'RM 8.4K', sub: '↑ from RM 7.1K', subCls: 'text-emerald-600' },
-  { label: 'Site-wide NPS', value: '62', sub: 'Good (50-70)', subCls: 'text-emerald-600' },
+  {
+    label: 'Total Raised (YTD)',
+    value: 'RM 4.81M',
+    sub: '+12.3% vs LY',
+    subCls: 'text-emerald-600',
+    progress: 78,
+    /* §Breakdown — clicking the tile opens a popup showing YUTP vs TAZU
+       split, and verified vs unverified. */
+    breakdown: [
+      { label: 'YUTP (general donations)', value: 'RM 4.20M', sub: '87% of total', tone: 'blue' },
+      { label: 'TAZU (zakat)', value: 'RM 0.61M', sub: '13% of total', tone: 'amber' },
+      { label: 'Verified', value: 'RM 4.55M', sub: '94.6% of total', tone: 'emerald' },
+      { label: 'Unverified (pending finance/DigIT)', value: 'RM 0.26M', sub: '5.4% of total', tone: 'amber' },
+    ],
+    expandedList: 'Click "View full list" to open the Fundraising Ledger / Task Management tab with all year-to-date transactions.',
+    linkTo: 'tasks' as const,
+  },
+  {
+    label: 'Active Campaigns',
+    value: '12',
+    sub: '4 ending soon',
+    subCls: 'text-amber-600',
+    breakdown: [
+      { label: 'Active campaigns', value: '12', sub: '', tone: 'blue' },
+      { label: 'Ending soon (< 30 days)', value: '4', sub: 'GC012, GC014, GC018, GC022', tone: 'amber' },
+      { label: 'Completed (YTD)', value: '8', sub: 'past campaigns', tone: 'gray' },
+      { label: 'Total donors across active', value: '487', sub: 'unique donors', tone: 'blue' },
+    ],
+    expandedList: 'Click "View full list" to open Campaign Performance Management (below) with the full campaign table.',
+    linkTo: 'campaign' as const,
+  },
+  {
+    label: 'Donors (YTD)',
+    value: '1,284',
+    sub: '+312 new',
+    subCls: 'text-emerald-600',
+    breakdown: [
+      { label: 'Total donors (YTD)', value: '1,284', sub: '', tone: 'blue' },
+      { label: 'New this year', value: '312', sub: '+24% growth', tone: 'emerald' },
+      { label: 'Returning', value: '972', sub: '76% retention', tone: 'blue' },
+      { label: 'Alumni', value: '412', sub: '32% of base', tone: 'amber' },
+      { label: 'Corporate / Govt', value: '156', sub: '12% of base', tone: 'blue' },
+    ],
+    expandedList: 'Click "View full list" to open the Fundraising Ledger filtered by unique donor.',
+    linkTo: 'tasks' as const,
+  },
+  {
+    label: 'Recurring Givers',
+    value: '378',
+    sub: '29% of base',
+    subCls: 'text-blue-600',
+    breakdown: [
+      { label: 'Recurring givers', value: '378', sub: '', tone: 'blue' },
+      { label: 'Monthly', value: '214', sub: '57%', tone: 'emerald' },
+      { label: 'Quarterly', value: '98', sub: '26%', tone: 'blue' },
+      { label: 'Yearly', value: '66', sub: '17%', tone: 'blue' },
+      { label: 'Churn rate (YTD)', value: '3.0%', sub: 'industry avg 5%', tone: 'emerald' },
+    ],
+    expandedList: 'Click "View full list" to open the Fundraising Ledger filtered by isRecurring=true.',
+    linkTo: 'tasks' as const,
+  },
+  {
+    label: 'Avg. Gift Size',
+    value: 'RM 3,742',
+    sub: '−2.1% vs LY',
+    subCls: 'text-red-600',
+    breakdown: [
+      { label: 'Avg gift size (YTD)', value: 'RM 3,742', sub: '', tone: 'blue' },
+      { label: 'Last year (LY)', value: 'RM 3,822', sub: 'baseline', tone: 'gray' },
+      { label: 'Median gift', value: 'RM 1,500', sub: 'lower than avg (skewed by large gifts)', tone: 'amber' },
+      { label: 'Largest gift (YTD)', value: 'RM 100,000', sub: 'Hassan bin Othman — Capital Projects', tone: 'emerald' },
+    ],
+    expandedList: 'Click "View full list" to open the Fundraising Ledger sorted by amount (descending).',
+    linkTo: 'tasks' as const,
+  },
+  {
+    label: 'Zakat Collected',
+    value: 'RM 8,750',
+    sub: '3 contributions',
+    subCls: 'text-amber-700',
+    breakdown: [
+      { label: 'Zakat collected (YTD)', value: 'RM 8,750', sub: '', tone: 'amber' },
+      { label: 'Number of contributors', value: '3', sub: '', tone: 'amber' },
+      { label: 'Largest zakat gift', value: 'RM 5,000', sub: 'Fatimah binti Yusof — Scholarship Aid', tone: 'emerald' },
+      { label: 'Average zakat gift', value: 'RM 2,917', sub: '', tone: 'blue' },
+    ],
+    expandedList: 'Click "View full list" to open the Fundraising Ledger filtered by TAZU (zakat).',
+    linkTo: 'tasks' as const,
+  },
 ];
 
-const LEDGER_CHANNELS = [
-  { channel: 'Homepage CTA', pct: 35 },
-  { channel: 'Email Campaign', pct: 28 },
-  { channel: 'Social Media', pct: 18 },
-  { channel: 'Direct / Alumni Portal', pct: 12 },
-  { channel: 'Other', pct: 7 },
+/* §Fundraising Mail seed — 8 mock donor emails for the new
+   Fundraising Mail tab. Each can be linked to a transaction. */
+const EMAIL_SEED: Email[] = [
+  { id:'EM-001', from:'ahmad.ismail@example.com',  fromName:'Ahmad bin Ismail',   to:'giving@utp.edu.my', subject:'Tax receipt request for Endowed Chair donation',     date:'2026-09-14 10:32', body:'Dear UTP Giving team, I made a RM 50,000 donation to the Endowed Chair in AI & Data Science campaign on 12 Jan 2026 via FPX. I have not yet received my tax exemption receipt. Could you please issue it and email it back to me? My IC is 800512-14-5678. Thank you.', status:'New', read:false, attachments:[{name:'ic_photocopy.pdf', size:'84 KB'}], followUp:false, audit:[{ts:'2026-09-14 10:32', by:'system', action:'Received'}] },
+  { id:'EM-002', from:'wenghong@example.com',      fromName:'Kar Weng Hong',      to:'giving@utp.edu.my', subject:'Payment not reflected — RM 3,000 via Card',          date:'2026-09-15 14:08', body:'Hi, I tried to donate RM 3,000 to the Women in STEM Travel Grant via credit card on 15 Jul 2026 but my card was declined by the payment gateway. However, my bank statement shows the amount was deducted. Please check what happened.', status:'New', read:false, followUp:true, audit:[{ts:'2026-09-15 14:08', by:'system', action:'Received'}] },
+  { id:'EM-003', from:'siti.rahman@example.com',   fromName:'Siti binti Rahman',  to:'giving@utp.edu.my', subject:'Requesting refund — duplicate payment',              date:'2026-09-15 16:45', body:'Dear team, I accidentally made two donations of RM 5,000 each on 25 Jan 2026 to the Digital Futures Scholarship. Please refund one of the payments to my original card. My contact: +6013-456-7890. Thanks.', status:'In Progress', pickedUpBy:'Nurul Aina', read:true, followUp:true, audit:[{ts:'2026-09-15 16:45', by:'system', action:'Received'},{ts:'2026-09-15 17:02', by:'Nurul Aina', action:'Picked up'}] },
+  { id:'EM-004', from:'jing.yang@example.com',     fromName:'Looi Jing Yang',     to:'giving@utp.edu.my', subject:'Proof of payment attached — RM 50,000 bank transfer', date:'2026-09-16 09:14', body:'Dear UTP, I made a bank transfer of RM 50,000 to the Endowed Chair on 15 May 2026. The status shows "Pending Finance" in the system. Attached is the bank slip. Could Finance please verify the payment?', status:'New', read:false, attachments:[{name:'bank_slip_may2026.pdf', size:'212 KB'}], followUp:false, audit:[{ts:'2026-09-16 09:14', by:'system', action:'Received'}] },
+  { id:'EM-005', from:'ismail.ali@example.com',    fromName:'Ismail bin Ali',     to:'giving@utp.edu.my', subject:'Zakat payment confirmation',                         date:'2026-09-16 11:50', body:'Salam, I would like to confirm that my zakat payment of RM 2,500 to the Zakat — Student Welfare fund was received on 20 Jan 2026. Please send me a confirmation and let me know if any further verification is needed.', status:'New', read:false, followUp:false, audit:[{ts:'2026-09-16 11:50', by:'system', action:'Received'}] },
+  { id:'EM-006', from:'aishah.karim@example.com',   fromName:'Aishah binti Karim', to:'giving@utp.edu.my', subject:'Address update for tax receipt',                      date:'2026-09-16 14:20', body:'Hi, I requested a tax exemption receipt for my RM 2,000 donation on 15 Mar 2026. Please update my mailing address to: 45 Bukit Antarabangsa, 68000 Ampang (instead of the previous address on file).', status:'Linked', linkedTxnId: txnId('2026-03-15','1330','TXN','ALM',7), read:true, followUp:false, pickedUpBy:'Sara Ahmad', audit:[{ts:'2026-09-16 14:20', by:'system', action:'Received'},{ts:'2026-09-16 14:35', by:'Sara Ahmad', action:'Picked up'},{ts:'2026-09-16 14:40', by:'Sara Ahmad', action:'Linked to txn'}] },
+  { id:'EM-007', from:'priya.menon@example.com',    fromName:'Priya Menon',        to:'giving@utp.edu.my', subject:'Receipt not received — donation made 2 weeks ago',   date:'2026-09-17 08:55', body:'Dear team, I donated RM 25,000 to the Carbon Capture Research Initiative on 14 Feb 2026 and requested a tax exemption receipt. It has been over 6 months and I still have not received it. Please investigate urgently.', status:'In Progress', pickedUpBy:'Sara Ahmad', read:true, followUp:true, audit:[{ts:'2026-09-17 08:55', by:'system', action:'Received'},{ts:'2026-09-17 09:10', by:'Sara Ahmad', action:'Picked up'}], notes:[{id:'n1', author:'Sara Ahmad', ts:'2026-09-17 09:20', text:'Donor is upset. Need to escalate to Manager for receipt re-issue.'}] },
+  { id:'EM-008', from:'rajesh.kumar@example.com',   fromName:'Rajesh Kumar',       to:'giving@utp.edu.my', subject:'Corporate sponsorship inquiry',                       date:'2026-09-17 10:30', body:'Hello, my company is interested in sponsoring the Hydrogen Pilot Plant Fund with a contribution of RM 100,000. Could someone from your team reach out to discuss sponsorship benefits and tax receipt options? Thank you.', status:'New', read:false, followUp:true, audit:[{ts:'2026-09-17 10:30', by:'system', action:'Received'}] },
 ];
 
-/* §Server status snapshot — 120 data points (30-sec intervals),
-   centered on the transaction time (T0 at the 60th of 120).
-   Seeded deterministically per-donation via the donation's id hash. */
-function generateServerSparkline(seedStr: string, degraded: boolean): number[] {
-  let hash = 0;
-  for (let i = 0; i < seedStr.length; i++) hash = (hash * 31 + seedStr.charCodeAt(i)) | 0;
-  const pts: number[] = [];
-  let state = Math.abs(hash) % 100;
-  const TXN_INDEX = 60; // 60th of 120 = midpoint = T0
-  for (let i = 0; i < 120; i++) {
-    state = (state + (Math.abs(hash + i * 7) % 11) - 5) % 100;
-    if (state < 0) state += 100;
-    let v: number;
-    if (degraded) {
-      // Bias downward near T0 (i = 60). Most pronounced at the transaction
-      // time, recovering by the edges (T-30min, T+30min).
-      const distFromMid = Math.abs(i - TXN_INDEX);
-      const dipWeight = Math.max(0, 30 - distFromMid); // 30 at T0, 0 by edge
-      const base = 90 - dipWeight * 2; // 90 at edges, 30 at T0
-      v = base + (Math.abs(state) % 15);
-    } else {
-      v = 90 + (Math.abs(state) % 11);
-    }
-    pts.push(Math.max(5, Math.min(100, v)));
-  }
-  return pts;
-}
+/* ============================================================ */
+/* INLINE SVG ICON HELPERS — no emojis, all stroke="currentColor" */
+/* ============================================================ */
 
-/* ============================================================ */
-/* ICONS                                                         */
-/* ============================================================ */
 function DonorTypeBadge({ code }: { code: string }) {
-  const colors: Record<string,string> = { ALM:'text-blue-600',IDV:'text-gray-500',LOC:'text-blue-600',STA:'text-gray-700',FCY:'text-orange-600',GOV:'text-indigo-600' };
-  return <Badge variant="outline" className={`text-[11px] font-mono ${colors[code] ?? ''}`} title={DONOR_TYPE_LABELS[code] ?? code}>{code}</Badge>;
+  return <Badge variant="outline" className="text-[11px] font-mono" title={DONOR_TYPE_LABELS[code] ?? code}>{code}</Badge>;
 }
+
 function RecurringIcon() { return <span className="text-blue-500 inline-flex items-center" title="Recurring donor"><svg className="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M17 1l4 4-4 4"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><path d="M7 23l-4-4 4-4"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg></span>; }
-function PIIIcon() { return <span className="text-amber-500 inline-flex items-center" title="PII field"><svg className="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg></span>; }
+function PIIIcon() { return <span className="text-amber-500 inline-flex items-center" title="PII field — personally identifiable information"><svg className="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg></span>; }
+
 function TaxIcon({ requested, issued }: { requested: boolean; issued: boolean }) {
-  if (issued) return <span className="text-gray-700 inline-flex items-center" title="Tax exemption receipt issued"><svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><polyline points="20 6 9 17 4 12"/></svg></span>;
-  if (requested) return <span className="text-amber-500 inline-flex items-center" title="Tax exemption requested — receipt pending issuance"><svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg></span>;
-  return <span className="text-muted-foreground inline-flex items-center" title="No tax exemption requested"><svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="12" cy="12" r="10"/><line x1="15" y1="9" x2="9" y2="15"/><line x1="9" y1="9" x2="15" y2="15"/></svg></span>;
+  if (issued) return <span className="text-emerald-600 inline-flex items-center" title="Tax exemption receipt issued"><svg className="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><polyline points="20 6 9 17 4 12"/></svg></span>;
+  if (requested) return <span className="text-amber-500 inline-flex items-center" title="Tax exemption requested — receipt pending issuance"><svg className="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg></span>;
+  return <span className="text-muted-foreground/50 inline-flex items-center" title="No tax exemption requested"><svg className="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="12" cy="12" r="10"/></svg></span>;
 }
-function EyeIcon({ visible, onClick, disabled }: { visible: boolean; onClick: (e: React.MouseEvent) => void; disabled?: boolean }) {
-  if (disabled) {
-    return <button disabled className="text-muted-foreground/40 cursor-not-allowed inline-flex items-center" title="Decryption not released by admin"><svg className="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg></button>;
-  }
-  return <button onClick={onClick} className="text-muted-foreground hover:text-foreground inline-flex items-center" title={visible?'Hide real value':'Reveal real value'}>{visible?<svg className="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>:<svg className="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>}</button>;
-}
-function EditIcon({ onClick }: { onClick: (e: React.MouseEvent) => void }) {
-  return <button onClick={onClick} className="text-muted-foreground hover:text-blue-600 inline-flex items-center" title="Edit field"><svg className="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg></button>;
-}
+
 function CloseIcon({ className }: { className?: string }) {
-  return <svg className={className ?? 'w-3.5 h-3.5'} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>;
-}
-function ClipboardIcon({ className }: { className?: string }) {
-  return <svg className={className ?? 'w-3.5 h-3.5'} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M9 2h6a1 1 0 0 1 1 1v1h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2V3a1 1 0 0 1 1-1z"/><rect x="8" y="2" width="8" height="4" rx="1"/><line x1="9" y1="12" x2="15" y2="12"/><line x1="9" y1="16" x2="13" y2="16"/></svg>;
-}
-function BroadcastIcon({ className }: { className?: string }) {
-  return <svg className={className ?? 'w-3.5 h-3.5'} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="2"/><path d="M16.24 7.76a6 6 0 0 1 0 8.49"/><path d="M7.76 16.24a6 6 0 0 1 0-8.49"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/><path d="M4.93 19.07a10 10 0 0 1 0-14.14"/></svg>;
-}
-function BellIcon({ className }: { className?: string }) {
-  return <svg className={className ?? 'w-3.5 h-3.5'} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>;
-}
-function FileTextIcon({ className }: { className?: string }) {
-  return <svg className={className ?? 'w-3.5 h-3.5'} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/><line x1="10" y1="9" x2="8" y2="9"/></svg>;
-}
-function AlertTriangleIcon({ className }: { className?: string }) {
-  return <svg className={className ?? 'w-3 h-3'} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>;
+  return <svg className={className ?? 'w-4 h-4'} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>;
 }
 function CheckIcon({ className }: { className?: string }) {
-  return <svg className={className ?? 'w-3 h-3'} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><polyline points="20 6 9 17 4 12"/></svg>;
+  return <svg className={className ?? 'w-3.5 h-3.5'} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><polyline points="20 6 9 17 4 12"/></svg>;
 }
 function DotIcon({ className }: { className?: string }) {
   return <svg className={className ?? 'w-2 h-2'} viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="12" r="6"/></svg>;
@@ -359,146 +643,131 @@ function ChevronDownIcon({ className }: { className?: string }) {
   return <svg className={className ?? 'w-3 h-3'} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polyline points="6 9 12 15 18 9"/></svg>;
 }
 function LockIcon({ className, title }: { className?: string; title?: string }) {
-  return <svg className={className ?? 'w-3 h-3'} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" {...(title ? { title } : {})}><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>;
+  return <svg className={className ?? 'w-3.5 h-3.5'} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" {...(title ? { title } : {})}><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>;
 }
 function UnlockIcon({ className, title }: { className?: string; title?: string }) {
-  return <svg className={className ?? 'w-3 h-3'} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" {...(title ? { title } : {})}><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 9.9-1"/></svg>;
+  return <svg className={className ?? 'w-3.5 h-3.5'} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" {...(title ? { title } : {})}><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 9.9-1"/></svg>;
+}
+function ClipboardIcon({ className }: { className?: string }) {
+  return <svg className={className ?? 'w-3.5 h-3.5'} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M9 2h6a2 2 0 0 1 2 2v2h4v16H3V6h4V4a2 2 0 0 1 2-2z"/><rect x="9" y="2" width="6" height="4" rx="1"/></svg>;
+}
+function BroadcastIcon({ className }: { className?: string }) {
+  return <svg className={className ?? 'w-3.5 h-3.5'} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M4.93 19.07a10 10 0 0 1 0-14.14"/><path d="M7.76 16.24a6 6 0 0 1 0-8.48"/><circle cx="12" cy="12" r="2"/><path d="M16.24 7.76a6 6 0 0 1 0 8.48"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>;
+}
+function BellIcon({ className }: { className?: string }) {
+  return <svg className={className ?? 'w-3.5 h-3.5'} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>;
+}
+function FileTextIcon({ className }: { className?: string }) {
+  return <svg className={className ?? 'w-3.5 h-3.5'} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/><polyline points="10 9 9 9 8 9"/></svg>;
+}
+function AlertTriangleIcon({ className }: { className?: string }) {
+  return <svg className={className ?? 'w-3.5 h-3.5'} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>;
+}
+function SendIcon({ className }: { className?: string }) {
+  return <svg className={className ?? 'w-3.5 h-3.5'} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>;
 }
 function ListIcon({ className }: { className?: string }) {
   return <svg className={className ?? 'w-3.5 h-3.5'} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg>;
 }
-function SendIcon({ className }: { className?: string }) {
-  return <svg className={className ?? 'w-3 h-3'} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>;
+function ShieldIcon({ className }: { className?: string }) {
+  return <svg className={className ?? 'w-3.5 h-3.5'} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>;
 }
-function PencilIconButton({ onClick, title }: { onClick: (e: React.MouseEvent) => void; title: string }) {
-  return <button onClick={onClick} className="text-muted-foreground hover:text-blue-600 inline-flex items-center" title={title}><svg className="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg></button>;
+function UserIcon({ className }: { className?: string }) {
+  return <svg className={className ?? 'w-3.5 h-3.5'} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>;
 }
-function ActivityRow({ entry, staffName, onSaveEdit }: { entry: ActivityEntry; staffName: string; onSaveEdit: (entryId: string, newText: string) => void }) {
-  const [editing, setEditing] = useState(false);
-  const [editText, setEditText] = useState(entry.action);
-  function save() {
-    const trimmed = editText.trim();
-    if (!trimmed || trimmed === entry.action) { setEditing(false); return; }
-    onSaveEdit(entry.id, trimmed);
-    setEditing(false);
-  }
-  if (editing) {
-    return (
-      <div className="flex items-start gap-2 text-[11px] py-1">
-        <span className="text-muted-foreground font-mono flex-shrink-0">{entry.timestamp}</span>
-        <div className="flex-1 flex items-center gap-1">
-          <Input value={editText} onChange={e=>setEditText(e.target.value)} className="h-6 text-[11px] flex-1" autoFocus onKeyDown={e=>{ if(e.key==='Enter') save(); if(e.key==='Escape'){ setEditText(entry.action); setEditing(false); } }}/>
-          <Button size="sm" className="text-[11px] h-6 px-2 bg-gray-700 hover:bg-gray-800 text-white" onClick={save}>Save</Button>
-          <Button size="sm" variant="outline" className="text-[11px] h-6 px-2" onClick={()=>{ setEditText(entry.action); setEditing(false); }}>Cancel</Button>
-        </div>
-      </div>
-    );
-  }
-  return (
-    <div className="flex items-start gap-2 text-[11px] group">
-      <span className="text-muted-foreground font-mono flex-shrink-0">{entry.timestamp}{entry.edited && <span className="text-amber-600 italic ml-1">(edited)</span>}</span>
-      <span className="text-foreground flex-1">{entry.action} {entry.actor && entry.actor !== 'admin' && <span className="text-muted-foreground">— {entry.actor}</span>}</span>
-      <PencilIconButton onClick={(e)=>{ e.stopPropagation(); setEditing(true); setEditText(entry.action); }} title="Amend this note" />
-    </div>
-  );
+function MailIcon({ className }: { className?: string }) {
+  return <svg className={className ?? 'w-3.5 h-3.5'} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"/><polyline points="22,6 12,13 2,6"/></svg>;
 }
-
-/* ============================================================ */
-/* UPTIME STATUS BAR — compact, always on top (SIEM-style).      */
-/* ============================================================ */
-function UptimeBar({ adminUptime, affectedCount, onViewAffected }: { adminUptime: any; affectedCount: number; onViewAffected: () => void }) {
-  const [uptimeOpen, setUptimeOpen] = useState(false);
-  const [expandedApi, setExpandedApi] = useState<string | null>(null);
-  const barRef = useRef<HTMLDivElement>(null);
-  useEffect(() => { function h(e:MouseEvent){ if(barRef.current && !barRef.current.contains(e.target as Node)) setUptimeOpen(false); } document.addEventListener('mousedown',h); return ()=>document.removeEventListener('mousedown',h); }, []);
-  // §Defensive: ensure services is always a non-null array even if sessionStorage
-  // data is malformed. Without this guard, Safari devtools throws a
-  // "undefined is not an object (evaluating 'e.useCache')" internal error when
-  // the component renders partial/missing data on subsequent updates.
-  const services: any[] = Array.isArray(adminUptime?.services) ? adminUptime.services : FALLBACK_API_SERVICES;
-  const overallUptime: string = (typeof adminUptime?.overallUptime === 'string' && adminUptime.overallUptime) ? adminUptime.overallUptime : '99.97%';
-  const apiLatency: string = (typeof adminUptime?.apiLatency === 'string' && adminUptime.apiLatency) ? adminUptime.apiLatency : '45ms';
-  const lastIncident: string = (typeof adminUptime?.lastIncident === 'string' && adminUptime.lastIncident) ? adminUptime.lastIncident : '14 days ago';
-  const allOperational = services.length > 0 && services.every((s: any) => s && s.status === 'Operational');
-  return (
-    <div className="relative" ref={barRef}>
-      <button
-        type="button"
-        onClick={()=>setUptimeOpen(!uptimeOpen)}
-        className={`w-full flex items-center gap-3 px-3 py-2 border rounded-md text-[11px] hover:bg-muted/40 transition-colors ${uptimeOpen?'ring-2 ring-blue-200':''}`}
-      >
-        <span className={`inline-flex items-center gap-1.5 font-medium ${allOperational?'text-gray-700':'text-amber-700'}`}>
-          <span className={`w-2 h-2 rounded-full ${allOperational?'bg-gray-500':'bg-amber-500'} ${!allOperational?'animate-pulse':''}`}/>
-          {allOperational ? 'All Systems Operational' : 'Some Systems Degraded'}
-        </span>
-        <span className="text-muted-foreground text-[11px]">GC002 · OneUptime</span>
-        <span className="text-muted-foreground text-[11px] hidden md:inline">Uptime: <strong className="text-foreground">{overallUptime}</strong></span>
-        <span className="text-muted-foreground text-[11px] hidden md:inline">API: <strong className="text-foreground">{apiLatency}</strong></span>
-        <span className="text-muted-foreground text-[11px] hidden lg:inline">Last incident: <strong className="text-foreground">{lastIncident}</strong></span>
-        {affectedCount > 0 && <Badge variant="secondary" className="text-[11px] bg-red-100 text-red-700 border-0">{affectedCount} affected</Badge>}
-        <span className="ml-auto inline-flex items-center text-muted-foreground text-[11px]">
-          {uptimeOpen ? 'Hide' : 'View'} details
-          <ChevronDownIcon className={`w-3 h-3 ml-1 transition-transform ${uptimeOpen?'rotate-180':''}`}/>
-        </span>
-      </button>
-      {uptimeOpen && (
-        <div className="absolute left-0 right-0 top-full mt-1 bg-white border rounded-lg shadow-xl z-40 max-h-[70vh] overflow-y-auto">
-          <div className="sticky top-0 bg-white border-b p-4 flex items-center justify-between">
-            <div className="flex items-center gap-3"><h3 className="text-sm font-bold">Monitoring — OneUptime</h3><Badge variant="outline" className="text-[11px]">Last 30 min</Badge><span className="text-[11px] text-muted-foreground">12 probes · global</span>{adminUptime && <Badge variant="secondary" className="text-[11px] bg-blue-100 text-blue-700 border-0">Live from Admin Dashboard</Badge>}</div>
-            <div className="flex gap-2">{affectedCount > 0 && <Button size="sm" className="text-[11px] h-7 bg-red-600 hover:bg-red-700 text-white" onClick={(e)=>{e.stopPropagation();onViewAffected();}}>View {affectedCount} Affected Transactions</Button>}<Button variant="outline" size="sm" className="text-[11px] h-7">Manage</Button></div>
-          </div>
-          <div className="grid grid-cols-3 gap-3 p-4 border-b bg-muted/20">
-            <div className="text-center"><div className="text-lg font-bold text-gray-700">{overallUptime}</div><div className="text-[11px] text-muted-foreground">Overall Uptime (30d)</div></div>
-            <div className="text-center"><div className="text-lg font-bold">{apiLatency}</div><div className="text-[11px] text-muted-foreground">Avg Response</div></div>
-            <div className="text-center"><div className="text-lg font-bold text-red-600">{services.filter((s:any)=>s.status!=='Operational').length}</div><div className="text-[11px] text-muted-foreground">Active Alerts</div></div>
-          </div>
-          <div className="divide-y">
-            {services.map((svc:any) => (
-              <div key={svc.name}>
-                <div className="flex items-center gap-4 px-4 py-3 hover:bg-muted/20 cursor-pointer" onClick={()=>setExpandedApi(expandedApi===svc.name?null:svc.name)}>
-                  <div className={`w-2 h-2 rounded-full flex-shrink-0 ${svc.status==='Operational'?'bg-gray-500':'bg-amber-500'}`}/>
-                  <div className="flex-1 min-w-0"><div className="text-[11px] font-medium truncate">{svc.name}</div><div className="text-[11px] text-muted-foreground">{svc.uptime} · {svc.latency}</div></div>
-                  <div className="flex items-end gap-px h-4 w-20">{svc.sparkline.map((v:number,i:number)=><div key={i} className={`flex-1 rounded-sm ${v>=95?'bg-gray-300':v>=80?'bg-amber-400':'bg-red-400'}`} style={{height:`${v}%`}}/>)}</div>
-                  <Badge variant={svc.status==='Operational'?'secondary':'outline'} className={`text-[11px] ${svc.status==='Degraded'?'border-amber-300 text-amber-700':''}`}>{svc.status}</Badge>
-                  <svg className={`w-4 h-4 text-muted-foreground transition-transform flex-shrink-0 ${expandedApi===svc.name?'rotate-180':''}`} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M6 9l6 6 6-6"/></svg>
-                </div>
-                {expandedApi === svc.name && (
-                  <div className="px-4 pb-4 border-t bg-muted/10">
-                    <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mt-3">
-                      <div><div className="text-[11px] text-muted-foreground">Uptime (30d)</div><div className="text-sm font-bold">{svc.uptime}</div></div>
-                      <div><div className="text-[11px] text-muted-foreground">Current Latency</div><div className={`text-sm font-bold ${svc.status==='Degraded'?'text-red-600':''}`}>{svc.latency}</div></div>
-                      <div><div className="text-[11px] text-muted-foreground">p50 Latency</div><div className="text-sm font-semibold">{svc.status==='Degraded'?'2,847ms':Math.round(parseInt(svc.latency)*0.7)+'ms'}</div></div>
-                      <div><div className="text-[11px] text-muted-foreground">p95 Latency</div><div className={`text-sm font-semibold ${svc.status==='Degraded'?'text-red-600':''}`}>{svc.status==='Degraded'?'4,891ms':Math.round(parseInt(svc.latency)*1.3)+'ms'}</div></div>
-                    </div>
-                    <div className="mt-3 border rounded-lg p-3 bg-white"><div className="text-[11px] font-medium mb-2">Response Time — Last 30 minutes</div><div className="flex items-end gap-px h-16 w-full">{svc.sparkline.concat(svc.sparkline).map((v:number,i:number)=><div key={i} className={`flex-1 rounded-sm min-w-0 ${v>=95?'bg-gray-300':v>=80?'bg-amber-300':'bg-red-400'}`} style={{height:`${Math.max(v/5,5)}%`}}/>)}</div><div className="flex justify-between mt-1 text-[11px] text-muted-foreground"><span>30 min ago</span><span>Now</span></div></div>
-                    {svc.status === 'Degraded' && (
-                      <div className="mt-3 p-2 bg-red-50 border border-red-200 rounded-lg text-[11px] text-red-800">
-                        <strong>Alert:</strong> HTTP timeout &gt;5s detected from 4 of 12 global probes. Incident auto-created. <span className="text-blue-600 underline cursor-pointer">View incident timeline</span>
-                        <div className="mt-2"><Button size="sm" className="text-[11px] h-6 bg-red-600 hover:bg-red-700 text-white" onClick={(e)=>{e.stopPropagation();onViewAffected();}}>View Affected Transactions ({affectedCount})</Button></div>
-                      </div>
-                    )}
-                  </div>
-                )}
-              </div>
-            ))}
-          </div>
-          <div className="p-4 border-t bg-muted/10">
-            <div className="text-[11px] font-medium mb-2">90-Day Status Overview</div>
-            <div className="flex gap-1 flex-wrap">{Array.from({length:90}).map((_,i)=><div key={i} className={`w-3 h-3 rounded-sm ${i===72?'bg-amber-400':i===73?'bg-red-400':'bg-gray-300'}`} title={`Day ${i+1}`}/>)}</div>
-            <div className="flex items-center gap-4 mt-2 text-[11px] text-muted-foreground"><span className="flex items-center gap-1"><span className="w-2 h-2 rounded-sm bg-gray-300"/>Operational</span><span className="flex items-center gap-1"><span className="w-2 h-2 rounded-sm bg-amber-400"/>Degraded</span><span className="flex items-center gap-1"><span className="w-2 h-2 rounded-sm bg-red-400"/>Down</span></div>
-          </div>
-        </div>
-      )}
-    </div>
-  );
+function UploadIcon({ className }: { className?: string }) {
+  return <svg className={className ?? 'w-3.5 h-3.5'} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>;
+}
+function InfoIcon({ className }: { className?: string }) {
+  return <svg className={className ?? 'w-3.5 h-3.5'} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>;
+}
+function HelpIcon({ className }: { className?: string }) {
+  return <svg className={className ?? 'w-3.5 h-3.5'} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>;
+}
+function PaperclipIcon({ className }: { className?: string }) {
+  return <svg className={className ?? 'w-3 h-3'} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg>;
+}
+function LinkIcon({ className }: { className?: string }) {
+  return <svg className={className ?? 'w-3 h-3'} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>;
+}
+function ArrowRightIcon({ className }: { className?: string }) {
+  return <svg className={className ?? 'w-3.5 h-3.5'} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><line x1="5" y1="12" x2="19" y2="12"/><polyline points="12 5 19 12 12 19"/></svg>;
+}
+function InboxIcon({ className }: { className?: string }) {
+  return <svg className={className ?? 'w-3.5 h-3.5'} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polyline points="22 12 16 12 14 15 10 15 8 12 2 12"/><path d="M5.45 5.11L2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/></svg>;
+}
+function ActivityIcon({ className }: { className?: string }) {
+  return <svg className={className ?? 'w-3.5 h-3.5'} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>;
+}
+function ServerIcon({ className }: { className?: string }) {
+  return <svg className={className ?? 'w-3.5 h-3.5'} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="2" y="2" width="20" height="8" rx="2"/><rect x="2" y="14" width="20" height="8" rx="2"/><line x1="6" y1="6" x2="6.01" y2="6"/><line x1="6" y1="18" x2="6.01" y2="18"/></svg>;
+}
+function GearIcon({ className }: { className?: string }) {
+  return <svg className={className ?? 'w-3.5 h-3.5'} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h0a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h0a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v0a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>;
+}
+function SaveIcon({ className }: { className?: string }) {
+  return <svg className={className ?? 'w-3.5 h-3.5'} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg>;
+}
+function PoolIcon({ className }: { className?: string }) {
+  return <svg className={className ?? 'w-3.5 h-3.5'} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></svg>;
+}
+function ClockIcon({ className }: { className?: string }) {
+  return <svg className={className ?? 'w-3.5 h-3.5'} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>;
+}
+function ReceiptIcon({ className }: { className?: string }) {
+  return <svg className={className ?? 'w-3.5 h-3.5'} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M4 2v20l2-1 2 1 2-1 2 1 2-1 2 1 2-1 2 1V2l-2 1-2-1-2 1-2-1-2 1-2-1-2 1-2-1z"/><path d="M8 7h8"/><path d="M8 11h8"/><path d="M8 15h5"/></svg>;
+}
+function SparklineIcon({ className }: { className?: string }) {
+  return <svg className={className ?? 'w-3.5 h-3.5'} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polyline points="3 17 9 11 13 15 21 7"/><polyline points="14 7 21 7 21 14"/></svg>;
+}
+function FlagIcon({ className }: { className?: string }) {
+  return <svg className={className ?? 'w-3.5 h-3.5'} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z"/><line x1="4" y1="22" x2="4" y2="15"/></svg>;
+}
+function TableIcon({ className }: { className?: string }) {
+  return <svg className={className ?? 'w-3.5 h-3.5'} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="3" y1="9" x2="21" y2="9"/><line x1="3" y1="15" x2="21" y2="15"/><line x1="12" y1="3" x2="12" y2="21"/></svg>;
+}
+function KeyIcon({ className }: { className?: string }) {
+  /* §Key icon — used for the Legend button per user request (replaces the
+     previous TableIcon). The key symbolises "what unlocks the meaning of
+     the other icons in the table". */
+  return <svg className={className ?? 'w-3.5 h-3.5'} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M21 2l-2 2m-7.6 7.6a5 5 0 1 1-7 7 5 5 0 0 1 7-7zm0 0l5-5m0 0l3 3l-3 3"/></svg>;
+}
+function ChatIcon({ className }: { className?: string }) {
+  return <svg className={className ?? 'w-3.5 h-3.5'} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/></svg>;
+}
+function ReplyIcon({ className }: { className?: string }) {
+  return <svg className={className ?? 'w-3.5 h-3.5'} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polyline points="9 17 4 12 9 7"/><path d="M20 18v-2a4 4 0 0 0-4-4H4"/></svg>;
+}
+function ForwardIcon({ className }: { className?: string }) {
+  return <svg className={className ?? 'w-3.5 h-3.5'} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polyline points="15 17 20 12 15 7"/><path d="M4 18v-2a4 4 0 0 1 4-4h12"/></svg>;
+}
+function EyeIcon({ className }: { className?: string }) {
+  return <svg className={className ?? 'w-3.5 h-3.5'} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>;
+}
+function EyeOffIcon({ className }: { className?: string }) {
+  return <svg className={className ?? 'w-3.5 h-3.5'} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>;
+}
+function ColumnsIcon({ className }: { className?: string }) {
+  return <svg className={className ?? 'w-3.5 h-3.5'} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="12" y1="3" x2="12" y2="21"/></svg>;
+}
+function SearchIcon({ className }: { className?: string }) {
+  return <svg className={className ?? 'w-3.5 h-3.5'} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="11" cy="11" r="8"/><path d="M21 21l-4.35-4.35"/></svg>;
+}
+function PlusIcon({ className }: { className?: string }) {
+  return <svg className={className ?? 'w-3.5 h-3.5'} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>;
+}
+function DownloadIcon({ className }: { className?: string }) {
+  return <svg className={className ?? 'w-3.5 h-3.5'} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>;
+}
+function CircleIcon({ className }: { className?: string }) {
+  return <svg className={className ?? 'w-3 h-3'} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="12" cy="12" r="9"/></svg>;
 }
 
 /* ============================================================ */
-/* TASK SIDEBAR — mobile-friendly: stacks above content on small */
-/* screens (full width grid), sidebar on md+.                     */
-/* §Collapsible: defaults to collapsed (compact w-32, badge      */
-/*   counts inline with labels). Click header chevron to expand  */
-/*   to w-44 with bigger cards showing number above label.       */
+/* TASK SIDEBAR — kept from the original layout                  */
 /* ============================================================ */
 interface TaskItem {
   key: string;
@@ -509,796 +778,498 @@ interface TaskItem {
   borderColor: string;
   onClick: () => void;
 }
+
 function TaskSidebar({ items, activeFilter }: { items: TaskItem[]; activeFilter: string | null }) {
-  // §Collapsed by default — compact vertical list (w-32). Expanded view
-  // shows bigger cards with the count above the label (w-44).
-  const [expanded, setExpanded] = useState(false);
-  // §Defensive guard — empty items array should still render gracefully
-  // (prevents devtools 'useCache' internal error when items is briefly
-  // undefined/null during re-render).
-  const safeItems: TaskItem[] = Array.isArray(items) ? items : [];
   return (
-    <div className={`w-full md:flex-shrink-0 ${expanded ? 'md:w-44' : 'md:w-32'}`}>
-      <div className="border rounded-lg overflow-hidden md:sticky md:top-2">
-        <button
-          type="button"
-          onClick={()=>setExpanded(e=>!e)}
-          className="w-full px-3 py-2 bg-muted/40 border-b flex items-center gap-1.5 hover:bg-muted/60 transition-colors"
-          title={expanded ? 'Collapse task sidebar' : 'Expand task sidebar for full details'}
-        >
-          <ListIcon className="w-3.5 h-3.5 text-muted-foreground"/>
-          <span className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground flex-1 text-left">Tasks</span>
-          <ChevronRightIcon className={`w-3 h-3 text-muted-foreground transition-transform ${expanded ? 'rotate-90' : ''}`}/>
-        </button>
-        <div className="grid grid-cols-2 md:grid-cols-1 md:divide-y">
-          {safeItems.map(item => (
+    <Card className="border-dashed w-full md:w-48 flex-shrink-0">
+      <CardHeader className="pb-2">
+        <CardTitle className="text-xs flex items-center gap-1.5"><ListIcon className="w-3.5 h-3.5"/> Task Filters</CardTitle>
+      </CardHeader>
+      <CardContent className="p-2 pt-0 space-y-1">
+        {items.map(item => {
+          const isActive = activeFilter === item.key;
+          return (
             <button
               key={item.key}
-              type="button"
               onClick={item.onClick}
-              className={`w-full px-3 py-2.5 text-left hover:bg-muted/30 transition-colors ${expanded ? 'md:block' : 'flex items-center md:block gap-2'} ${activeFilter === item.key ? 'bg-muted/40 ring-1 ring-inset ring-blue-200' : ''}`}
-              title={`Filter by ${item.label}`}
+              className={`w-full flex items-center justify-between px-2 py-1.5 rounded border text-[11px] transition-colors ${isActive ? `${item.bgColor} ${item.borderColor} ${item.color} font-medium` : 'border-transparent hover:bg-muted/40 text-foreground'}`}
             >
-              {expanded ? (
-                // §Expanded view: big number above the label
-                <div className="flex flex-col items-start gap-0.5">
-                  <div className={`text-2xl font-bold leading-tight ${item.count > 0 ? item.color : 'text-muted-foreground/40'}`}>{item.count}</div>
-                  <div className="text-[11px] text-muted-foreground">{item.label}</div>
-                </div>
-              ) : (
-                // §Collapsed view: label + small count badge inline
-                <div className="flex items-center justify-between flex-1 md:flex-initial gap-1.5">
-                  <span className="text-[11px] text-muted-foreground truncate">{item.label}</span>
-                  {item.count > 0 && <span className={`text-[11px] font-mono px-1 rounded ${item.bgColor} ${item.color} flex-shrink-0`}>{item.count}</span>}
-                </div>
-              )}
+              <span className="flex-1 text-left">{item.label}</span>
+              <Badge variant="secondary" className={`text-[11px] border-0 ${isActive ? item.bgColor : 'bg-muted'}`}>{item.count}</Badge>
             </button>
-          ))}
-        </div>
-        <div className="px-3 py-2 bg-muted/20 border-t hidden md:block">
-          <div className="text-[11px] text-muted-foreground leading-tight">{expanded ? 'Click any task to filter the list and bring it into view.' : 'Click chevron to expand.'}</div>
-        </div>
-      </div>
-    </div>
-  );
-}
-
-/* ============================================================ */
-/* PII FIELD ROW                                                 */
-/* ============================================================ */
-function PIIFieldRow({ label, value, maskedValue, isPII, onEdit, decryptionEnabled = true }: { label: string; value: string; maskedValue?: string; isPII: boolean; onEdit: (newVal: string) => void; decryptionEnabled?: boolean }) {
-  const [revealed, setRevealed] = useState(false);
-  const [editing, setEditing] = useState(false);
-  const [editVal, setEditVal] = useState(value);
-  const canReveal = isPII ? decryptionEnabled : true;
-  const effectiveRevealed = canReveal ? revealed : false;
-  const displayValue = isPII ? (effectiveRevealed ? value : (maskedValue ?? '••••••••')) : value;
-  return (
-    <div className="flex items-start gap-2 py-1.5 border-b last:border-0">
-      <div className="w-28 text-[11px] text-muted-foreground flex items-center gap-1 flex-shrink-0 pt-0.5">{isPII && <PIIIcon/>}<span>{label}</span></div>
-      <div className="flex-1 min-w-0">
-        {editing ? (
-          <div className="flex items-center gap-1"><Input value={editVal} onChange={e=>setEditVal(e.target.value)} className="h-7 text-[11px] flex-1"/><Button size="sm" className="text-[11px] h-7 px-2 bg-gray-700 hover:bg-gray-800 text-white" onClick={()=>{onEdit(editVal);setEditing(false);}}>Save</Button><Button size="sm" variant="outline" className="text-[11px] h-7 px-2" onClick={()=>{setEditVal(value);setEditing(false);}}>Cancel</Button></div>
-        ) : (<div className="text-[11px] text-foreground break-words">{displayValue}</div>)}
-      </div>
-      <div className="flex items-center gap-1 flex-shrink-0 pt-0.5">{isPII && !editing && <EyeIcon visible={effectiveRevealed} disabled={!canReveal} onClick={(e)=>{e.stopPropagation(); setRevealed(!revealed);}}/>}{!editing && <EditIcon onClick={(e)=>{e.stopPropagation();setEditing(true);setEditVal(value);}}/>}</div>
-    </div>
-  );
-}
-
-/* ============================================================ */
-/* 4-STEP PROGRESS TRACKER — horizontal dots + connecting lines */
-/* Mirrors the guarantee-letter mobile screenshot: 4 dots, green  */
-/* = complete, amber = current, gray = pending.                  */
-/* ============================================================ */
-function StepProgressTracker({ steps, currentStepId }: { steps: ReconciliationStep[]; currentStepId: number }) {
-  return (
-    <div className="w-full overflow-x-auto">
-      <div className="flex items-center min-w-[480px] px-1 py-3">
-        {steps.map((step, idx) => {
-          const isComplete = step.completed;
-          const isCurrent = step.id === currentStepId && !isComplete;
-          const dotCls = isComplete ? 'bg-gray-500 border-gray-700' : isCurrent ? 'bg-amber-400 border-amber-500 ring-4 ring-amber-100' : 'bg-gray-200 border-gray-300';
-          const lineCls = idx < steps.length - 1 ? (steps[idx+1].completed || isComplete ? 'bg-gray-300' : 'bg-gray-200') : 'hidden';
-          const labelCls = isComplete ? 'text-gray-700' : isCurrent ? 'text-amber-700 font-medium' : 'text-muted-foreground';
-          return (
-            <div key={step.id} className="flex items-center flex-1">
-              <div className="flex flex-col items-center gap-1 flex-shrink-0">
-                <div className={`w-5 h-5 rounded-full border-2 flex items-center justify-center transition-colors ${dotCls}`}>
-                  {isComplete && <CheckIcon className="w-2.5 h-2.5 text-white"/>}
-                  {!isComplete && <span className="text-[11px] font-mono font-bold text-foreground/70">{step.id}</span>}
-                </div>
-                <div className={`text-[11px] leading-tight text-center ${labelCls}`}>
-                  <div className="font-semibold whitespace-nowrap">{step.shortTitle}</div>
-                  <div className="text-[11px] text-muted-foreground">{isComplete ? 'Done' : isCurrent ? 'Current' : 'Pending'}</div>
-                </div>
-              </div>
-              {idx < steps.length - 1 && <div className={`h-0.5 flex-1 mx-1 transition-colors ${lineCls}`}/>}
-            </div>
           );
         })}
-      </div>
-    </div>
+      </CardContent>
+    </Card>
   );
 }
 
 /* ============================================================ */
-/* SERVER STATUS SNAPSHOT — 120 data points (30-sec intervals), */
-/* centered on the transaction time (T0 at the 60th of 120).    */
-/* Compact sparkline + current status badge. Highlights if the  */
-/* server was degraded at the time of the transaction.           */
+/* SOP STEP TRACKER — 3-dot horizontal progress (CENTRED,       */
+/* red→amber→green)                                             */
 /* ============================================================ */
-function ServerStatusSnapshot({ donation }: { donation: Donation }) {
-  const degraded = donation.serverStatus !== 'Online';
-  const sparkline = generateServerSparkline(donation.id, degraded);
-  const currentStatus = donation.serverStatus;
-  const statusCls = currentStatus === 'Online' ? 'border-gray-300 text-gray-700 bg-gray-50' : currentStatus === 'Degraded' ? 'border-amber-300 text-amber-700 bg-amber-50' : currentStatus === 'Maintenance' ? 'border-blue-300 text-blue-700 bg-blue-50' : 'border-red-300 text-red-700 bg-red-50';
-  const dotCls = currentStatus === 'Online' ? 'bg-gray-500' : currentStatus === 'Degraded' ? 'bg-amber-500 animate-pulse' : currentStatus === 'Maintenance' ? 'bg-blue-500' : 'bg-red-500 animate-pulse';
-  const TXN_INDEX = 60;
-  const txnPositionPct = (TXN_INDEX / 120) * 100;
+function SOPStepTracker({ steps, currentStepId }: { steps: SOPStep[]; currentStepId: SOPStepId | null }) {
   return (
-    <div className="border rounded-lg p-3 bg-muted/10 space-y-2">
-      <div className="flex items-center justify-between gap-2 flex-wrap">
-        <div className="text-[11px] font-semibold flex items-center gap-1.5">
-          <span className={`w-1.5 h-1.5 rounded-full ${dotCls}`}/>
-          Server Status Snapshot
-        </div>
-        <Badge variant="outline" className={`text-[11px] ${statusCls}`}>{currentStatus}</Badge>
-      </div>
-      <div className="relative">
-        <div className="flex items-end gap-px h-10 w-full overflow-hidden">
-          {sparkline.map((v,i)=>(
-            <div key={i} className={`flex-1 rounded-sm min-w-0 ${i===TXN_INDEX?'bg-gray-700':v>=90?'bg-gray-300':v>=60?'bg-amber-300':'bg-red-400'}`} style={{height:`${Math.max(v,8)}%`}} title={`${i<TXN_INDEX?`T-${(TXN_INDEX-i)*30}s`:i===TXN_INDEX?'T0 (Transaction)':`T+${(i-TXN_INDEX)*30}s`}: ${v}%`}/>
-          ))}
-        </div>
-        {/* Vertical transaction-time marker — sits at the midpoint (T0) */}
-        <div className="absolute top-0 bottom-0 border-l-2 border-dashed border-amber-600/70 pointer-events-none" style={{ left: `${txnPositionPct}%` }} title="Transaction time (T0)">
-          <div className="absolute -top-1 -left-1 w-2 h-2 rounded-full bg-amber-600 border border-white shadow"/>
-        </div>
-      </div>
-      <div className="flex justify-between text-[11px] text-muted-foreground">
-        <span>T-30min</span>
-        <span className="text-amber-700 font-medium">Transaction (T0)</span>
-        <span>T+30min</span>
-      </div>
-      {degraded && (
-        <div className="text-[11px] text-amber-800 bg-amber-50 border border-amber-200 rounded p-2 flex items-start gap-1.5">
-          <AlertTriangleIcon className="w-3 h-3 mt-0.5 flex-shrink-0"/>
-          <span><strong>Server degraded</strong> at the time of this transaction (T0). Use this snapshot as evidence for reconciliation — 30 min before and after the transaction, centered on T0.</span>
-        </div>
-      )}
-    </div>
-  );
-}
-
-/* ============================================================ */
-/* EXECUTIVE FINANCE TOOLS (Step 2) — Send to Finance + attach   */
-/* email screenshot / payment-received evidence.                */
-/* ============================================================ */
-function ExecutiveFinanceTools({ step, donation, onUpdate, isLocked, onLogActivity }: { step: ReconciliationStep; donation: Donation; onUpdate: (newStep: Partial<ReconciliationStep>) => void; isLocked: boolean; onLogActivity: (text: string) => void }) {
-  const [showSendPrompt, setShowSendPrompt] = useState(false);
-  const sentToFinance = !!step.sentToFinance || step.status === 'Finance notified' || step.status === 'Approved';
-  const screenshot = step.screenshotAttached ?? '';
-
-  function sendToFinance() {
-    if (isLocked) return;
-    onUpdate({ sentToFinance: true, status: 'Finance notified' });
-    onLogActivity('Email sent to Finance — awaiting revert');
-    setShowSendPrompt(false);
-  }
-
-  function attachScreenshot() {
-    if (isLocked) return;
-    const filename = prompt('Enter the email screenshot filename (mock upload):', 'email-screenshot.png');
-    if (!filename) return;
-    onUpdate({ screenshotAttached: filename });
-    onLogActivity(`Screenshot attached — ${filename}`);
-  }
-
-  return (
-    <div className="border rounded p-2.5 bg-muted/10 space-y-2">
-      <div className="text-[11px] font-semibold flex items-center gap-1.5">
-        <SendIcon className="w-3 h-3"/> Executive &rarr; Finance
-      </div>
-      <div className="text-[11px] text-muted-foreground leading-relaxed">
-        Select this transaction&apos;s data and send the snapshot to your email so you can forward it to Finance with the attached evidence.
-      </div>
-      {!sentToFinance && (
-        <Button size="sm" className="text-[11px] h-8 w-full bg-blue-600 hover:bg-blue-700 text-white" disabled={isLocked} onClick={()=>setShowSendPrompt(true)}>
-          <SendIcon className="w-3 h-3 mr-1.5"/> Send to Finance
-        </Button>
-      )}
-      {sentToFinance && (
-        <div className="text-[11px] text-blue-800 bg-blue-50 border border-blue-200 rounded p-2 flex items-center gap-1.5">
-          <CheckIcon className="w-3 h-3 text-blue-600"/>
-          <span><strong>Email sent to Finance &mdash; awaiting revert</strong></span>
-        </div>
-      )}
-      {/* Attach Screenshot drop zone (mock) */}
-      <button type="button" onClick={attachScreenshot} disabled={isLocked} className="w-full border-2 border-dashed border-gray-300 rounded-lg p-3 text-center text-[11px] text-muted-foreground hover:bg-muted/20 hover:border-gray-400 transition-colors disabled:opacity-50 disabled:cursor-not-allowed">
-        {screenshot ? (
-          <div className="flex items-center justify-center gap-1.5 text-gray-700"><CheckIcon className="w-3 h-3"/> {screenshot}</div>
-        ) : (
-          <>
-            <div className="font-medium">+ Attach email screenshot / payment-received evidence</div>
-            <div className="text-[11px]">Click to upload (mock)</div>
-          </>
-        )}
-      </button>
-      {showSendPrompt && !sentToFinance && (
-        <div className="border rounded p-2 bg-amber-50 space-y-2">
-          <div className="text-[11px] text-amber-800">Send this transaction snapshot (TXN <span className="font-mono">{donation.id}</span>) to your email so you can forward it to Finance with the attached evidence? An activity log entry will be created.</div>
-          <div className="flex gap-1.5">
-            <Button size="sm" className="text-[11px] h-8 flex-1 bg-blue-600 hover:bg-blue-700 text-white" onClick={sendToFinance}><SendIcon className="w-3 h-3 mr-1"/> Send</Button>
-            <Button size="sm" variant="outline" className="text-[11px] h-8" onClick={()=>setShowSendPrompt(false)}>Cancel</Button>
-          </div>
-        </div>
-      )}
-    </div>
-  );
-}
-
-/* ============================================================ */
-/* RECONCILIATION WORKFLOW — clean 4-step checklist.              */
-/* Each step has: checkbox, status dropdown, notes input.       */
-/* Step 1: type of request, support's name (dropdown), timestamp. */
-/* Step 2: server status snapshot + Executive Finance Tools.   */
-/* Step 3: Finance revert + Approve Refund.                    */
-/* Step 4: E-invoice Tax Exemption + Open Process Page.        */
-/* ============================================================ */
-function ReconciliationWorkflow({ state, donation, onUpdate, isLocked, onLogActivity }: { state: ReconciliationState; donation: Donation; onUpdate: (newState: ReconciliationState) => void; isLocked: boolean; onLogActivity: (text: string) => void }) {
-  function patchStep(stepId: number, patch: Partial<ReconciliationStep>) {
-    if (isLocked) { alert('This record is locked and cannot be amended.'); return; }
-    onUpdate({ ...state, steps: state.steps.map(s => s.id === stepId ? { ...s, ...patch } : s) });
-  }
-  function toggleStep(stepId: number) {
-    if (isLocked) { alert('This record is locked and cannot be amended.'); return; }
-    onUpdate({ ...state, steps: state.steps.map(s => s.id === stepId ? { ...s, completed: !s.completed } : s) });
-  }
-
-  const completedCount = state.steps.filter(s => s.completed).length;
-  // §Current step = the first not-completed step. Used by the progress tracker.
-  const currentStepId = state.steps.find(s => !s.completed)?.id ?? 4;
-  const step3Approved = state.steps.find(s => s.id === 3)?.status === 'Approved';
-  const step4Resolved = state.steps.find(s => s.id === 4)?.status === 'Transaction resolved';
-
-  return (
-    <div className="border rounded-lg p-3 space-y-3">
-      <div className="text-[11px] font-semibold flex items-center justify-between gap-2 flex-wrap">
-        <span>Reconciliation Workflow (4 Steps)</span>
-        <span className="text-[11px] text-muted-foreground font-normal">
-          {completedCount} of {state.steps.length} complete
-          {step3Approved && <span className="ml-1 text-gray-700 font-medium">· Refund approved</span>}
-          {step4Resolved && <span className="ml-1 text-gray-700 font-medium">· Transaction resolved</span>}
-        </span>
-      </div>
-      <StepProgressTracker steps={state.steps} currentStepId={currentStepId}/>
-      <div className="space-y-2">
-        {state.steps.map(step => (
-          <div key={step.id} className={`border rounded p-2 ${step.completed ? 'bg-gray-50/50 border-gray-200' : step.id === currentStepId ? 'bg-amber-50/30 border-amber-200' : 'bg-muted/20 border-muted'}`}>
-            <div className="flex items-start gap-2">
-              <input type="checkbox" checked={step.completed} onChange={() => toggleStep(step.id)} disabled={isLocked} className="w-3 h-3 mt-0.5 accent-gray-700 flex-shrink-0"/>
-              <div className="flex-1 min-w-0 space-y-1.5">
-                <div className="text-[11px] font-medium flex items-center gap-1 flex-wrap">
-                  <span className="text-[11px] text-muted-foreground font-mono">Step {step.id}</span>
-                  <span>{step.title}</span>
-                  {step.completed && <CheckIcon className="w-2.5 h-2.5 text-gray-700"/>}
+    <div className="w-full overflow-x-auto">
+      <div className="flex items-center justify-center min-w-[300px] px-1 py-2">
+        {/* Spacer so the dots stay centred even with the audit-trail card beside them */}
+        <div className="flex-1" />
+        <div className="flex items-center justify-center gap-0">
+          {steps.map((step, idx) => {
+            const isComplete = step.completed;
+            const isCurrent = step.id === currentStepId && !isComplete;
+            const isFirst = idx === 0;
+            const isLast = idx === steps.length - 1;
+            // §Step 1 = RED, last step = GREEN, middle = AMBER
+            const colourKey = isFirst ? 'red' : isLast ? 'green' : 'amber';
+            const filledCls =
+              colourKey === 'red'    ? 'bg-red-500 border-red-500 text-white' :
+              colourKey === 'amber'  ? 'bg-amber-500 border-amber-500 text-white' :
+                                       'bg-emerald-500 border-emerald-500 text-white';
+            const ringCls =
+              colourKey === 'red'    ? 'ring-4 ring-red-100' :
+              colourKey === 'amber'  ? 'ring-4 ring-amber-100' :
+                                       'ring-4 ring-emerald-100';
+            const dotCls = isComplete ? filledCls : isCurrent ? `${filledCls} ${ringCls}` : 'bg-white border-gray-300 text-gray-500';
+            const lineCls = idx < steps.length - 1 ? (steps[idx+1].completed || isComplete ? 'bg-emerald-400' : 'bg-gray-200') : 'hidden';
+            const labelCls = isComplete ? (colourKey === 'red' ? 'text-red-700' : colourKey === 'amber' ? 'text-amber-700' : 'text-emerald-700') : isCurrent ? (colourKey === 'red' ? 'text-red-700 font-semibold' : colourKey === 'amber' ? 'text-amber-700 font-semibold' : 'text-emerald-700 font-semibold') : 'text-muted-foreground';
+            return (
+              <div key={step.id} className="flex items-center justify-center">
+                <div className="flex flex-col items-center gap-1 flex-shrink-0">
+                  <div className={`w-5 h-5 rounded-full border-2 flex items-center justify-center transition-colors ${dotCls}`} title={`${step.title} — ${isComplete ? 'Done' : isCurrent ? 'Current' : 'Pending'}`}>
+                    {isComplete && <CheckIcon className="w-2.5 h-2.5"/>}
+                    {!isComplete && <span className="text-[9px] font-mono font-bold">{idx+1}</span>}
+                  </div>
+                  <div className={`text-[10px] leading-tight text-center ${labelCls}`}>
+                    <div className="font-semibold whitespace-nowrap">{step.shortTitle}</div>
+                    <div className="text-[9px] text-muted-foreground">{isComplete ? 'Done' : isCurrent ? 'Current' : 'Pending'}</div>
+                  </div>
                 </div>
-                <div className="text-[11px] text-muted-foreground leading-relaxed">{step.description}</div>
-
-                {/* §Step 1: type of request + support focal + timestamp */}
-                {step.id === 1 && (
-                  <div className="grid grid-cols-1 md:grid-cols-3 gap-1.5 mt-1.5">
-                    <div>
-                      <label className="text-[11px] text-muted-foreground block mb-0.5">Type of request</label>
-                      <select value={step.requestType ?? ''} onChange={e=>patchStep(step.id, { requestType: e.target.value })} disabled={isLocked} className="w-full h-6 text-[11px] border rounded px-1 bg-white">
-                        {REQUEST_TYPE_OPTIONS.map(opt=><option key={opt} value={opt}>{opt}</option>)}
-                      </select>
-                    </div>
-                    <div>
-                      <label className="text-[11px] text-muted-foreground block mb-0.5">UTP Support (delegate)</label>
-                      <select value={step.supportName ?? ''} onChange={e=>patchStep(step.id, { supportName: e.target.value, requestTimestamp: e.target.value ? new Date().toLocaleString('en-MY',{hour12:false}) : '' })} disabled={isLocked} className="w-full h-6 text-[11px] border rounded px-1 bg-white">
-                        <option value="">Select executive focal...</option>
-                        {STAFF_MEMBERS.map(s=><option key={s.id} value={s.name}>{s.name} — {s.role}</option>)}
-                      </select>
-                    </div>
-                    <div>
-                      <label className="text-[11px] text-muted-foreground block mb-0.5">Request timestamp</label>
-                      <Input value={step.requestTimestamp ?? ''} readOnly placeholder="auto-filled on assign" className="h-6 text-[11px] bg-muted/30"/>
-                    </div>
-                  </div>
-                )}
-
-                {/* §Step 2: server status snapshot + Executive Finance Tools */}
-                {step.id === 2 && (
-                  <div className="space-y-2 mt-1.5">
-                    <ServerStatusSnapshot donation={donation}/>
-                    <ExecutiveFinanceTools step={step} donation={donation} onUpdate={(patch)=>patchStep(step.id, patch)} isLocked={isLocked} onLogActivity={onLogActivity}/>
-                  </div>
-                )}
-
-                {/* §Step 3 — Finance revert + admin approval back-and-forth */}
-                {step.id === 3 && (
-                  <div className="space-y-2 mt-1.5">
-                    <div className="border rounded p-2 bg-muted/10">
-                      <div className="text-[11px] font-medium mb-1.5">Finance revert</div>
-                      <div className="flex gap-1.5">
-                        <button onClick={()=>!isLocked && patchStep(step.id, { status: 'Finance reverted — money is in', financeRevertOutcome: 'money_in' })} disabled={isLocked} className={`flex-1 px-2 py-1.5 text-[11px] rounded border transition-colors ${step.status==='Finance reverted — money is in'?'bg-blue-600 text-white border-blue-600':'hover:bg-muted/50'}`}>Money is in</button>
-                        <button onClick={()=>!isLocked && patchStep(step.id, { status: 'Finance reverted — refundable', financeRevertOutcome: 'refundable' })} disabled={isLocked} className={`flex-1 px-2 py-1.5 text-[11px] rounded border transition-colors ${step.status==='Finance reverted — refundable'?'bg-amber-600 text-white border-amber-600':'hover:bg-muted/50'}`}>Refundable</button>
-                      </div>
-                      {/* §If money is in but server was down → show issue receipt + initiate tax exemption prompt */}
-                      {step.financeRevertOutcome === 'money_in' && donation.serverStatus !== 'Online' && (
-                        <div className="text-[11px] text-blue-800 bg-blue-50 border border-blue-200 rounded p-2 mt-1.5 flex items-start gap-1.5">
-                          <AlertTriangleIcon className="w-3 h-3 mt-0.5 flex-shrink-0"/>
-                          <span><strong>Money is in but server was down</strong> at T0. <em>Issue Receipt + Initiate Tax Exemption</em> — proceed in Step 4.</span>
-                        </div>
-                      )}
-                      {/* §If refundable → Approve Refund button */}
-                      {step.financeRevertOutcome === 'refundable' && (
-                        <div className="mt-1.5">
-                          <Button size="sm" className="text-[11px] h-8 bg-amber-600 hover:bg-amber-700 text-white" disabled={isLocked} onClick={()=>patchStep(step.id, { status: 'Approved' })}>
-                            Approve Refund
-                          </Button>
-                        </div>
-                      )}
-                    </div>
-                  </div>
-                )}
-
-                {/* §Step 4 — E-invoice tax exemption + Open Process Page */}
-                {step.id === 4 && (
-                  <div className="space-y-2 mt-1.5">
-                    <div className="border rounded p-2 bg-muted/10">
-                      <div className="text-[11px] font-medium mb-1.5">E-invoice Tax Exemption</div>
-                      <div className="flex items-center gap-2">
-                        <span className="text-[11px] text-muted-foreground">Status:</span>
-                        <Badge variant="secondary" className={`text-[11px] border-0 ${step.eInvoiceStatus==='Issued'?'bg-gray-100 text-gray-700':'bg-amber-100 text-amber-700'}`}>{step.eInvoiceStatus ?? 'Pending'}</Badge>
-                      </div>
-                      <div className="flex gap-1.5 mt-1.5">
-                        <Button size="sm" variant="outline" className="text-[11px] h-8" disabled={isLocked} onClick={()=>alert('Wireframe: opens the e-invoice process page.')}>
-                          Open Process Page
-                        </Button>
-                        {step.eInvoiceStatus !== 'Issued' && (
-                          <Button size="sm" className="text-[11px] h-8 bg-gray-800 hover:bg-gray-900 text-white" disabled={isLocked} onClick={()=>patchStep(step.id, { eInvoiceStatus: 'Issued' })}>
-                            Mark E-invoice Issued
-                          </Button>
-                        )}
-                      </div>
-                    </div>
-                  </div>
-                )}
-
-                {/* §Status dropdown */}
-                <div className="flex items-center gap-2 mt-1.5">
-                  <span className="text-[11px] text-muted-foreground">Status:</span>
-                  <select value={step.status} onChange={e => patchStep(step.id, { status: e.target.value })} disabled={isLocked} className="h-6 text-[11px] border rounded px-1 bg-white flex-1 min-w-0">
-                    {step.statusOptions.map(opt => <option key={opt} value={opt}>{opt}</option>)}
-                  </select>
-                </div>
-
-                {/* §Notes input */}
-                <Input value={step.notes} onChange={e => patchStep(step.id, { notes: e.target.value })} disabled={isLocked} className="h-6 text-[11px]" placeholder="Step notes..."/>
+                {idx < steps.length - 1 && <div className={`h-0.5 w-10 mx-1 transition-colors ${lineCls}`}/>}
               </div>
-            </div>
-          </div>
-        ))}
+            );
+          })}
+        </div>
+        <div className="flex-1" />
       </div>
     </div>
   );
 }
 
 /* ============================================================ */
-/* TAX RECEIPT WORKFLOW — 2-option approach.                     */
-/* Q: "Received email with receipt from donor?" (Yes/No toggle). */
-/* If Yes → Issue Receipt button appears.                        */
-/* If No  → Send to Finance for reconciliation → after revert,  */
-/*          Issue Receipt button appears.                        */
+/* FINANCE VERIFICATION BLOCK — system-generated email preview   */
+/* + inline verification form + Email-Sent / Finance-Response      */
+/* status indicators (Change 4 + Change 6)                         */
 /* ============================================================ */
-function TaxReceiptWorkflow({ donation, workflow, onUpdate, isLocked }: { donation: Donation; workflow: TaxReceiptWorkflow; onUpdate: (w: TaxReceiptWorkflow) => void; isLocked: boolean }) {
-  return (
-    <div className="border rounded-lg p-3 space-y-3">
-      <div className="text-[11px] font-semibold flex items-center gap-2">Tax Receipt Issuance <TaxIcon requested={donation.taxExemptionRequested ?? false} issued={workflow.receiptIssued}/></div>
-
-      {/* §Question: did the donor email us the receipt? Yes/No toggle */}
-      <div className={`border rounded p-2 ${workflow.receiptEmailedToUs ? 'bg-gray-50/50 border-gray-200' : 'bg-amber-50/30 border-amber-200'}`}>
-        <div className="text-[11px] font-medium mb-1.5">Received email with receipt from donor?</div>
-        <div className="flex gap-1.5">
-          <button onClick={()=>!isLocked && onUpdate({ ...workflow, receiptEmailedToUs: true })} disabled={isLocked} className={`flex-1 px-2 py-1.5 text-[11px] rounded border transition-colors ${workflow.receiptEmailedToUs?'bg-gray-700 text-white border-gray-700':'hover:bg-muted/50'}`}>Yes — received</button>
-          <button onClick={()=>!isLocked && onUpdate({ ...workflow, receiptEmailedToUs: false })} disabled={isLocked} className={`flex-1 px-2 py-1.5 text-[11px] rounded border transition-colors ${!workflow.receiptEmailedToUs?'bg-amber-600 text-white border-amber-600':'hover:bg-muted/50'}`}>No — not received</button>
-        </div>
-      </div>
-
-      {/* §If Yes: Issue Receipt button appears */}
-      {workflow.receiptEmailedToUs && (
-        <div className={`border rounded p-2 ${workflow.receiptIssued ? 'bg-gray-50/50 border-gray-200' : 'bg-muted/20 border-muted'}`}>
-          <div className="text-[11px] text-muted-foreground mb-1.5">Donor sent the receipt email. You can issue the official receipt now.</div>
-          <Button size="sm" className="text-[11px] h-6 bg-gray-700 hover:bg-gray-800 text-white w-full" disabled={workflow.receiptIssued || isLocked} onClick={()=>onUpdate({ ...workflow, receiptIssued: true })}>
-            {workflow.receiptIssued ? <span className="inline-flex items-center gap-1"><CheckIcon className="w-2.5 h-2.5"/> Receipt Issued</span> : 'Issue Receipt'}
-          </Button>
-        </div>
-      )}
-
-      {/* §If No: Send to Finance for reconciliation → after revert, Issue Receipt */}
-      {!workflow.receiptEmailedToUs && (
-        <div className={`border rounded p-2 ${workflow.sentToFinance ? 'bg-gray-50/50 border-gray-200' : 'bg-muted/20 border-muted'}`}>
-          <div className="text-[11px] text-muted-foreground mb-1.5">Donor hasn't sent the email. Send the case to Finance for reconciliation.</div>
-          <div className="space-y-1.5">
-            <div className="flex items-center gap-1.5">
-              <span className="text-[11px] text-muted-foreground">Finance status:</span>
-              <Badge variant="secondary" className={`text-[11px] border-0 ${workflow.financeReverted?'bg-gray-100 text-gray-700':workflow.sentToFinance?'bg-blue-100 text-blue-700':'bg-gray-100 text-gray-700'}`}>
-                {workflow.financeReverted ? 'Reverted' : workflow.sentToFinance ? 'Sent — awaiting revert' : 'Not sent'}
-              </Badge>
-            </div>
-            {!workflow.sentToFinance && !workflow.receiptIssued && (
-              <Button size="sm" className="text-[11px] h-6 bg-blue-600 hover:bg-blue-700 text-white w-full" disabled={isLocked} onClick={()=>onUpdate({ ...workflow, sentToFinance: true })}>
-                Send to Finance for reconciliation
-              </Button>
-            )}
-            {workflow.sentToFinance && !workflow.financeReverted && (
-              <Button size="sm" variant="outline" className="text-[11px] h-6 border-gray-300 text-gray-700 hover:bg-gray-50 w-full" disabled={isLocked} onClick={()=>onUpdate({ ...workflow, financeReverted: true })}>
-                Mark Finance reverted
-              </Button>
-            )}
-            {workflow.financeReverted && (
-              <Button size="sm" className="text-[11px] h-6 bg-gray-700 hover:bg-gray-800 text-white w-full" disabled={workflow.receiptIssued || isLocked} onClick={()=>onUpdate({ ...workflow, receiptIssued: true })}>
-                {workflow.receiptIssued ? <span className="inline-flex items-center gap-1"><CheckIcon className="w-2.5 h-2.5"/> Receipt Issued</span> : 'Issue Receipt'}
-              </Button>
-            )}
-          </div>
-        </div>
-      )}
-
-      <div className="text-[11px] text-muted-foreground italic leading-relaxed border-t pt-1.5">Note: Receipt can be issued without waiting for the donor if all information is complete. Toggle "Yes" above to bypass the Finance round-trip.</div>
-    </div>
-  );
-}
-
-/* ============================================================ */
-/* TRANSACTION DETAILS TAG — clean header tag for the drawer     */
-/* Shows category + status badges + latest status-update note.   */
-/* ============================================================ */
-function TransactionDetailsTag({ donation, followUp, reconciliation, taxWorkflow }: { donation: Donation; followUp: FollowUpState; reconciliation: ReconciliationState; taxWorkflow: TaxReceiptWorkflow }) {
-  const isFP = donation.gatewayStatus === 'Fail' || donation.gatewayStatus === 'Pending' || donation.financeStatus === 'Failed' || donation.financeStatus === 'Pending Finance';
-  const isConfirmed = donation.gatewayStatus === 'Pass' && donation.financeStatus === 'Confirmed';
-  const step3Approved = reconciliation.steps.find(s => s.id === 3)?.status === 'Approved';
-  const step4Resolved = reconciliation.steps.find(s => s.id === 4)?.status === 'Transaction resolved';
-  const taxIssued = taxWorkflow.receiptIssued;
-
-  // §Latest status-update note = most recent activity entry OR step 4 notes
-  const latestActivity = followUp.activity[followUp.activity.length - 1];
-  const step4Notes = reconciliation.steps.find(s => s.id === 4)?.notes;
-  const latestNote = latestActivity?.action || step4Notes || 'No status updates yet.';
-
-  let statusBadge: { text: string; cls: string };
-  if (donation.lockedRecord) statusBadge = { text: 'Locked', cls: 'bg-gray-100 text-gray-700 border-0' };
-  else if (step4Resolved) statusBadge = { text: 'Resolved', cls: 'bg-gray-100 text-gray-700 border-0' };
-  else if (taxIssued) statusBadge = { text: 'Receipt Issued', cls: 'bg-blue-100 text-blue-700 border-0' };
-  else if (step3Approved) statusBadge = { text: 'Approved — Refund Ready', cls: 'bg-blue-100 text-blue-700 border-0' };
-  else if (isConfirmed) statusBadge = { text: 'Confirmed', cls: 'bg-gray-100 text-gray-700 border-0' };
-  else if (isFP) statusBadge = { text: 'Processing', cls: 'bg-amber-100 text-amber-700 border-0' };
-  else statusBadge = { text: 'Pending', cls: 'bg-gray-100 text-gray-700 border-0' };
-
-  return (
-    <div className="border rounded-lg p-2.5 bg-muted/20">
-      <div className="flex items-center gap-1.5 flex-wrap mb-1.5">
-        <Badge variant="outline" className="text-[11px] border-blue-300 text-blue-700">{donation.category}</Badge>
-        <Badge variant="secondary" className={`text-[11px] ${statusBadge.cls}`}>{statusBadge.text}</Badge>
-        {donation.isZakat && <Badge variant="secondary" className="text-[11px] bg-amber-100 text-amber-700 border-0">Zakat</Badge>}
-      </div>
-      <div className="text-[11px] text-muted-foreground flex items-start gap-1">
-        <span className="font-medium text-foreground flex-shrink-0">Status Update:</span>
-        <span className="flex-1 break-words">{latestNote}</span>
-      </div>
-    </div>
-  );
-}
-
-/* ============================================================ */
-/* COMMUNICATION SECTION — between workflow + activity log.     */
-/* Holds the executive email screenshot prompt, finance process */
-/* page link, and e-invoice tax receipt status. All actions     */
-/* here are logged into the activity log.                       */
-/* ============================================================ */
-function CommunicationSection({ donation, reconciliation, isLocked, onLogActivity }: { donation: Donation; reconciliation: ReconciliationState; isLocked: boolean; onLogActivity: (text: string) => void }) {
-  const step2 = reconciliation.steps.find(s => s.id === 2);
-  const step3 = reconciliation.steps.find(s => s.id === 3);
-  const step4 = reconciliation.steps.find(s => s.id === 4);
-  const sentToFinance = !!(step2?.sentToFinance);
-  const screenshot = step2?.screenshotAttached ?? '';
-  const financeRevertOutcome = step3?.financeRevertOutcome ?? 'pending';
-  const eInvoiceStatus = step4?.eInvoiceStatus ?? 'Pending';
-
-  function attachEmailScreenshot() {
-    if (isLocked) return;
-    const filename = prompt('Attach email screenshot from executive (mock upload):', 'executive-email.png');
-    if (!filename) return;
-    onLogActivity(`Email screenshot attached from executive — ${filename}`);
-  }
-
-  return (
-    <div className="border rounded-lg p-3 space-y-2 bg-muted/10">
-      <div className="text-[11px] font-semibold flex items-center gap-2">Communication</div>
-      <div className="text-[11px] text-muted-foreground leading-relaxed">All back-and-forth communication (executive screenshots, finance process page, e-invoice status) is logged in the activity log.</div>
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-2 text-[11px]">
-        {/* Email screenshot from executive */}
-        <div className="border rounded p-2 bg-white">
-          <div className="text-[11px] font-medium text-muted-foreground uppercase mb-1">Executive email</div>
-          {screenshot ? (
-            <div className="flex items-center gap-1.5 text-gray-700"><CheckIcon className="w-3 h-3"/> {screenshot}</div>
-          ) : (
-            <button onClick={attachEmailScreenshot} disabled={isLocked} className="w-full border-2 border-dashed border-gray-300 rounded p-2 text-[11px] text-muted-foreground hover:bg-muted/20 disabled:opacity-50 disabled:cursor-not-allowed">+ Attach screenshot</button>
-          )}
-        </div>
-        {/* Finance process page link */}
-        <div className="border rounded p-2 bg-white">
-          <div className="text-[11px] font-medium text-muted-foreground uppercase mb-1">Finance process page</div>
-          <Button size="sm" variant="outline" className="text-[11px] h-7 w-full" disabled={isLocked || !sentToFinance} onClick={()=>alert('Wireframe: opens finance process page.')} title={sentToFinance?'Open the finance process page':'Send to Finance first to unlock'}>Open Process Page</Button>
-          {!sentToFinance && <div className="text-[11px] text-muted-foreground text-center mt-1">Send to Finance first</div>}
-        </div>
-        {/* E-invoice tax receipt status */}
-        <div className="border rounded p-2 bg-white">
-          <div className="text-[11px] font-medium text-muted-foreground uppercase mb-1">E-invoice tax receipt</div>
-          <div className="flex items-center gap-1.5 flex-wrap">
-            <Badge variant="secondary" className={`text-[11px] border-0 ${eInvoiceStatus==='Issued'?'bg-gray-100 text-gray-700':'bg-amber-100 text-amber-700'}`}>{eInvoiceStatus}</Badge>
-            {financeRevertOutcome !== 'pending' && (
-              <span className="text-[11px] text-muted-foreground">Finance: {financeRevertOutcome === 'money_in' ? 'Money in' : 'Refundable'}</span>
-            )}
-          </div>
-        </div>
-      </div>
-    </div>
-  );
-}
-
-/* ============================================================ */
-/* CASE MANAGEMENT DRAWER — 4-step workflow + simplified tax    */
-/* Mobile-friendly: max-w-full on small screens, max-w-2xl on md+ */
-/* ============================================================ */
-function CaseManagementDrawer({ donation, followUp, reconciliation, taxWorkflow, onUpdate, onUpdateReconciliation, onUpdateTaxWorkflow, onClose, onReassign, onLockRecord, decryptionEnabled, onReleaseDecryption, onRevokeDecryption, onApproveRefund, onIssueReceipt, defaultFocus }: {
+function FinanceVerificationBlock({
+  donation,
+  verification,
+  onUpdate,
+  isLocked,
+  onLogActivity,
+  role,
+}: {
   donation: Donation;
-  followUp: FollowUpState;
-  reconciliation: ReconciliationState;
-  taxWorkflow: TaxReceiptWorkflow;
-  onUpdate: (updates: Partial<FollowUpState>) => void;
-  onUpdateReconciliation: (newState: ReconciliationState) => void;
-  onUpdateTaxWorkflow: (w: TaxReceiptWorkflow) => void;
-  onClose: () => void;
-  onReassign: () => void;
-  onLockRecord: () => void;
-  decryptionEnabled: boolean;
-  onReleaseDecryption: () => void;
-  onRevokeDecryption: () => void;
-  onApproveRefund: () => void;
-  onIssueReceipt: () => void;
-  defaultFocus?: 'reconcile' | 'tax' | null;
+  verification: FinanceVerification;
+  onUpdate: (next: FinanceVerification) => void;
+  isLocked: boolean;
+  onLogActivity: (text: string) => void;
+  role: Role;
 }) {
-  const [localDonation, setLocalDonation] = useState<Donation>(donation);
-  const [detailsOpen, setDetailsOpen] = useState(false);
-  const isFailOrPending = donation.gatewayStatus === 'Fail' || donation.gatewayStatus === 'Pending' || donation.financeStatus === 'Failed' || donation.financeStatus === 'Pending Finance';
-  const isConfirmed = donation.gatewayStatus === 'Pass' && donation.financeStatus === 'Confirmed';
-  const isCompleted = donation.gatewayStatus === 'Pass' && donation.financeStatus === 'Confirmed' && !donation.failReason;
-  const canLockRecord = (donation.financeStatus === 'Confirmed' || (donation.gatewayStatus === 'Pass' && donation.financeStatus !== 'Failed' && donation.financeStatus !== 'Pending Finance')) && !donation.lockedRecord;
-  const isLocked = donation.lockedRecord === true;
-  const step3Approved = reconciliation.steps.find(s => s.id === 3)?.status === 'Approved';
-  const step4Resolved = reconciliation.steps.find(s => s.id === 4)?.status === 'Transaction resolved';
-  const taxReceiptPending = donation.taxExemptionRequested === true && !taxWorkflow.receiptIssued;
-  const updateField = (field: keyof Donation, value: string) => {
-    if (isLocked) { alert('This record is locked and cannot be amended.'); return; }
-    setLocalDonation(prev => ({ ...prev, [field]: value }));
-  };
+  const [showForm, setShowForm] = useState(false);
+  const [localResult, setLocalResult] = useState<FinanceVerifResult | ''>(verification.result ?? '');
+  const [localAmount, setLocalAmount] = useState<string>(verification.amountReceived != null ? String(verification.amountReceived) : String(donation.amount));
+  const [localRemarks, setLocalRemarks] = useState(verification.remarks ?? '');
+  const [localFileName, setLocalFileName] = useState(verification.fileName ?? '');
 
-  function logActivityToFollowUp(text: string) {
+  const requested = verification.requested;
+  const emailSubject = `Payment Verification Request – ${donation.id} – ${donation.donor}`;
+  const emailPreview = [
+    `Transaction ID: ${donation.id}`,
+    `Gateway Ref: ${donation.method} · ${donation.gatewayStatus}`,
+    `Donor: ${donation.donor} <${donation.email}>`,
+    `Payment Date: ${donation.date} ${donation.time}HRS`,
+    `Amount: RM ${donation.amount.toLocaleString()}`,
+    `Channel: ${donation.method}`,
+    `Tax Receipt: ${donation.taxExemptionRequested ? 'Yes (requested)' : 'No'}`,
+  ].join('\n');
+
+  function requestVerification() {
+    if (isLocked) return;
     const ts = new Date().toLocaleString('en-MY',{hour12:false});
-    onUpdate({ activity: [...followUp.activity, { id: 'act-'+Date.now()+'-'+Math.random().toString(36).slice(2,6), timestamp: ts, actor: 'admin', action: text }] });
+    /* §Change 5 — when "Request Finance Verification" is clicked, the 4-outcome
+       window opens directly. The Finance officer can then pick the outcome and submit. */
+    setShowForm(true);
+    onUpdate({ ...verification, requested: true, requestedAt: ts, emailSentAt: ts });
+    onLogActivity('Finance verification requested — system email generated + sent to Finance');
   }
 
-  const statusFlow: FollowUpStatus[] = ['UNASSIGNED','ASSIGNED','IN_PROGRESS','WAITING','RESOLVED','CLOSED'];
+  function openVerifyPage() {
+    if (!requested) return;
+    setShowForm(true);
+    onLogActivity('Finance opened the UTPCARES360 verification page');
+  }
 
-  // §Scroll to a section if defaultFocus is set
-  const reconcileRef = useRef<HTMLDivElement>(null);
-  const taxRef = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (defaultFocus === 'reconcile') setTimeout(()=>reconcileRef.current?.scrollIntoView({behavior:'smooth',block:'start'}), 100);
-    if (defaultFocus === 'tax') setTimeout(()=>taxRef.current?.scrollIntoView({behavior:'smooth',block:'start'}), 100);
-  }, [defaultFocus]);
+  function submitVerification() {
+    if (isLocked) return;
+    if (!localResult) { alert('Select a verification result before submitting.'); return; }
+    if (localResult === 'Not Received' && !localRemarks.trim()) {
+      alert('Remarks are required for the Not Received outcome.');
+      return;
+    }
+    if ((localResult === 'Amount Mismatch' || localResult === 'Further Verification Required') && !localRemarks.trim()) {
+      alert('Remarks are required for this verification outcome.');
+      return;
+    }
+    const ts = new Date().toLocaleString('en-MY',{hour12:false});
+    const next: FinanceVerification = {
+      ...verification,
+      result: localResult as FinanceVerifResult,
+      amountReceived: localResult === 'Confirmed' || localResult === 'Amount Mismatch' ? Number(localAmount) || 0 : undefined,
+      remarks: (localResult === 'Not Received' || localResult === 'Amount Mismatch' || localResult === 'Further Verification Required') ? localRemarks.trim() : undefined,
+      fileName: localResult === 'Further Verification Required' ? (localFileName || 'evidence.pdf') : undefined,
+      verifiedBy: role === 'Manager' ? 'ahmad.wardi@utp.edu.my' : 'finance.officer@utp.edu.my',
+      verifiedAt: ts,
+      responseLoggedAt: ts,
+    };
+    onUpdate(next);
+    onLogActivity(`Finance response received — outcome: ${localResult}`);
+    setShowForm(false);
+  }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-stretch md:items-center justify-center bg-black/40 backdrop-blur-sm md:p-4" onClick={onClose}>
-      <div className="bg-white rounded-none md:rounded-xl shadow-2xl w-full max-w-full md:max-w-2xl md:max-h-[85vh] max-h-full overflow-y-auto" onClick={e=>e.stopPropagation()}>
-        <div className="p-4 border-b sticky top-0 bg-white z-10 flex items-center justify-between">
-          <div className="min-w-0 flex-1">
-            <h3 className="text-sm font-bold flex items-center gap-2 flex-wrap">Transaction Details{isFailOrPending && <Badge variant="secondary" className="text-[11px] bg-red-100 text-red-700 border-0">Action required</Badge>}{isConfirmed && <Badge variant="secondary" className="text-[11px] bg-gray-100 text-gray-700 border-0">Confirmed</Badge>}{step3Approved && <Badge variant="secondary" className="text-[11px] bg-blue-100 text-blue-700 border-0">Refund approved</Badge>}{isLocked && <Badge variant="secondary" className="text-[11px] bg-gray-100 text-gray-700 border-0 inline-flex items-center gap-1"><LockIcon className="w-2.5 h-2.5"/> Locked</Badge>}</h3>
-            <p className="text-[11px] text-muted-foreground font-mono mt-0.5 truncate">{localDonation.id}</p>
-          </div>
-          <button onClick={onClose} className="text-muted-foreground hover:text-foreground p-1 flex-shrink-0"><CloseIcon className="w-4 h-4"/></button>
-        </div>
-        <div className="p-4 space-y-4">
-          {/* §TRANSACTION DETAILS TAG — header tag with category + status + latest note */}
-          <TransactionDetailsTag donation={localDonation} followUp={followUp} reconciliation={reconciliation} taxWorkflow={taxWorkflow}/>
+    <div className="border rounded-md p-2.5 bg-blue-50/40 border-blue-200 space-y-2">
+      <div className="text-[11px] font-semibold flex items-center gap-1.5 text-blue-800">
+        <SendIcon className="w-3 h-3"/> Finance Verification
+      </div>
 
-          {/* Payment summary */}
-          <div className="border rounded-lg p-3">
-            <div className="text-[11px] font-semibold mb-2">Payment</div>
-            <div className="grid grid-cols-2 md:grid-cols-4 gap-2 text-[11px]">
-              <div><span className="text-muted-foreground">Amount:</span> <strong>RM {localDonation.amount.toLocaleString()}</strong></div>
-              <div><span className="text-muted-foreground">Category:</span> {localDonation.category}</div>
-              <div><span className="text-muted-foreground">Gateway:</span> <Badge variant="secondary" className={`text-[11px] ${localDonation.gatewayStatus==='Pass'?'bg-gray-100 text-gray-700':localDonation.gatewayStatus==='Pending'?'bg-amber-100 text-amber-700':'bg-red-100 text-red-700'} border-0`}>{localDonation.gatewayStatus}</Badge></div>
-              <div><span className="text-muted-foreground">Finance:</span> <Badge variant="secondary" className={`text-[11px] ${localDonation.financeStatus==='Confirmed'?'bg-gray-100 text-gray-700':localDonation.financeStatus==='Pending Finance'?'bg-amber-100 text-amber-700':localDonation.financeStatus==='Failed'?'bg-red-100 text-red-700':'bg-gray-100 text-gray-700'} border-0`}>{localDonation.financeStatus}</Badge></div>
-              <div><span className="text-muted-foreground">Server:</span> <Badge variant="outline" className={`text-[11px] ${localDonation.serverStatus==='Online'?'border-gray-300 text-gray-700':'border-amber-300 text-amber-700'}`}>{localDonation.serverStatus}</Badge></div>
-              <div><span className="text-muted-foreground">Method:</span> {localDonation.method}</div>
-              <div><span className="text-muted-foreground">Date:</span> {localDonation.date} {localDonation.time}HRS</div>
-              {localDonation.failReason && <div className="col-span-2 md:col-span-4"><span className="text-muted-foreground">Fail reason:</span> <span className="text-red-700">{localDonation.failReason}</span></div>}
+      {/* §Finance validation clarification — Change 6 */}
+      <div className="border rounded-md p-2 bg-amber-50/60 border-amber-200 text-[11px] text-amber-900 flex items-start gap-1.5">
+        <ShieldIcon className="w-3 h-3 mt-0.5 flex-shrink-0"/>
+        <span><strong>Payment received in system.</strong> Finance validation required before recording as successful transaction.</span>
+      </div>
+
+      {!requested ? (
+        <>
+          <p className="text-[11px] text-muted-foreground leading-relaxed">If direct verification is not available, request Finance to verify the payment amount against the financial account.</p>
+          <Button size="sm" className="text-[11px] h-7 w-full bg-blue-600 hover:bg-blue-700 text-white" disabled={isLocked} onClick={requestVerification}>
+            <SendIcon className="w-3 h-3 mr-1"/> Request Finance Verification
+          </Button>
+        </>
+      ) : (
+        <>
+          {/* §Email-Sent status indicator — Change 4 */}
+          {verification.emailSentAt && (
+            <div className="border rounded-md bg-emerald-50/60 border-emerald-200 px-2 py-1 text-[10px] text-emerald-800 flex items-center gap-1.5">
+              <MailIcon className="w-3 h-3"/>
+              <span><strong>Email Sent</strong> — system email generated + dispatched to finance@utp.edu.my at <span className="font-mono">{verification.emailSentAt}</span></span>
             </div>
-          </div>
+          )}
 
-          {/* §4-STEP RECONCILIATION WORKFLOW */}
-          <div ref={reconcileRef}>
-            <ReconciliationWorkflow state={reconciliation} donation={localDonation} onUpdate={onUpdateReconciliation} isLocked={isLocked} onLogActivity={logActivityToFollowUp}/>
-          </div>
-
-          {/* COMMUNICATION — email screenshot / finance process page / e-invoice status */}
-          <CommunicationSection donation={localDonation} reconciliation={reconciliation} isLocked={isLocked} onLogActivity={logActivityToFollowUp}/>
-
-          {/* FOLLOW-UP section */}
-          <div className="border rounded-lg p-3 space-y-2">
-            <div className="text-[11px] font-semibold flex items-center gap-2">Follow-up {isFailOrPending && <span className="text-red-600 text-[11px] inline-flex items-center gap-1"><DotIcon className="w-1.5 h-1.5"/> Action required</span>}</div>
-            <div className="grid grid-cols-2 gap-2 text-[11px]">
-              <div><span className="text-muted-foreground">Owner:</span> {followUp.owner || '—'}</div>
-              <div><span className="text-muted-foreground">Status:</span> <Badge variant="outline" className={`text-[11px] ${followUp.status==='RESOLVED'||followUp.status==='CLOSED'?'border-gray-300 text-gray-700 bg-gray-50':followUp.status==='OVERDUE'?'border-red-300 text-red-700 bg-red-50':followUp.status==='IN_PROGRESS'?'border-blue-300 text-blue-700 bg-blue-50':followUp.status==='WAITING'?'border-amber-300 text-amber-700 bg-amber-50':followUp.status==='ASSIGNED'?'border-blue-300 text-blue-700 bg-blue-50':'border-gray-300'}`}>{STATUS_LABELS[followUp.status]}</Badge></div>
-              <div><span className="text-muted-foreground">Priority:</span> <Badge variant="outline" className={`text-[11px] ${followUp.priority==='urgent'?'border-red-300 text-red-700':followUp.priority==='high'?'border-amber-300 text-amber-700':''}`}>{followUp.priority}</Badge></div>
-              <div><span className="text-muted-foreground">Due:</span> {followUp.dueDate || '—'}</div>
-              <div className="col-span-2"><span className="text-muted-foreground">Reason:</span> {followUp.reason ? FOLLOWUP_REASON_LABELS[followUp.reason] : '—'}</div>
+          {/* System-generated email preview */}
+          <div className="border rounded-md bg-white">
+            <div className="px-2 py-1 border-b bg-gray-50 text-[10px] text-muted-foreground flex items-center justify-between">
+              <span className="inline-flex items-center gap-1"><MailIcon className="w-3 h-3"/> System-generated email preview</span>
+              <span>{verification.requestedAt}</span>
             </div>
-            <div className="flex items-center gap-2 pt-2 border-t">
-              <span className="text-[11px] text-muted-foreground">Update Status:</span>
-              <select className="h-7 text-[11px] border rounded px-2 bg-white flex-1 min-w-0" value={followUp.status} onChange={e => onUpdate({ status: e.target.value as FollowUpStatus, activity: [...followUp.activity, { id: 'act-'+Date.now(), timestamp: new Date().toLocaleString('en-MY',{hour12:false}), actor: 'admin', action: `Status changed to ${e.target.value}` }] })}>
-                {statusFlow.map(s => <option key={s} value={s}>{STATUS_LABELS[s]}</option>)}
-                <option value="OVERDUE">Overdue</option>
-              </select>
-              <Button variant="outline" size="sm" className="text-[11px] h-7 flex-shrink-0" onClick={onReassign}>Reassign</Button>
-            </div>
-          </div>
-
-          {/* §SIMPLIFIED TAX RECEIPT WORKFLOW */}
-          <div ref={taxRef}>
-            <TaxReceiptWorkflow donation={localDonation} workflow={taxWorkflow} onUpdate={onUpdateTaxWorkflow} isLocked={isLocked}/>
-          </div>
-
-          {/* §Record Management (kept outside Details — Move to Record is actionable) */}
-          <div className="border rounded-lg p-3 space-y-2">
-            <div className="text-[11px] font-semibold flex items-center gap-2">
-              Record Management
-              {isLocked && <Badge variant="secondary" className="text-[11px] bg-gray-100 text-gray-700 border-0"><span className="inline-flex items-center gap-1"><LockIcon className="w-2.5 h-2.5 inline"/> Fixed Record — Locked</span></Badge>}
-            </div>
-            {isLocked ? (
-              <div className="text-[11px] text-muted-foreground leading-relaxed">
-                This transaction is a <strong>fixed record</strong> in Record Management and cannot be amended. Locked by <strong>{donation.lockedBy || 'admin'}</strong> on <strong>{donation.lockedAt || '—'}</strong>.
-              </div>
-            ) : isCompleted ? (
-              <div className="text-[11px] text-gray-800 leading-relaxed bg-gray-50/50 border border-gray-200 rounded p-2">
-                This transaction is completed and has been automatically verified. No further action needed.
-              </div>
-            ) : canLockRecord ? (
-              <>
-                <div className="text-[11px] text-muted-foreground leading-relaxed">
-                  Eligible to be pushed to Record Management as a <strong>fixed record</strong>. Once locked, core transaction data is immutable. <strong>Irreversible</strong>.
-                </div>
-                <Button size="sm" className="text-[11px] h-7 bg-gray-700 hover:bg-gray-800 text-white" onClick={onLockRecord}>
-                  <LockIcon className="w-3 h-3 mr-1"/> Move to Record (Lock)
+            <div className="p-2 text-[11px] space-y-1">
+              <div><span className="text-muted-foreground">To:</span> finance@utp.edu.my</div>
+              <div><span className="text-muted-foreground">From:</span> yutp-platform@utp.edu.my</div>
+              <div><span className="text-muted-foreground">Subject:</span> <span className="font-medium">{emailSubject}</span></div>
+              <pre className="text-[10px] whitespace-pre-wrap font-mono bg-gray-50 border rounded p-2 mt-1">{emailPreview}</pre>
+              <div className="pt-1.5">
+                <Button size="sm" className="text-[11px] h-7 w-full bg-emerald-600 hover:bg-emerald-700 text-white" onClick={openVerifyPage}>
+                  <ShieldIcon className="w-3 h-3 mr-1"/> Verify Payment in UTPCARES360
                 </Button>
-              </>
-            ) : (
-              <div className="text-[11px] text-muted-foreground leading-relaxed">
-                Not yet eligible for Record Management. Reconcile first, then move to record.
+                <p className="text-[10px] text-muted-foreground mt-1 text-center">Outcomes: Confirmed / Not Received / Amount Mismatch / Further Verification Required</p>
               </div>
-            )}
+            </div>
           </div>
 
-          {/* DETAILS — collapsed reference material: PII fields, decryption status, activity log, internal note */}
-          <div className="border rounded-lg">
-            <button className="w-full flex items-center justify-between p-3 text-left" onClick={()=>setDetailsOpen(o=>!o)}>
-              <span className="text-[11px] font-semibold flex items-center gap-2">
-                Details
-                <span className="text-[11px] font-normal text-muted-foreground">PII fields · Decryption status · {followUp.activity.length} activity {followUp.activity.length === 1 ? 'entry' : 'entries'}</span>
-              </span>
-              <ChevronDownIcon className={`w-3.5 h-3.5 text-muted-foreground transition-transform ${detailsOpen ? 'rotate-180' : ''}`}/>
-            </button>
-            {detailsOpen && (
-              <div className="px-3 pb-3 space-y-3 border-t pt-3">
-                {/* Captured PII Fields */}
-                <div className="border rounded-lg p-3">
-                  <div className="text-[11px] font-semibold mb-2 flex items-center gap-1"><PIIIcon/> Captured Fields from Payment Log</div>
-                  <PIIFieldRow label="Donor Name" value={localDonation.donor} maskedValue={maskName(localDonation.donor)} isPII={true} onEdit={v=>updateField('donor',v)} decryptionEnabled={decryptionEnabled} />
-                  <PIIFieldRow label="Email" value={localDonation.email} maskedValue={maskEmail(localDonation.email)} isPII={true} onEdit={v=>updateField('email',v)} decryptionEnabled={decryptionEnabled} />
-                  <PIIFieldRow label="Phone" value={localDonation.phone} maskedValue={maskPhone(localDonation.phone)} isPII={true} onEdit={v=>updateField('phone',v)} decryptionEnabled={decryptionEnabled} />
-                  <PIIFieldRow label="IC / Passport" value={localDonation.icNumber} maskedValue={maskIC(localDonation.icNumber)} isPII={true} onEdit={v=>updateField('icNumber',v)} decryptionEnabled={decryptionEnabled} />
-                  <PIIFieldRow label="Address" value={localDonation.address} maskedValue="••••••••••••" isPII={true} onEdit={v=>updateField('address',v)} decryptionEnabled={decryptionEnabled} />
-                  <PIIFieldRow label="Amount (RM)" value={String(localDonation.amount)} isPII={false} onEdit={v=>updateField('amount',v)} />
-                  <PIIFieldRow label="Receipt" value={localDonation.receipt} isPII={false} onEdit={v=>updateField('receipt',v)} />
+          {/* §Change 5 — Inline verification form with 4 outcome radios. Opens
+              directly when "Request Finance Verification" is clicked. */}
+          {showForm && !verification.result && (
+            <div className="border rounded-md bg-white p-2 space-y-2">
+              <div className="text-[11px] font-semibold flex items-center gap-1.5"><ShieldIcon className="w-3 h-3"/> Finance Verification Form</div>
+              <div className="text-[10px] text-muted-foreground grid grid-cols-2 gap-x-2 gap-y-0.5">
+                <div><span className="text-muted-foreground">TXN:</span> <span className="font-mono">{donation.id}</span></div>
+                <div><span className="text-muted-foreground">Amount:</span> RM {donation.amount.toLocaleString()}</div>
+                <div><span className="text-muted-foreground">Method:</span> {donation.method}</div>
+                <div><span className="text-muted-foreground">Gateway:</span> {donation.gatewayStatus}</div>
+              </div>
+              <div>
+                <label className="text-[11px] text-muted-foreground block mb-1">Verification outcome</label>
+                <div className="space-y-1">
+                  {(['Confirmed','Not Received','Amount Mismatch','Further Verification Required'] as const).map(opt => (
+                    <label key={opt} className={`flex items-start gap-1.5 px-2 py-1.5 text-[11px] rounded border cursor-pointer transition-colors ${localResult===opt?'bg-blue-50 border-blue-400 text-blue-800':'hover:bg-muted/50 border-gray-200'}`}>
+                      <input type="radio" name={`verif-${donation.id}`} checked={localResult===opt} onChange={()=>setLocalResult(opt)} disabled={isLocked} className="w-3 h-3 mt-0.5 accent-blue-600"/>
+                      <span className="flex-1">
+                        <span className="font-medium">{opt === 'Confirmed' ? 'Confirmed — Full Amount Received' : opt}</span>
+                        {opt === 'Not Received' && <span className="block text-[10px] text-muted-foreground">No payment received in the financial account. Remarks required.</span>}
+                        {opt === 'Amount Mismatch' && <span className="block text-[10px] text-muted-foreground">Amount differs from gateway. Amount received + Remarks required.</span>}
+                        {opt === 'Further Verification Required' && <span className="block text-[10px] text-muted-foreground">Cannot verify yet. Remarks + file upload required.</span>}
+                      </span>
+                    </label>
+                  ))}
                 </div>
-
-                {/* DECRYPTION STATUS */}
-                <div className="border rounded-lg p-3 space-y-2">
-                  <div className="text-[11px] font-semibold flex items-center gap-2">
-                    Decryption Status
-                    {decryptionEnabled
-                      ? <Badge variant="secondary" className="text-[11px] bg-gray-100 text-gray-700 border-0 inline-flex items-center gap-1"><UnlockIcon className="w-2.5 h-2.5"/> Released</Badge>
-                      : <Badge variant="secondary" className="text-[11px] bg-amber-100 text-amber-700 border-0 inline-flex items-center gap-1"><LockIcon className="w-2.5 h-2.5"/> Encrypted</Badge>}
-                  </div>
-                  <div className="text-[11px] text-muted-foreground leading-relaxed">
-                    {decryptionEnabled
-                      ? <>Decryption released for this transaction. Executives can reveal real PII values. Revoke to re-mask.</>
-                      : <>All PII fields are encrypted. Release decryption to allow executives to view real values for reconciliation.</>}
-                  </div>
-                  <div className="flex gap-2 pt-1 border-t">
-                    {decryptionEnabled ? (
-                      <Button size="sm" variant="outline" className="text-[11px] h-7 border-amber-300 text-amber-700 hover:bg-amber-50" onClick={onRevokeDecryption} title="Revoke decryption — re-mask all PII fields">
-                        <LockIcon className="w-3 h-3 mr-1"/> Revoke Decryption
-                      </Button>
-                    ) : (
-                      <Button size="sm" className="text-[11px] h-7 bg-blue-600 hover:bg-blue-700 text-white" onClick={onReleaseDecryption} title="Release decryption — allow executives to view real PII values">
-                        <UnlockIcon className="w-3 h-3 mr-1"/> Release Decryption
-                      </Button>
-                    )}
-                  </div>
-                </div>
-
-                {/* ACTIVITY log */}
-                <div className="border rounded-lg p-3 space-y-2">
-                  <div className="text-[11px] font-semibold flex items-center justify-between gap-2">
-                    <span>Activity</span>
-                    <span className="text-[11px] text-muted-foreground font-normal hidden md:inline">Click the pencil icon to amend any note.</span>
-                  </div>
-                  {followUp.activity.length === 0 ? (
-                    <div className="text-[11px] text-muted-foreground">No activity yet.</div>
-                  ) : (
-                    <div className="space-y-1">
-                      {followUp.activity.slice().reverse().map(a => (
-                        <ActivityRow key={a.id} entry={a} staffName={followUp.owner || 'admin'} onSaveEdit={(entryId, newText) => {
-                          const ts = new Date().toLocaleString('en-MY',{hour12:false});
-                          const editor = followUp.owner || 'admin';
-                          const updatedActivity = followUp.activity.map(x => x.id === entryId ? { ...x, action: newText, edited: true } : x);
-                          updatedActivity.push({ id: 'act-'+Date.now()+'-'+Math.random().toString(36).slice(2,6), timestamp: ts, actor: editor, action: `Note edited by ${editor}` });
-                          onUpdate({ activity: updatedActivity });
-                        }} />
-                      ))}
-                    </div>
+              </div>
+              {(localResult === 'Confirmed' || localResult === 'Amount Mismatch') && (
+                <div>
+                  <label className="text-[11px] text-muted-foreground block mb-1">Amount Received (RM){localResult === 'Amount Mismatch' && ' (required)'}</label>
+                  <Input type="number" value={localAmount} onChange={e=>setLocalAmount(e.target.value)} className="h-7 text-[11px]" disabled={isLocked}/>
+                  {localResult === 'Amount Mismatch' && Number(localAmount) !== donation.amount && (
+                    <p className="text-[10px] text-amber-700 mt-0.5">Differs from gateway amount (RM {donation.amount.toLocaleString()}).</p>
                   )}
-                  <div className="flex gap-2 pt-2 border-t flex-wrap">
-                    <Button variant="outline" size="sm" className="text-[11px] h-7" onClick={()=>onUpdate({activity:[...followUp.activity,{id:'act-'+Date.now(),timestamp:new Date().toLocaleString('en-MY',{hour12:false}),actor:'admin',action:'Note added'}]})}>Add Note</Button>
-                    <Button variant="outline" size="sm" className="text-[11px] h-7" onClick={()=>onUpdate({activity:[...followUp.activity,{id:'act-'+Date.now(),timestamp:new Date().toLocaleString('en-MY',{hour12:false}),actor:'admin',action:'Email sent to Finance'}]})}>Send Email</Button>
-                  </div>
                 </div>
-
-                {/* Internal note */}
-                <div className="border rounded-lg p-3 space-y-2">
-                  <div className="text-[11px] font-semibold">Internal Note</div>
-                  <Textarea value={followUp.internalNote} onChange={e=>onUpdate({internalNote:e.target.value})} className="text-[11px] min-h-[60px]" placeholder="Add internal notes (visible to executives only)..." disabled={isLocked}/>
+              )}
+              {(localResult === 'Not Received' || localResult === 'Amount Mismatch' || localResult === 'Further Verification Required') && (
+                <div>
+                  <label className="text-[11px] text-muted-foreground block mb-1">Remarks (required)</label>
+                  <Textarea value={localRemarks} onChange={e=>setLocalRemarks(e.target.value)} className="text-[11px] min-h-[40px]" disabled={isLocked} placeholder="Explain the discrepancy, non-receipt, or further verification need..."/>
                 </div>
+              )}
+              {localResult === 'Further Verification Required' && (
+                <div>
+                  <label className="text-[11px] text-muted-foreground block mb-1">File upload</label>
+                  <button
+                    type="button"
+                    onClick={()=>setLocalFileName(localFileName ? '' : 'evidence.pdf')}
+                    disabled={isLocked}
+                    className="w-full border-2 border-dashed border-gray-300 rounded p-2 text-[11px] text-muted-foreground hover:bg-muted/20 disabled:opacity-50 flex items-center justify-center gap-1.5"
+                  >
+                    <UploadIcon className="w-3 h-3"/>
+                    {localFileName ? <span className="text-gray-700">{localFileName}</span> : 'Click to upload (mock)'}
+                  </button>
+                </div>
+              )}
+              <div className="flex gap-1.5">
+                <Button size="sm" variant="outline" className="text-[11px] h-7 flex-1" onClick={()=>setShowForm(false)}>Cancel</Button>
+                <Button size="sm" className="text-[11px] h-7 flex-1 bg-emerald-600 hover:bg-emerald-700 text-white" disabled={isLocked || !localResult} onClick={submitVerification}>Submit Verification</Button>
               </div>
-            )}
-          </div>
-        </div>
-        <div className="p-4 border-t sticky bottom-0 bg-white flex gap-2 items-stretch flex-wrap">
-          <Button variant="outline" className="text-[11px] flex-1 min-w-[100px]" onClick={onClose}>Close</Button>
-          {isFailOrPending && !isLocked && (
-            <div className="flex-1 min-w-[100px] flex flex-col gap-0.5">
-              <Button className="text-[11px] bg-gray-700 hover:bg-gray-800 text-white" onClick={()=>{onUpdate({status:'RESOLVED'});onClose();}} title="Closes the follow-up case only — does not change payment/finance status.">Close Follow-up</Button>
-              <div className="text-[11px] text-muted-foreground text-center leading-tight">Closes follow-up only — payment/finance unchanged.</div>
             </div>
           )}
-          {/* §Step 3 Approved → Refund button (refund cases) */}
-          {step3Approved && !step4Resolved && !isLocked && (
-            <Button className="text-[11px] flex-1 min-w-[100px] bg-amber-600 hover:bg-amber-700 text-white" onClick={onApproveRefund} title="Refund workflow reached Step 3 (Approved). Process the refund.">
-              Refund
-            </Button>
+
+          {/* §Finance Response section — appears when Finance submits — Change 4 */}
+          {verification.result && (
+            <div className="border rounded-md bg-white p-2 text-[11px] space-y-1">
+              <div className="flex items-center gap-1.5 text-[10px] text-emerald-700 mb-1 border-b pb-1">
+                <ShieldIcon className="w-3 h-3"/>
+                <span className="font-semibold">Finance Response</span>
+                {verification.responseLoggedAt && <span className="text-muted-foreground font-mono ml-auto">{verification.responseLoggedAt}</span>}
+              </div>
+              <div className="flex items-center gap-1.5">
+                <span className="text-muted-foreground">Result:</span>
+                <Badge variant="secondary" className={`text-[11px] border-0 ${verification.result === 'Confirmed' ? 'bg-emerald-100 text-emerald-700' : verification.result === 'Not Received' ? 'bg-red-100 text-red-700' : 'bg-amber-100 text-amber-700'}`}>{verification.result}</Badge>
+              </div>
+              {verification.amountReceived != null && (
+                <div><span className="text-muted-foreground">Amount confirmed:</span> RM {verification.amountReceived.toLocaleString()}</div>
+              )}
+              {verification.remarks && <div><span className="text-muted-foreground">Remarks:</span> {verification.remarks}</div>}
+              <div className="text-[10px] text-muted-foreground">Verified by {verification.verifiedBy} on {verification.verifiedAt}</div>
+            </div>
           )}
-          {/* §Tax receipt pending → Issue Receipt button */}
-          {taxReceiptPending && !isLocked && (
-            <Button className="text-[11px] flex-1 min-w-[100px] bg-blue-600 hover:bg-blue-700 text-white" onClick={onIssueReceipt} title="Issue the official tax exemption receipt to the donor.">
-              Issue Receipt
-            </Button>
-          )}
+        </>
+      )}
+    </div>
+  );
+}
+
+/* ============================================================ */
+/* SERVER STATUS VIEW — inline OneUptime sparkline that shows   */
+/* 15 min before + 15 min after the transaction timestamp —     */
+/* appears in the expanded row when GW Pass/Fail is clicked     */
+/* (Change 5)                                                   */
+/* ============================================================ */
+function ServerStatusView({ donation }: { donation: Donation }) {
+  const readings = makeServerReadings(donation);
+  const degraded = serverWasDegraded(readings);
+  const barH = 36;
+  const barW = 6;
+  /* §Change 4 — read the txn-time reading + the immediate neighbours so we
+     can render the txn footnote line. */
+  const center = readings[15];
+  const before = readings[14];
+  const after = readings[16];
+  /* §DigIT email preview state — when the user clicks "Send to DigIT for
+     further verification", a system-generated email preview is shown.
+     The actual verify / self-verify flow lives in the VERIFY step content
+     area, NOT here. Per user spec: "the verify is in OneUptime — Server
+     Status Window on click GW · Fail" was the issue — the verify logic
+     has been moved out of this ServerStatusView back to the proper
+     VERIFY step content. This view now only shows server status readings
+     + a button to send a DigIT verification email (with email preview). */
+  const [digitEmailOpen, setDigitEmailOpen] = useState(false);
+  const digitEmailSubject = `Server Status Verification Request – ${donation.id} – ${donation.donor}`;
+  const digitEmailPreview = [
+    `Transaction ID: ${donation.id}`,
+    `Donor: ${donation.donor} <${donation.email}>`,
+    `Gateway Ref: ${donation.method} · ${donation.gatewayStatus}`,
+    `Payment Date: ${donation.date} ${donation.time}HRS`,
+    `Amount: RM ${donation.amount.toLocaleString()}`,
+    `Live Server Status: ${donation.serverStatus}`,
+    `Window analysed: 15 min before / 15 min after txn`,
+    `Server reading at txn time: ${center.status}`,
+    `Reading before txn: ${before.status}`,
+    `Reading after txn: ${after.status}`,
+  ].join('\n');
+  return (
+    <div className="border rounded-md p-2.5 bg-indigo-50/40 border-indigo-200 space-y-2">
+      <div className="text-[11px] font-semibold flex items-center gap-1.5 text-indigo-800">
+        <ActivityIcon className="w-3 h-3"/> OneUptime — Server Status Window
+        <span className="text-[10px] text-muted-foreground font-normal ml-auto">15 min before / 15 min after txn</span>
+      </div>
+      <div className="text-[10px] text-muted-foreground">Transaction time: <span className="font-mono text-indigo-700">{donation.date} {donation.time}HRS</span> · Gateway: <Badge variant="secondary" className={`text-[10px] border-0 ${donation.gatewayStatus==='Pass'?'bg-emerald-100 text-emerald-700':'bg-red-100 text-red-700'}`}>GW · {donation.gatewayStatus}</Badge> · Live server: <Badge variant="outline" className={`text-[10px] ${donation.serverStatus==='Online'?'border-emerald-300 text-emerald-700':'border-amber-300 text-amber-700'}`}>{donation.serverStatus}</Badge></div>
+
+      {/* §Sparkline — 30 vertical bars, center bar = txn time */}
+      <div className="border rounded bg-white p-2">
+        <div className="flex items-end justify-center gap-0.5" style={{ height: barH + 14 }}>
+          {readings.map((r, i) => {
+            const isCenter = i === 15;
+            const h = r.status === 'Online' ? barH * 0.35 : r.status === 'Degraded' ? barH * 0.7 : barH;
+            const cls = r.status === 'Online' ? 'bg-emerald-400' : r.status === 'Degraded' ? 'bg-amber-400' : 'bg-red-500';
+            const centerCls = isCenter ? 'ring-2 ring-indigo-500 ring-offset-1' : '';
+            return (
+              <div key={i} className="flex flex-col items-center" title={`${r.ts} — ${r.status}`}>
+                <div className={`rounded-sm ${cls} ${centerCls}`} style={{ width: barW, height: h }}/>
+                {isCenter && <div className="text-[8px] text-indigo-700 font-bold mt-0.5">TXN</div>}
+              </div>
+            );
+          })}
+        </div>
+        <div className="flex justify-between text-[9px] text-muted-foreground mt-1">
+          <span>−15 min</span><span>−5 min</span><span>Txn</span><span>+5 min</span><span>+15 min</span>
+        </div>
+        <div className="flex items-center justify-center gap-3 text-[9px] mt-1 border-t pt-1">
+          <span className="inline-flex items-center gap-1"><span className="w-2 h-2 bg-emerald-400 inline-block rounded-sm"/> Online</span>
+          <span className="inline-flex items-center gap-1"><span className="w-2 h-2 bg-amber-400 inline-block rounded-sm"/> Degraded</span>
+          <span className="inline-flex items-center gap-1"><span className="w-2 h-2 bg-red-500 inline-block rounded-sm"/> Offline</span>
+        </div>
+      </div>
+
+      {/* §Change 4 — txn footnote line */}
+      <div className="text-[10px] text-muted-foreground border-t pt-1.5 font-mono">
+        TXN at <span className="text-indigo-700 font-semibold">{donation.date} {donation.time}HRS</span> — Server: <span className={`font-semibold ${center.status === 'Online' ? 'text-emerald-700' : center.status === 'Degraded' ? 'text-amber-700' : 'text-red-700'}`}>{center.status}</span> — 15 min window: <span className={`font-semibold ${before.status === 'Online' ? 'text-emerald-700' : before.status === 'Degraded' ? 'text-amber-700' : 'text-red-700'}`}>{before.status}</span> → <span className={`font-semibold ${center.status === 'Online' ? 'text-emerald-700' : center.status === 'Degraded' ? 'text-amber-700' : 'text-red-700'}`}>{center.status}</span> → <span className={`font-semibold ${after.status === 'Online' ? 'text-emerald-700' : after.status === 'Degraded' ? 'text-amber-700' : 'text-red-700'}`}>{after.status}</span>
+      </div>
+
+      {/* §Send to DigIT button + email preview — this view only sends the
+          email. The actual verify / self-verify logic is in the VERIFY
+          step content area. Per user spec: remove the verify logic from
+          the OneUptime Server Status Window. */}
+      {!digitEmailOpen ? (
+        <Button size="sm" variant="outline" className="text-[11px] h-7 w-full border-indigo-300 text-indigo-700 bg-indigo-50/60 hover:bg-indigo-100" onClick={()=>setDigitEmailOpen(true)} title="Generate a system email to DigIT with the server status readings for further verification">
+          <SendIcon className="w-3 h-3 mr-1"/> Send to DigIT for further verification
+        </Button>
+      ) : (
+        <div className="border rounded-md bg-white">
+          <div className="px-2 py-1 border-b bg-gray-50 text-[10px] text-muted-foreground flex items-center justify-between">
+            <span className="inline-flex items-center gap-1"><MailIcon className="w-3 h-3"/> System-generated email preview</span>
+            <button onClick={()=>setDigitEmailOpen(false)} className="text-muted-foreground hover:text-foreground"><CloseIcon className="w-3 h-3"/></button>
+          </div>
+          <div className="p-2 text-[11px] space-y-1">
+            <div><span className="text-muted-foreground">To:</span> digit@utp.edu.my</div>
+            <div><span className="text-muted-foreground">From:</span> yutp-platform@utp.edu.my</div>
+            <div><span className="text-muted-foreground">Subject:</span> <span className="font-medium">{digitEmailSubject}</span></div>
+            <pre className="text-[10px] whitespace-pre-wrap font-mono bg-gray-50 border rounded p-2 mt-1">{digitEmailPreview}</pre>
+            <p className="text-[10px] text-muted-foreground mt-1">Email sent to DigIT. DigIT will respond via the standard verification flow in the VERIFY step.</p>
+          </div>
+        </div>
+      )}
+
+      {/* §Server status indicators — uses SVG icons (no emoji). */}
+      {donation.serverStatus === 'Maintenance' && (
+        <div className="border rounded bg-blue-50 border-blue-200 p-2 text-[11px] text-blue-800 flex items-center gap-1.5">
+          <ClockIcon className="w-3 h-3 flex-shrink-0"/>
+          <span><strong>Scheduled maintenance</strong> — server was in maintenance window during the transaction.</span>
+        </div>
+      )}
+      {donation.serverStatus === 'Degraded' && (
+        <div className="border rounded bg-amber-50 border-amber-200 p-2 text-[11px] text-amber-800 flex items-center gap-1.5">
+          <AlertTriangleIcon className="w-3 h-3 flex-shrink-0"/>
+          <span><strong>Server degraded</strong> — performance degraded during the transaction window.</span>
+        </div>
+      )}
+      {donation.serverStatus === 'Offline' && (
+        <div className="border rounded bg-red-50 border-red-200 p-2 text-[11px] text-red-800 flex items-center gap-1.5">
+          <AlertTriangleIcon className="w-3 h-3 flex-shrink-0"/>
+          <span><strong>Server offline</strong> — server unreachable during the transaction window.</span>
+        </div>
+      )}
+      {degraded && (
+        <div className="border rounded bg-amber-50 border-amber-200 p-2 text-[11px] text-amber-800 flex items-center gap-1.5">
+          <AlertTriangleIcon className="w-3 h-3 flex-shrink-0"/>
+          <span>Server was <strong>degraded or offline</strong> during the transaction window. Forward this incident to DigIT for further verification.</span>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/* ============================================================ */
+/* AUDIT TRAIL CARD — appears next to the RECORD step showing   */
+/* the full approval chain — Change 1                          */
+/* ============================================================ */
+function AuditTrailCard({ sop, donation, role }: { sop: SOPState; donation: Donation; role: Role }) {
+  const trail = sop.auditTrail;
+  if (!trail) return null;
+  return (
+    <div className="border rounded-md p-2.5 bg-gray-50/60 border-gray-300 space-y-1.5">
+      <div className="text-[11px] font-semibold flex items-center gap-1.5 text-gray-800">
+        <FileTextIcon className="w-3 h-3"/> Audit Trail
+        <Badge variant="outline" className="text-[9px] font-mono ml-auto bg-white">{trail.sopType}</Badge>
+      </div>
+      <div className="text-[10px] space-y-1">
+        {trail.verifiedBy && (
+          <div className="flex items-start gap-1.5">
+            <CheckIcon className="w-2.5 h-2.5 text-red-600 mt-0.5 flex-shrink-0"/>
+            <div>
+              <div><span className="text-muted-foreground">Verified by:</span> <span className="font-medium">{trail.verifiedBy}</span>{trail.verifiedRole && <span className="text-muted-foreground text-[9px]"> ({trail.verifiedRole})</span>}</div>
+              {trail.verifiedAt && <div className="text-[9px] text-muted-foreground font-mono">{trail.verifiedAt}</div>}
+            </div>
+          </div>
+        )}
+        {trail.authorisedBy && (
+          <div className="flex items-start gap-1.5">
+            <ShieldIcon className="w-2.5 h-2.5 text-amber-600 mt-0.5 flex-shrink-0"/>
+            <div>
+              <div><span className="text-muted-foreground">Authorised by:</span> <span className="font-medium">{trail.authorisedBy}</span>{trail.authorisedRole && <span className="text-muted-foreground text-[9px]"> ({trail.authorisedRole})</span>}</div>
+              {trail.authorisedAt && <div className="text-[9px] text-muted-foreground font-mono">{trail.authorisedAt}</div>}
+            </div>
+          </div>
+        )}
+        {trail.resolvedBy && (
+          <div className="flex items-start gap-1.5">
+            <AlertTriangleIcon className="w-2.5 h-2.5 text-amber-600 mt-0.5 flex-shrink-0"/>
+            <div>
+              <div><span className="text-muted-foreground">Resolved by:</span> <span className="font-medium">{trail.resolvedBy}</span>{trail.resolvedRole && <span className="text-muted-foreground text-[9px]"> ({trail.resolvedRole})</span>}</div>
+              {trail.resolvedAt && <div className="text-[9px] text-muted-foreground font-mono">{trail.resolvedAt}</div>}
+            </div>
+          </div>
+        )}
+        {trail.receiptIssued && (
+          <div className="flex items-start gap-1.5">
+            <ReceiptIcon className="w-2.5 h-2.5 text-emerald-600 mt-0.5 flex-shrink-0"/>
+            <div>
+              <div><span className="text-muted-foreground">Receipt issued:</span> <span className="font-mono font-medium">{trail.receiptNumber}</span></div>
+              {trail.receiptIssuedAt && <div className="text-[9px] text-muted-foreground font-mono">{trail.receiptIssuedAt}</div>}
+              {trail.receiptEmailSentAt && trail.receiptEmailSentTo && (
+                <div className="text-[9px] text-emerald-700 flex items-center gap-1 mt-0.5">
+                  <MailIcon className="w-2.5 h-2.5"/> Receipt email sent to <span className="font-mono">{trail.receiptEmailSentTo}</span> at <span className="font-mono">{trail.receiptEmailSentAt}</span>
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+        {trail.recordedBy && (
+          <div className="flex items-start gap-1.5">
+            <FileTextIcon className="w-2.5 h-2.5 text-emerald-600 mt-0.5 flex-shrink-0"/>
+            <div>
+              <div><span className="text-muted-foreground">Recorded by:</span> <span className="font-medium">{trail.recordedBy}</span>{trail.recordedRole && <span className="text-muted-foreground text-[9px]"> ({trail.recordedRole})</span>}</div>
+              {trail.recordedAt && <div className="text-[9px] text-muted-foreground font-mono">{trail.recordedAt}</div>}
+            </div>
+          </div>
+        )}
+        <div className="border-t pt-1 mt-1">
+          <span className="text-muted-foreground">SOP Type:</span> <span className="font-medium">{SOP_TYPE_LABELS[trail.sopType]}</span>
         </div>
       </div>
     </div>
@@ -1306,365 +1277,1971 @@ function CaseManagementDrawer({ donation, followUp, reconciliation, taxWorkflow,
 }
 
 /* ============================================================ */
-/* ASSIGN FOLLOW-UP MODAL                                        */
+/* LEGEND BUTTON — (i) info button that opens a small legend    */
+/* explaining each icon in the table — Change 3                 */
 /* ============================================================ */
-function AssignFollowUpModal({ selectedCount, onAssign, onClose }: { selectedCount: number; onAssign: (owner: string, priority: FollowUpPriority, reason: FollowUpReason, dueDate: string, note: string) => void; onClose: () => void }) {
-  const [owner, setOwner] = useState('');
-  const [priority, setPriority] = useState<FollowUpPriority>('high');
-  const [reason, setReason] = useState<FollowUpReason>('payment_failure');
-  const [dueDate, setDueDate] = useState('18 September 2026');
-  const [note, setNote] = useState('');
+function LegendButton() {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    function h(e: MouseEvent) { if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false); }
+    document.addEventListener('mousedown', h);
+    return () => document.removeEventListener('mousedown', h);
+  }, []);
+  /* §Change 3 — table icon button (replaces the blue (i) legend) and shows
+     actual SVG icons from the ledger in a clean 2-column legend table. */
+  const rows: { icon: JSX.Element; label: string; desc: string }[] = [
+    { icon: <LockIcon className="w-3 h-3 text-gray-700"/>, label: 'Lock', desc: 'Record locked — pushed to Record Management' },
+    { icon: <UnlockIcon className="w-3 h-3 text-emerald-600"/>, label: 'Unlock', desc: 'Decryption released by admin' },
+    { icon: <ClockIcon className="w-3 h-3 text-blue-600"/>, label: 'Clock', desc: 'Tax exemption requested — receipt pending' },
+    { icon: <CheckIcon className="w-3 h-3 text-emerald-600"/>, label: 'Checkmark', desc: 'Tax exemption receipt issued' },
+    { icon: <CircleIcon className="w-3 h-3 text-muted-foreground"/>, label: 'Circle', desc: 'No tax exemption requested' },
+    { icon: <RecurringIcon/>, label: 'Recurring', desc: 'Recurring donor' },
+    { icon: <PIIIcon/>, label: 'Shield/Lock', desc: 'PII field — personally identifiable information' },
+  ];
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm p-4" onClick={onClose}>
-      <div className="bg-white rounded-xl shadow-2xl w-full max-w-md max-h-[85vh] overflow-y-auto" onClick={e=>e.stopPropagation()}>
-        <div className="p-4 border-b flex items-center justify-between sticky top-0 bg-white">
-          <h3 className="text-sm font-bold">Assign Follow-up</h3>
-          <button onClick={onClose} className="text-muted-foreground hover:text-foreground p-1"><CloseIcon className="w-4 h-4"/></button>
-        </div>
-        <div className="p-4 space-y-3">
-          <div className="text-[11px] text-muted-foreground bg-muted/30 p-2 rounded">{selectedCount} transaction{selectedCount===1?'':'s'} selected</div>
-          <div>
-            <label className="text-[11px] font-medium">Follow-up owner</label>
-            <select value={owner} onChange={e=>setOwner(e.target.value)} className="w-full h-9 text-[11px] border rounded-md px-2 mt-1 bg-white">
-              <option value="">Select staff member...</option>
-              {STAFF_MEMBERS.map(s => <option key={s.id} value={s.name}>{s.name} — {s.role}</option>)}
-            </select>
+    <div className="relative" ref={ref}>
+      <button type="button" onClick={()=>setOpen(o=>!o)} title="Show icon legend (table of icons used in the ledger)" className="inline-flex items-center gap-1 px-2 py-1 text-[11px] border rounded-md text-foreground border-gray-300 bg-white hover:bg-muted/40">
+        <KeyIcon className="w-3.5 h-3.5"/> Legend
+      </button>
+      {open && (
+        <div className="absolute right-0 top-full mt-1 z-50 w-[26rem] border rounded-md bg-white shadow-lg">
+          <div className="flex items-center justify-between border-b px-2.5 py-1.5">
+            <span className="text-[11px] font-semibold flex items-center gap-1.5"><KeyIcon className="w-3 h-3"/> Icon Legend</span>
+            <button onClick={()=>setOpen(false)} className="text-muted-foreground hover:text-foreground"><CloseIcon className="w-3 h-3"/></button>
           </div>
-          <div>
-            <label className="text-[11px] font-medium">Priority</label>
-            <div className="flex gap-2 mt-1">
-              {(['normal','high','urgent'] as FollowUpPriority[]).map(p => (
-                <button key={p} onClick={()=>setPriority(p)} className={`px-3 py-1.5 text-[11px] rounded border ${priority===p?'bg-gray-700 text-white border-gray-700':'hover:bg-muted/50'}`}>{p.charAt(0).toUpperCase()+p.slice(1)}</button>
+          <table className="w-full text-[11px]">
+            <thead>
+              <tr className="border-b bg-muted/30">
+                <th className="text-left p-1.5 font-medium w-12">Icon</th>
+                <th className="text-left p-1.5 font-medium w-24">Name</th>
+                <th className="text-left p-1.5 font-medium">Meaning</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map(r => (
+                <tr key={r.label} className="border-b last:border-0 hover:bg-muted/20">
+                  <td className="p-1.5 text-center align-middle"><span className="inline-flex items-center justify-center">{r.icon}</span></td>
+                  <td className="p-1.5 font-medium align-middle">{r.label}</td>
+                  <td className="p-1.5 text-muted-foreground align-middle">{r.desc}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/* ============================================================ */
+/* ONEUPTIME — FULL MONITORING UI (Change 1)                    */
+/* Ported from wf-admin-dashboard.tsx. Renders the clickable    */
+/* status bar + expandable dropdown with KPI bar, service list  */
+/* with sparklines, per-service waterfall detail, and the       */
+/* 90-day status overview dot matrix.                            */
+/* ============================================================ */
+function OneUptimeMonitoring() {
+  const [uptimeOpen, setUptimeOpen] = useState(false);
+  const [expandedApi, setExpandedApi] = useState<string | null>(null);
+  const allOperational = apiServices.every(s => s.status === 'Operational');
+  return (
+    <div className="relative">
+      <div
+        className={`flex items-center gap-4 p-3 bg-muted/30 border rounded-lg cursor-pointer hover:bg-muted/40 transition-colors ${uptimeOpen ? 'ring-2 ring-blue-200' : ''}`}
+        onClick={()=>setUptimeOpen(o=>!o)}
+        title={uptimeOpen ? 'Collapse OneUptime monitoring' : 'Expand OneUptime monitoring'}
+      >
+        <div className="flex items-center gap-2">
+          <div className={`w-2.5 h-2.5 rounded-full ${allOperational ? 'bg-emerald-500' : 'bg-amber-500'}`}/>
+          <span className="text-[10px] font-medium">
+            {allOperational ? 'All Systems Operational' : 'Some Systems Degraded'}
+          </span>
+        </div>
+        <span className="text-[9px] text-muted-foreground">GC002 — OneUptime-opensource</span>
+        <div className="ml-auto flex gap-3 text-[9px] text-muted-foreground">
+          <span>Uptime: 99.97%</span>
+          <span>API Latency: 45ms</span>
+          <span>Last incident: 14 days ago</span>
+          <svg className={`w-4 h-4 transition-transform ${uptimeOpen ? 'rotate-180' : ''}`} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M6 9l6 6 6-6" /></svg>
+        </div>
+      </div>
+
+      {uptimeOpen && (
+        <div className="absolute left-0 right-0 top-full mt-1 bg-white border rounded-lg shadow-xl z-40 max-h-[70vh] overflow-y-auto">
+          {/* Header */}
+          <div className="sticky top-0 bg-white border-b p-4 flex items-center justify-between">
+            <div className="flex items-center gap-3">
+              <h3 className="text-sm font-bold">Monitoring — OneUptime</h3>
+              <Badge variant="outline" className="text-[9px]">Last 30 min</Badge>
+              <span className="text-[9px] text-muted-foreground">12 probes · global</span>
+            </div>
+            <div className="flex gap-2">
+              <Button variant="outline" size="sm" className="text-[10px] h-7">Contact DigIT</Button>
+              <Button variant="outline" size="sm" className="text-[10px] h-7">Manage</Button>
+            </div>
+          </div>
+
+          {/* KPI Bar */}
+          <div className="grid grid-cols-3 gap-3 p-4 border-b bg-muted/20">
+            <div className="text-center">
+              <div className="text-lg font-bold text-emerald-600">99.98%</div>
+              <div className="text-[9px] text-muted-foreground">Overall Uptime (30d)</div>
+            </div>
+            <div className="text-center">
+              <div className="text-lg font-bold">184ms</div>
+              <div className="text-[9px] text-muted-foreground">Avg Response</div>
+            </div>
+            <div className="text-center">
+              <div className="text-lg font-bold text-red-600">1</div>
+              <div className="text-[9px] text-muted-foreground">Active Alerts</div>
+            </div>
+          </div>
+
+          {/* Service List with Waterfall */}
+          <div className="divide-y">
+            {apiServices.map(svc => (
+              <div key={svc.name}>
+                <div
+                  className="flex items-center gap-4 px-4 py-3 hover:bg-muted/20 cursor-pointer"
+                  onClick={()=>setExpandedApi(expandedApi === svc.name ? null : svc.name)}
+                >
+                  <div className={`w-2 h-2 rounded-full flex-shrink-0 ${svc.status === 'Operational' ? 'bg-emerald-500' : 'bg-amber-500'}`}/>
+                  <div className="flex-1 min-w-0">
+                    <div className="text-[11px] font-medium truncate">{svc.name}</div>
+                    <div className="text-[9px] text-muted-foreground">{svc.uptime} · {svc.latency}</div>
+                  </div>
+                  {/* Sparkline */}
+                  <div className="flex items-end gap-px h-4 w-20">
+                    {svc.sparkline.map((v, i) => (
+                      <div
+                        key={i}
+                        className={`flex-1 rounded-sm ${v >= 95 ? 'bg-emerald-400' : v >= 80 ? 'bg-amber-400' : 'bg-red-400'}`}
+                        style={{ height: `${v}%` }}
+                      />
+                    ))}
+                  </div>
+                  <Badge variant={svc.status === 'Operational' ? 'secondary' : 'outline'} className={`text-[8px] ${svc.status === 'Degraded' ? 'border-amber-300 text-amber-700' : ''}`}>
+                    {svc.status}
+                  </Badge>
+                  <svg className={`w-4 h-4 text-muted-foreground transition-transform flex-shrink-0 ${expandedApi === svc.name ? 'rotate-180' : ''}`} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M6 9l6 6 6-6" /></svg>
+                </div>
+
+                {/* Expanded Waterfall Detail */}
+                {expandedApi === svc.name && (
+                  <div className="px-4 pb-4 border-t bg-muted/10">
+                    <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mt-3">
+                      <div>
+                        <div className="text-[9px] text-muted-foreground">Uptime (30d)</div>
+                        <div className="text-sm font-bold">{svc.uptime}</div>
+                      </div>
+                      <div>
+                        <div className="text-[9px] text-muted-foreground">Current Latency</div>
+                        <div className={`text-sm font-bold ${svc.status === 'Degraded' ? 'text-red-600' : ''}`}>{svc.latency}</div>
+                      </div>
+                      <div>
+                        <div className="text-[9px] text-muted-foreground">p50 Latency</div>
+                        <div className="text-sm font-semibold">{svc.status === 'Degraded' ? '2,847ms' : Math.round(parseInt(svc.latency) * 0.7) + 'ms'}</div>
+                      </div>
+                      <div>
+                        <div className="text-[9px] text-muted-foreground">p95 Latency</div>
+                        <div className={`text-sm font-semibold ${svc.status === 'Degraded' ? 'text-red-600' : ''}`}>{svc.status === 'Degraded' ? '4,891ms' : Math.round(parseInt(svc.latency) * 1.3) + 'ms'}</div>
+                      </div>
+                    </div>
+                    {/* Response Time Chart */}
+                    <div className="mt-3 border rounded-lg p-3 bg-white">
+                      <div className="text-[9px] font-medium mb-2">Response Time — Last 30 minutes</div>
+                      <div className="flex items-end gap-px h-16 w-full">
+                        {svc.sparkline.concat(svc.sparkline).map((v, i) => (
+                          <div
+                            key={i}
+                            className={`flex-1 rounded-sm min-w-0 ${v >= 95 ? 'bg-emerald-300' : v >= 80 ? 'bg-amber-300' : 'bg-red-400'}`}
+                            style={{ height: `${Math.max(v / 5, 5)}%` }}
+                          />
+                        ))}
+                      </div>
+                      <div className="flex justify-between mt-1 text-[8px] text-muted-foreground">
+                        <span>30 min ago</span>
+                        <span>Now</span>
+                      </div>
+                    </div>
+                    {svc.status === 'Degraded' && (
+                      <div className="mt-3 p-2 bg-red-50 border border-red-200 rounded-lg text-[9px] text-red-800">
+                        <strong>Alert:</strong> HTTP timeout &gt;5s detected from 4 of 12 global probes (Frankfurt, Virginia, Singapore, São Paulo). Incident auto-created. <span className="text-blue-600 underline cursor-pointer">View incident timeline</span>
+                      </div>
+                    )}
+                    <div className="mt-2 flex gap-2">
+                      <Button variant="outline" size="sm" className="text-[9px] h-7">View Logs</Button>
+                      <Button variant="outline" size="sm" className="text-[9px] h-7">Run Diagnostics</Button>
+                      <Button variant="outline" size="sm" className="text-[9px] h-7">Report to DigIT</Button>
+                    </div>
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+
+          {/* Footer — 90-Day Status Overview dot matrix */}
+          <div className="p-4 border-t bg-muted/10">
+            <div className="text-[9px] font-medium mb-2">90-Day Status Overview</div>
+            <div className="flex gap-1 flex-wrap">
+              {Array.from({ length: 90 }).map((_, i) => (
+                <div
+                  key={i}
+                  className={`w-3 h-3 rounded-sm ${i === 72 ? 'bg-amber-400' : i === 73 ? 'bg-red-400' : 'bg-emerald-400'}`}
+                  title={`Day ${i + 1}`}
+                />
               ))}
             </div>
-          </div>
-          <div>
-            <label className="text-[11px] font-medium">Follow-up reason</label>
-            <select value={reason} onChange={e=>setReason(e.target.value as FollowUpReason)} className="w-full h-9 text-[11px] border rounded-md px-2 mt-1 bg-white">
-              {(Object.keys(FOLLOWUP_REASON_LABELS) as FollowUpReason[]).map(r => <option key={r} value={r}>{FOLLOWUP_REASON_LABELS[r]}</option>)}
-            </select>
-          </div>
-          <div>
-            <label className="text-[11px] font-medium">Due date</label>
-            <Input value={dueDate} onChange={e=>setDueDate(e.target.value)} className="h-9 text-[11px] mt-1" placeholder="e.g. 18 September 2026"/>
-          </div>
-          <div>
-            <label className="text-[11px] font-medium">Internal note</label>
-            <Textarea value={note} onChange={e=>setNote(e.target.value)} className="text-[11px] mt-1 min-h-[60px]" placeholder="Add internal note for staff..."/>
+            <div className="flex items-center gap-4 mt-2 text-[8px] text-muted-foreground">
+              <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-sm bg-emerald-400"/> Operational</span>
+              <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-sm bg-amber-400"/> Degraded</span>
+              <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-sm bg-red-400"/> Down</span>
+            </div>
           </div>
         </div>
-        <div className="p-4 border-t flex gap-2 sticky bottom-0 bg-white">
-          <Button variant="outline" className="text-[11px] flex-1" onClick={onClose}>Cancel</Button>
-          <Button className="text-[11px] flex-1 bg-gray-700 hover:bg-gray-800 text-white" disabled={!owner} onClick={()=>{onAssign(owner,priority,reason,dueDate,note);onClose();}}>Assign Follow-up</Button>
-        </div>
-      </div>
+      )}
     </div>
   );
 }
 
 /* ============================================================ */
-/* REASSIGN MODAL                                                */
+/* FINANCE POOL DROPDOWN — header badge that opens a dropdown   */
+/* showing transactions pending Finance validation — Change 8   */
 /* ============================================================ */
-function ReassignModal({ onReassign, onClose }: { onReassign: (newOwner: string, note: string) => void; onClose: () => void }) {
-  const [newOwner, setNewOwner] = useState('');
-  const [note, setNote] = useState('');
+function FinancePoolDropdown({
+  financePoolTxns, recordPoolTxns, onOpen, open, setOpen, onBatchValidate, onBatchRecord, onValidateOne,
+}: {
+  financePoolTxns: { id: string; donor: string; amount: number; date: string }[];
+  recordPoolTxns: { id: string; donor: string; amount: number; date: string }[];
+  onOpen: () => void; open: boolean; setOpen: (v: boolean) => void;
+  onBatchValidate: () => void; onBatchRecord: () => void; onValidateOne: (txnId: string) => void;
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    function h(e: MouseEvent) { if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false); }
+    document.addEventListener('mousedown', h);
+    return () => document.removeEventListener('mousedown', h);
+  }, [setOpen]);
   return (
-    <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/50 backdrop-blur-sm p-4" onClick={onClose}>
-      <div className="bg-white rounded-xl shadow-2xl w-full max-w-sm" onClick={e=>e.stopPropagation()}>
-        <div className="p-4 border-b flex items-center justify-between"><h3 className="text-sm font-bold">Reassign Follow-up</h3><button onClick={onClose} className="text-muted-foreground hover:text-foreground p-1"><CloseIcon className="w-4 h-4"/></button></div>
-        <div className="p-4 space-y-3">
-          <p className="text-[11px] text-muted-foreground">Delegate this follow-up to another staff member to remove it from the current owner's workload.</p>
-          <div>
-            <label className="text-[11px] font-medium">New owner</label>
-            <select value={newOwner} onChange={e=>setNewOwner(e.target.value)} className="w-full h-9 text-[11px] border rounded-md px-2 mt-1 bg-white">
-              <option value="">Select staff member...</option>
-              {STAFF_MEMBERS.map(s => <option key={s.id} value={s.name}>{s.name} — {s.role}</option>)}
-            </select>
+    <div className="relative" ref={ref}>
+      <button type="button" onClick={()=>{ onOpen(); }} title="Finance pool — transactions pending Finance validation" className="inline-flex items-center gap-1 px-2 py-1 text-[11px] border rounded-md text-amber-800 border-amber-300 bg-amber-50/60 hover:bg-amber-50">
+        <PoolIcon className="w-3 h-3"/> Finance Pool
+        <Badge variant="secondary" className="text-[10px] bg-amber-200 text-amber-900 border-0 ml-0.5">{financePoolTxns.length}</Badge>
+      </button>
+      {open && (
+        <div className="absolute right-0 top-full mt-1 z-50 w-96 border rounded-md bg-white shadow-lg p-2 space-y-2">
+          <div className="flex items-center justify-between border-b pb-1">
+            <span className="text-[11px] font-semibold flex items-center gap-1.5"><PoolIcon className="w-3 h-3"/> Finance Pool</span>
+            <button onClick={()=>setOpen(false)} className="text-muted-foreground hover:text-foreground"><CloseIcon className="w-3 h-3"/></button>
           </div>
-          <div>
-            <label className="text-[11px] font-medium">Note for new owner</label>
-            <Textarea value={note} onChange={e=>setNote(e.target.value)} className="text-[11px] mt-1 min-h-[50px]" placeholder="Brief context for the new owner..."/>
+          <div className="text-[10px] text-muted-foreground">Transactions pending Finance validation. Finance can validate one at a time or batch-validate all.</div>
+          {financePoolTxns.length === 0 ? (
+            <div className="border rounded p-2 text-center text-[11px] text-muted-foreground">No transactions in Finance pool.</div>
+          ) : (
+            <>
+              <div className="max-h-48 overflow-y-auto border rounded">
+                {financePoolTxns.map(t => (
+                  <div key={t.id} className="flex items-center justify-between px-2 py-1 border-b text-[11px] hover:bg-muted/20">
+                    <div className="min-w-0 flex-1">
+                      <div className="font-mono text-[10px] truncate">{t.id}</div>
+                      <div className="text-muted-foreground truncate">{t.donor} · {t.date} · RM {t.amount.toLocaleString()}</div>
+                    </div>
+                    <Button size="sm" variant="outline" className="text-[10px] h-6 ml-2 flex-shrink-0" onClick={()=>onValidateOne(t.id)} title="Validate this transaction">
+                      <CheckIcon className="w-3 h-3 mr-0.5"/> Validate
+                    </Button>
+                  </div>
+                ))}
+              </div>
+              <Button size="sm" className="text-[11px] h-7 w-full bg-emerald-600 hover:bg-emerald-700 text-white" onClick={onBatchValidate}>
+                <CheckIcon className="w-3 h-3 mr-1"/> Batch Validate All ({financePoolTxns.length})
+              </Button>
+            </>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/* §Record Pool Dropdown — separate dropdown for transactions ready to
+   be recorded. Per user spec: "in Task management add Record Pool next
+   to finance pool." Sits next to the Finance Pool dropdown in the
+   Filter card. Shows transactions pushed to the Record pool (via the
+   RECORD step's "Push to Record Pool" button). User can batch-record
+   all or record one at a time. */
+function RecordPoolDropdown({
+  recordPoolTxns, onOpen, open, setOpen, onBatchRecord, onRecordOne,
+}: {
+  recordPoolTxns: { id: string; donor: string; amount: number; date: string }[];
+  onOpen: () => void; open: boolean; setOpen: (v: boolean) => void;
+  onBatchRecord: () => void; onRecordOne: (txnId: string) => void;
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    function h(e: MouseEvent) { if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false); }
+    document.addEventListener('mousedown', h);
+    return () => document.removeEventListener('mousedown', h);
+  }, [setOpen]);
+  return (
+    <div className="relative" ref={ref}>
+      <button type="button" onClick={()=>{ onOpen(); }} title="Record pool — transactions ready to be recorded (finalised)" className="inline-flex items-center gap-1 px-2 py-1 text-[11px] border rounded-md text-emerald-800 border-emerald-300 bg-emerald-50/60 hover:bg-emerald-50">
+        <PoolIcon className="w-3 h-3"/> Record Pool
+        <Badge variant="secondary" className="text-[10px] bg-emerald-200 text-emerald-900 border-0 ml-0.5">{recordPoolTxns.length}</Badge>
+      </button>
+      {open && (
+        <div className="absolute right-0 top-full mt-1 z-50 w-96 border rounded-md bg-white shadow-lg p-2 space-y-2">
+          <div className="flex items-center justify-between border-b pb-1">
+            <span className="text-[11px] font-semibold flex items-center gap-1.5"><PoolIcon className="w-3 h-3"/> Record Pool</span>
+            <button onClick={()=>setOpen(false)} className="text-muted-foreground hover:text-foreground"><CloseIcon className="w-3 h-3"/></button>
           </div>
+          <div className="text-[10px] text-muted-foreground">Transactions ready to be recorded (finalised in the Ledger of Record). Record one at a time or batch-record all.</div>
+          {recordPoolTxns.length === 0 ? (
+            <div className="border rounded p-2 text-center text-[11px] text-muted-foreground">No transactions in Record pool.</div>
+          ) : (
+            <>
+              <div className="max-h-48 overflow-y-auto border rounded">
+                {recordPoolTxns.map(t => (
+                  <div key={t.id} className="flex items-center justify-between px-2 py-1 border-b text-[11px] hover:bg-muted/20">
+                    <div className="min-w-0 flex-1">
+                      <div className="font-mono text-[10px] truncate">{t.id}</div>
+                      <div className="text-muted-foreground truncate">{t.donor} · {t.date} · RM {t.amount.toLocaleString()}</div>
+                    </div>
+                    <Button size="sm" variant="outline" className="text-[10px] h-6 ml-2 flex-shrink-0" onClick={()=>onRecordOne(t.id)} title="Record this transaction (finalise + lock)">
+                      <CheckIcon className="w-3 h-3 mr-0.5"/> Record
+                    </Button>
+                  </div>
+                ))}
+              </div>
+              <Button size="sm" className="text-[11px] h-7 w-full bg-emerald-600 hover:bg-emerald-700 text-white" onClick={onBatchRecord}>
+                <CheckIcon className="w-3 h-3 mr-1"/> Batch Record All ({recordPoolTxns.length})
+              </Button>
+            </>
+          )}
         </div>
-        <div className="p-4 border-t flex gap-2">
-          <Button variant="outline" className="text-[11px] flex-1" onClick={onClose}>Cancel</Button>
-          <Button className="text-[11px] flex-1 bg-blue-600 hover:bg-blue-700 text-white" disabled={!newOwner} onClick={()=>{onReassign(newOwner,note);onClose();}}>Reassign</Button>
-        </div>
-      </div>
+      )}
     </div>
   );
 }
 
 /* ============================================================ */
-/* LIVE TRANSACTION MONITOR                                      */
+/* EMAIL SIDE PANEL — opens an email in split-view with the      */
+/* ledger table on the right — Change 7                          */
 /* ============================================================ */
-interface LiveTransaction {
-  id: string;
-  sessionId: string;
-  donor: string;
-  isAlumni: boolean;
-  stage: 'browsing' | 'amount_selected' | 'details_entered' | 'payment_pending' | 'payment_processing' | 'completed' | 'failed' | 'abandoned';
-  amount?: number;
-  category?: string;
-  campaign?: string;
-  startedAt: string;
-  lastActivity: string;
-  secondsIdle: number;
-  serverStatus: 'Online' | 'Degraded' | 'Maintenance' | 'Offline';
-  needsNudge: boolean;
-  chatbotOffered: boolean;
-  chatbotAccepted: boolean;
-  delegatedTo?: string;
-  assisted: boolean;
-  donationAcquired: boolean;
-  receiptIssued: boolean;
+function EmailSidePanel({
+  email, onClose, onLink, onPickUp, onMarkResolved, onMarkUnresolved, onToggleRead, onToggleFollowUp,
+  onAssign, onUpdateNotes, onReply, onForward, onStatusChange, donations, role, staffList, splitMode,
+}: {
+  email: Email;
+  onClose: () => void;
+  onLink: (txnId: string) => void;
+  onPickUp: () => void;
+  onMarkResolved: () => void;
+  onMarkUnresolved: () => void;
+  onToggleRead: () => void;
+  onToggleFollowUp: () => void;
+  onAssign: (staffId: string) => void;
+  onUpdateNotes: (notes: EmailNote[]) => void;
+  onReply: (text: string) => void;
+  onForward: (to: string) => void;
+  onStatusChange: (s: MailStatus) => void;
+  donations: Donation[];
+  role: Role;
+  staffList: { id: string; name: string }[];
+  splitMode?: boolean;
+}) {
+  const [replyOpen, setReplyOpen] = useState(false);
+  const [replyText, setReplyText] = useState('');
+  const [forwardOpen, setForwardOpen] = useState(false);
+  const [forwardTo, setForwardTo] = useState('');
+  const [noteText, setNoteText] = useState('');
+  const [assignOpen, setAssignOpen] = useState(false);
+  /* §Confirmation step state — mirrors Task Management's delegation UX.
+     User selects a staff member, then a "Confirm assign to: X" button
+     appears below the dropdown. Click confirms + assigns. */
+  const [confirmAssign, setConfirmAssign] = useState<string | null>(null);
+  const linkedTxn = email.linkedTxnId ? donations.find(d => d.id === email.linkedTxnId) : undefined;
+
+  /* §Auto-suggest matching transactions based on:
+     - Donor email address matching
+     - Amount mentioned in email body matching a transaction
+     - Campaign name mentioned */
+  const suggestions = donations.filter(d => {
+    if (email.linkedTxnId && d.id === email.linkedTxnId) return false;
+    const emailTxt = `${email.from} ${email.body} ${email.subject}`.toLowerCase();
+    const amountMatch = emailTxt.match(/rm\s*([0-9,]+)/i);
+    const matchesEmail = d.email.toLowerCase() === email.from.toLowerCase();
+    const matchesAmount = amountMatch && Number(amountMatch[1].replace(/,/g, '')) === d.amount;
+    const matchesCampaign = emailTxt.includes(d.campaign.toLowerCase()) || emailTxt.includes(d.category.toLowerCase());
+    const matchesDonor = email.fromName && email.fromName.toLowerCase().includes(d.donor.toLowerCase().split(' ')[0]);
+    return matchesEmail || matchesAmount || matchesCampaign || matchesDonor;
+  }).slice(0, 3);
+
+  function addNote() {
+    if (!noteText.trim()) return;
+    const newNote: EmailNote = {
+      id: 'note-' + Date.now(),
+      author: role === 'Manager' ? 'Ahmad Wardi' : 'Sara Ahmad',
+      ts: new Date().toLocaleString('en-MY', { hour12: false }),
+      text: noteText.trim(),
+    };
+    onUpdateNotes([...(email.notes ?? []), newNote]);
+    setNoteText('');
+  }
+  function deleteNote(id: string) {
+    onUpdateNotes((email.notes ?? []).filter(n => n.id !== id));
+  }
+
+  return (
+    <Card className="border-dashed h-full flex flex-col">
+      <CardHeader className="pb-2 border-b">
+        <div className="flex items-start justify-between gap-2">
+          <div className="flex-1 min-w-0">
+            <CardTitle className="text-sm">{email.subject}</CardTitle>
+            <div className="text-[11px] text-muted-foreground mt-0.5 flex items-center gap-1.5 flex-wrap">
+              <MailIcon className="w-3 h-3"/>
+              <span className="font-mono">{email.from}</span>
+              {email.fromName && <span className="text-muted-foreground">({email.fromName})</span>}
+              <span>·</span>
+              <span>{email.date}</span>
+            </div>
+          </div>
+          <button onClick={onClose} className="text-muted-foreground hover:text-foreground p-1" title="Close email panel"><CloseIcon className="w-4 h-4"/></button>
+        </div>
+      </CardHeader>
+      <CardContent className="p-3 flex-1 flex flex-col gap-2 overflow-y-auto" style={{ maxHeight: splitMode ? '60vh' : undefined }}>
+        <div className="flex items-center gap-1.5 flex-wrap">
+          <Badge variant="outline" className={`text-[10px] ${MAIL_STATUS_STYLES[email.status]}`}>{email.status}</Badge>
+          {email.pickedUpBy && <Badge variant="outline" className="text-[10px]">Picked up: {email.pickedUpBy}</Badge>}
+          {email.linkedTxnId && <Badge variant="outline" className="text-[10px] border-emerald-300 text-emerald-700 bg-emerald-50/60 inline-flex items-center gap-1"><LinkIcon className="w-2.5 h-2.5"/> Linked</Badge>}
+          {email.hasReplied && <Badge variant="outline" className="text-[10px] border-blue-300 text-blue-700 bg-blue-50/60 inline-flex items-center gap-1"><ReplyIcon className="w-2.5 h-2.5"/> Replied</Badge>}
+          {email.forwarded && <Badge variant="outline" className="text-[10px] border-purple-300 text-purple-700 bg-purple-50/60 inline-flex items-center gap-1"><ForwardIcon className="w-2.5 h-2.5"/> Forwarded</Badge>}
+          <span className="ml-auto flex items-center gap-1">
+            <button onClick={onToggleRead} title={email.read ? 'Mark as unread' : 'Mark as read'} className="text-muted-foreground hover:text-foreground inline-flex items-center">
+              {email.read ? <EyeOffIcon className="w-3.5 h-3.5"/> : <EyeIcon className="w-3.5 h-3.5"/>}
+            </button>
+            <button onClick={onToggleFollowUp} title={email.followUp ? 'Remove follow-up flag' : 'Flag for follow-up'} className={`inline-flex items-center ${email.followUp ? 'text-amber-600' : 'text-muted-foreground hover:text-amber-600'}`}>
+              <FlagIcon className="w-3.5 h-3.5"/>
+            </button>
+          </span>
+        </div>
+
+        {/* §Status changer — New → In Progress → Closed */}
+        <div className="flex items-center gap-1 text-[10px]">
+          <span className="text-muted-foreground">Status:</span>
+          {(['New', 'In Progress', 'Resolved'] as MailStatus[]).map((s, i) => (
+            <Fragment key={s}>
+              {i > 0 && <ChevronRightIcon className="w-2 h-2 text-muted-foreground"/>}
+              <button onClick={()=>onStatusChange(s)} className={`px-1.5 py-0.5 rounded border text-[9px] ${email.status === s ? 'bg-gray-700 text-white border-gray-700' : 'border-gray-300 text-muted-foreground hover:bg-muted/50'}`}>{s}</button>
+            </Fragment>
+          ))}
+        </div>
+
+        {/* §Assign to staff — mirrors the Task Management delegation pattern.
+            Layout fix: full staff list is now shown as a 2-column grid that
+            doesn't require scrolling (5 staff fit without overflow). The
+            confirm step is sticky at the bottom so it's always visible even
+            if the list were to scroll. Mac users often miss scrollbars since
+            they auto-hide, so the layout avoids scroll entirely.
+            §If the email is linked to a payment, the workflow continues with
+            the delegate on the payment side — the email stays in the shared
+            pool (visible to all assignees) until it's marked Resolved. */}
+        <div className="relative">
+          <Button size="sm" variant="outline" className="text-[11px] h-7 w-full" onClick={()=>{ setAssignOpen(o=>!o); setConfirmAssign(null); }} title="Assign this email to a staff member">
+            <UserIcon className="w-3 h-3 mr-1"/> {email.assignee ? `Reassign (${email.assignee})` : 'Assign to Staff'}
+            {email.linkedTxnId && <span className="ml-1 text-[9px] text-emerald-700">· linked to payment — workflow continues</span>}
+          </Button>
+          {assignOpen && (
+            <div className="absolute left-0 right-0 top-full mt-1 z-50 border rounded-md bg-white shadow-lg">
+              {/* §Header row — explains the assignment + linked-payment workflow */}
+              <div className="text-[10px] text-muted-foreground px-2 py-1 border-b bg-muted/30">
+                {email.linkedTxnId
+                  ? <>Email is linked to payment <span className="font-mono text-foreground">{email.linkedTxnId}</span>. Assigning a delegate here continues the workflow on the payment side — the email stays in the shared pool.</>
+                  : <>Select a staff member to assign this email to. They will see it in their personal queue.</>}
+              </div>
+              {/* §Staff grid — 2 columns so all 5 staff are visible without scrolling.
+                  This avoids the Mac-hidden-scrollbar issue. */}
+              <div className="grid grid-cols-2 gap-px bg-muted/20 p-px">
+                {email.assignee && (
+                  <button onClick={()=>{ onAssign(''); setAssignOpen(false); setConfirmAssign(null); }} className="col-span-2 text-left px-2 py-1 hover:bg-muted/30 text-[11px] text-muted-foreground bg-muted/10 border-b border-muted/30">— Unassign —</button>
+                )}
+                {staffList.map(s => (
+                  <button
+                    key={s.id}
+                    onClick={()=>setConfirmAssign(s.name)}
+                    className={`text-left px-2 py-1.5 hover:bg-muted/30 text-[11px] transition-colors ${confirmAssign === s.name ? 'bg-blue-50 ring-2 ring-blue-300' : 'bg-white'}`}
+                  >
+                    <div className="font-medium">{s.name}</div>
+                    <div className="text-[10px] text-muted-foreground">{s.role}</div>
+                  </button>
+                ))}
+              </div>
+              {/* §Sticky confirm section — always visible at the bottom of the popup */}
+              {confirmAssign ? (
+                <div className="border-t bg-blue-50/60 p-2 space-y-1.5 sticky bottom-0">
+                  <div className="text-[10px] text-blue-800 px-1">Confirm assignment to <strong className="text-foreground">{confirmAssign}</strong>?</div>
+                  <Button size="sm" className="text-[11px] h-7 w-full bg-blue-600 hover:bg-blue-700 text-white" onClick={()=>{
+                    onAssign(confirmAssign);
+                    setAssignOpen(false);
+                    setConfirmAssign(null);
+                  }}>
+                    <svg className="w-3 h-3 mr-1" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>
+                    Confirm assign to: {confirmAssign}
+                  </Button>
+                  <Button size="sm" variant="outline" className="text-[11px] h-7 w-full" onClick={()=>setConfirmAssign(null)}>Cancel</Button>
+                </div>
+              ) : (
+                <div className="border-t bg-muted/30 px-2 py-1.5 text-[10px] text-muted-foreground sticky bottom-0">
+                  Click a staff member above to select them, then click "Confirm assign".
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+
+        <div className="border rounded p-2 bg-gray-50/40 text-[11px] whitespace-pre-wrap">{email.body}</div>
+
+        {/* Attachments */}
+        {email.attachments && email.attachments.length > 0 && (
+          <div className="border rounded p-2 bg-white space-y-1">
+            <div className="text-[10px] text-muted-foreground font-semibold uppercase tracking-wide flex items-center gap-1.5"><PaperclipIcon className="w-3 h-3"/> Attachments ({email.attachments.length})</div>
+            {email.attachments.map(a => (
+              <div key={a.name} className="flex items-center justify-between text-[11px] border rounded px-2 py-1 bg-muted/10">
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <FileTextIcon className="w-3 h-3 text-blue-600 flex-shrink-0"/>
+                  <span className="truncate">{a.name}</span>
+                  <span className="text-muted-foreground text-[10px]">({a.size})</span>
+                </div>
+                <Button size="sm" variant="ghost" className="text-[10px] h-6 px-1.5 flex-shrink-0" title="Download (mock)"><DownloadIcon className="w-3 h-3"/></Button>
+              </div>
+            ))}
+          </div>
+        )}
+
+        {/* §Auto-suggest matching transactions */}
+        {suggestions.length > 0 && !email.linkedTxnId && (
+          <div className="border rounded p-2 bg-blue-50/40 border-blue-200 space-y-1.5">
+            <div className="text-[10px] text-blue-800 font-semibold flex items-center gap-1.5"><SparklineIcon className="w-3 h-3"/> Suggested Transactions (auto-matched)</div>
+            {suggestions.map(d => (
+              <div key={d.id} className="flex items-center justify-between border rounded bg-white px-2 py-1 text-[11px]">
+                <div className="min-w-0">
+                  <div className="font-mono text-[10px]">{d.id}</div>
+                  <div className="truncate">{d.donor} · RM {d.amount.toLocaleString()} · {d.date}</div>
+                </div>
+                <Button size="sm" className="text-[10px] h-6 flex-shrink-0" onClick={()=>onLink(d.id)} title="Link this email to this transaction">
+                  <LinkIcon className="w-2.5 h-2.5 mr-0.5"/> Link
+                </Button>
+              </div>
+            ))}
+          </div>
+        )}
+
+        {linkedTxn && (
+          <div className="border rounded p-2 bg-emerald-50/40 border-emerald-200 text-[11px]">
+            <div className="text-[10px] text-emerald-800 font-semibold mb-0.5 flex items-center gap-1.5"><LinkIcon className="w-3 h-3"/> Linked Transaction</div>
+            <div className="font-mono text-[10px]">{linkedTxn.id}</div>
+            <div>{linkedTxn.donor} · RM {linkedTxn.amount.toLocaleString()} · {linkedTxn.date}</div>
+            <div className="text-muted-foreground">{linkedTxn.category} · {linkedTxn.campaign}</div>
+          </div>
+        )}
+
+        {/* Action buttons: Reply, Forward, Pick Up, Resolve.
+            §The "Link to Transaction" button has been removed — linking is
+            now done via (a) the auto-suggest Link buttons above for matching
+            txns, or (b) clicking the expanded transaction row in the Task
+            Management tab (mock drag-drop). */}
+        <div className="flex gap-1.5 flex-wrap">
+          <Button size="sm" variant="outline" className="text-[11px] h-7" onClick={()=>{ setReplyOpen(o=>!o); setForwardOpen(false); }} title="Reply to this email (inline)">
+            <ReplyIcon className="w-3 h-3 mr-0.5"/> Reply
+          </Button>
+          <Button size="sm" variant="outline" className="text-[11px] h-7" onClick={()=>{ setForwardOpen(o=>!o); setReplyOpen(false); }} title="Forward this email to a colleague">
+            <ForwardIcon className="w-3 h-3 mr-0.5"/> Forward
+          </Button>
+          {!email.pickedUpBy && (
+            <Button size="sm" className="text-[11px] h-7 bg-blue-600 hover:bg-blue-700 text-white" onClick={onPickUp} title="Pick up this email from the shared pool">
+              <UserIcon className="w-3 h-3 mr-0.5"/> Pick Up
+            </Button>
+          )}
+        </div>
+
+        {/* §Linking hint — shown when no txn is linked yet, guiding the user
+            to either use the suggested matches above OR switch to Task
+            Management and click an expanded transaction row (mock drag-drop). */}
+        {!email.linkedTxnId && (
+          <div className="border rounded-md p-1.5 bg-blue-50/50 border-blue-200 text-[10px] text-blue-800 flex items-start gap-1.5">
+            <InfoIcon className="w-3 h-3 mt-0.5 flex-shrink-0"/>
+            <span><strong>To link this email to a transaction:</strong> use the suggested matches above, or switch to <em>Task Management</em> and click an expanded transaction row. (Mock drag-drop.)</span>
+          </div>
+        )}
+
+        {/* §Reply form — includes a "Generate standard reply" button that
+            auto-fills the textarea with a context-aware templated reply.
+            Templates are chosen based on email subject keywords: payment
+            confirmation, donation receipt, refund request, general inquiry. */}
+        {replyOpen && (
+          <div className="border rounded p-2 bg-blue-50/40 space-y-1.5">
+            <div className="text-[11px] font-semibold flex items-center gap-1.5"><ReplyIcon className="w-3 h-3"/> Reply to {email.from}</div>
+            {/* §Generate Reply — context-aware template button row.
+                Shows a few template chips that the user can pick from. */}
+            <div className="border rounded-md p-1.5 bg-white space-y-1">
+              <div className="text-[10px] text-muted-foreground flex items-center gap-1.5">
+                <SparklineIcon className="w-3 h-3"/>
+                <span><strong>Generate standard reply</strong> — pick a template based on email context (auto-fills the textarea; you can edit before sending):</span>
+              </div>
+              <div className="flex flex-wrap gap-1">
+                {(() => {
+                  /* §Context-aware template chips — pick the most relevant
+                     templates based on the email subject + body keywords. */
+                  const ctx = `${email.subject} ${email.body}`.toLowerCase();
+                  const isPayment = ctx.includes('payment') || ctx.includes('transfer') || ctx.includes('bank');
+                  const isReceipt = ctx.includes('receipt') || ctx.includes('tax');
+                  const isRefund = ctx.includes('refund') || ctx.includes('return');
+                  const isStatus = ctx.includes('status') || ctx.includes('where') || ctx.includes('when');
+                  const isThanks = ctx.includes('thank') || ctx.includes('appreciate');
+                  const templates: { id: string; label: string; body: string }[] = [
+                    {
+                      id: 'ack',
+                      label: 'Acknowledge + Investigate',
+                      body: `Dear ${email.fromName ?? email.from.split('@')[0]},\n\nThank you for contacting UTP Donations. We have received your email regarding "${email.subject}" and are looking into it.\n\nOur team will respond with a detailed update within 1-2 business days. If you have any additional information to share in the meantime, please reply to this email.\n\nWarm regards,\nUTP Donations Team\nUniversiti Teknologi PETRONAS`,
+                    },
+                    {
+                      id: 'payment',
+                      label: 'Payment Confirmation',
+                      body: `Dear ${email.fromName ?? email.from.split('@')[0]},\n\nThank you for your generous donation to UTP. We can confirm that your payment has been received and is currently being processed.\n\nDonor: ${email.fromName ?? email.from}\nReference: ${email.linkedTxnId ?? 'Pending verification'}\n\nA formal receipt will be issued once verification is complete. Please do not hesitate to contact us if you have any questions.\n\nWarm regards,\nUTP Donations Team`,
+                    },
+                    {
+                      id: 'receipt',
+                      label: 'Receipt Issued',
+                      body: `Dear ${email.fromName ?? email.from.split('@')[0]},\n\nThank you for your donation. We are pleased to inform you that your tax-deductible receipt has been issued and is attached to this email.\n\nIf you have not received the attachment, please check your spam folder or contact us directly.\n\nWarm regards,\nUTP Donations Team`,
+                    },
+                    {
+                      id: 'refund',
+                      label: 'Refund Update',
+                      body: `Dear ${email.fromName ?? email.from.split('@')[0]},\n\nThank you for your refund request. We have acknowledged your request and escalated it for Manager authorisation.\n\nRefunds typically take 5-7 business days to process once authorised. We will send a confirmation email once the refund has been initiated by our Finance team.\n\nWarm regards,\nUTP Donations Team`,
+                    },
+                    {
+                      id: 'status',
+                      label: 'Status Update',
+                      body: `Dear ${email.fromName ?? email.from.split('@')[0]},\n\nThank you for reaching out. We have reviewed the status of your enquiry regarding "${email.subject}".\n\nYour case is currently in progress and we will provide a detailed response shortly. Please feel free to reply with any additional context that may help us resolve your enquiry faster.\n\nWarm regards,\nUTP Donations Team`,
+                    },
+                    {
+                      id: 'thanks',
+                      label: 'Thank-You Note',
+                      body: `Dear ${email.fromName ?? email.from.split('@')[0]},\n\nOn behalf of Universiti Teknologi PETRONAS, thank you for your kind email and continued support. Your generosity helps us advance education, research, and student welfare.\n\nIf there is anything we can assist you with, please do not hesitate to reach out.\n\nWarm regards,\nUTP Donations Team`,
+                    },
+                  ];
+                  /* §Sort the most relevant templates to the front */
+                  const order: string[] = [];
+                  if (isRefund) order.push('refund');
+                  if (isPayment) order.push('payment');
+                  if (isReceipt) order.push('receipt');
+                  if (isStatus) order.push('status');
+                  if (isThanks) order.push('thanks');
+                  order.push('ack');
+                  const sorted = Array.from(new Set([...order, ...templates.map(t=>t.id)]))
+                    .map(id => templates.find(t => t.id === id)!)
+                    .filter(Boolean);
+                  return sorted.map(t => (
+                    <button
+                      key={t.id}
+                      type="button"
+                      onClick={()=>setReplyText(t.body)}
+                      className="text-[10px] px-2 py-1 border border-blue-300 bg-blue-50/60 text-blue-700 rounded hover:bg-blue-100 inline-flex items-center gap-1"
+                      title={`Insert template: ${t.label}`}
+                    >
+                      <SparklineIcon className="w-2.5 h-2.5"/>
+                      {t.label}
+                    </button>
+                  ));
+                })()}
+              </div>
+              <p className="text-[9px] text-muted-foreground">Tip: templates are auto-suggested based on email keywords. Edit the generated text before sending.</p>
+            </div>
+            <Textarea value={replyText} onChange={e=>setReplyText(e.target.value)} className="text-[11px] min-h-[80px]" placeholder="Type your reply or click a template above to auto-fill..." disabled={false}/>
+            <div className="flex gap-1.5">
+              <Button size="sm" variant="outline" className="text-[11px] h-7 flex-1" onClick={()=>{ setReplyOpen(false); setReplyText(''); }}>Cancel</Button>
+              <Button size="sm" className="text-[11px] h-7 flex-1 bg-blue-600 hover:bg-blue-700 text-white" disabled={!replyText.trim()} onClick={()=>{ onReply(replyText); setReplyOpen(false); setReplyText(''); }}>
+                <SendIcon className="w-3 h-3 mr-0.5"/> Send Reply
+              </Button>
+            </div>
+          </div>
+        )}
+
+        {/* Forward form */}
+        {forwardOpen && (
+          <div className="border rounded p-2 bg-purple-50/40 space-y-1.5">
+            <div className="text-[11px] font-semibold flex items-center gap-1.5"><ForwardIcon className="w-3 h-3"/> Forward email</div>
+            <Input type="text" value={forwardTo} onChange={e=>setForwardTo(e.target.value)} placeholder="Recipient email..." className="h-7 text-[11px]"/>
+            <div className="flex gap-1.5">
+              <Button size="sm" variant="outline" className="text-[11px] h-7 flex-1" onClick={()=>{ setForwardOpen(false); setForwardTo(''); }}>Cancel</Button>
+              <Button size="sm" className="text-[11px] h-7 flex-1 bg-purple-600 hover:bg-purple-700 text-white" disabled={!forwardTo.trim()} onClick={()=>{ onForward(forwardTo); setForwardOpen(false); setForwardTo(''); }}>
+                <SendIcon className="w-3 h-3 mr-0.5"/> Forward
+              </Button>
+            </div>
+          </div>
+        )}
+
+        {/* Internal notes section */}
+        <div className="border rounded p-2 bg-amber-50/40 space-y-1.5">
+          <div className="text-[11px] font-semibold flex items-center gap-1.5"><FileTextIcon className="w-3 h-3"/> Internal Notes (staff only)</div>
+          {(email.notes ?? []).length === 0 ? (
+            <p className="text-[10px] text-muted-foreground">No internal notes yet.</p>
+          ) : (
+            <div className="space-y-1 max-h-32 overflow-y-auto">
+              {(email.notes ?? []).map(n => (
+                <div key={n.id} className="border rounded bg-white px-2 py-1 text-[11px]">
+                  <div className="flex items-center justify-between gap-1">
+                    <span className="font-medium text-[10px]">{n.author}</span>
+                    <button onClick={()=>deleteNote(n.id)} title="Delete note" className="text-muted-foreground hover:text-red-600"><CloseIcon className="w-2.5 h-2.5"/></button>
+                  </div>
+                  <div className="text-[10px] text-muted-foreground font-mono">{n.ts}</div>
+                  <div className="mt-0.5">{n.text}</div>
+                </div>
+              ))}
+            </div>
+          )}
+          <Textarea value={noteText} onChange={e=>setNoteText(e.target.value)} className="text-[11px] min-h-[40px]" placeholder="Add an internal note (visible to staff only)..."/>
+          <Button size="sm" variant="outline" className="text-[11px] h-7 w-full" onClick={addNote} disabled={!noteText.trim()}>
+            <PlusIcon className="w-3 h-3 mr-0.5"/> Add Note
+          </Button>
+        </div>
+
+        {/* Audit trail */}
+        <div className="border rounded p-2 bg-gray-50/40 space-y-1">
+          <div className="text-[11px] font-semibold flex items-center gap-1.5"><FileTextIcon className="w-3 h-3"/> Audit Trail</div>
+          {(email.audit ?? []).length === 0 ? (
+            <p className="text-[10px] text-muted-foreground">No audit entries.</p>
+          ) : (
+            <div className="space-y-0.5 text-[10px]">
+              {(email.audit ?? []).map((a, i) => (
+                <div key={i} className="flex items-center gap-1.5">
+                  <span className="font-mono text-muted-foreground">{a.ts}</span>
+                  <span>·</span>
+                  <span className="font-medium">{a.by}</span>
+                  <span>·</span>
+                  <span>{a.action}</span>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+
+        <div className="flex gap-1.5">
+          {email.status !== 'Resolved' ? (
+            <Button size="sm" variant="outline" className="text-[11px] h-7 flex-1" onClick={onMarkResolved} title="Mark this email as resolved">
+              <CheckIcon className="w-3 h-3 mr-1"/> Resolve
+            </Button>
+          ) : (
+            <Button size="sm" variant="outline" className="text-[11px] h-7 flex-1" onClick={onMarkUnresolved} title="Reopen this email as In Progress">
+              <ReplyIcon className="w-3 h-3 mr-1"/> Reopen
+            </Button>
+          )}
+        </div>
+        <p className="text-[10px] text-muted-foreground text-center">Pool is shared — any {role} can pick up this email.</p>
+      </CardContent>
+    </Card>
+  );
 }
 
-const SAMPLE_LIVE_TXNS: LiveTransaction[] = [
-  { id:'live-001', sessionId:'SES-2026-001', donor:'Guest (anonymous)', isAlumni:false, stage:'amount_selected', amount:5000, category:'Scholarships', campaign:'Digital Futures Scholarship', startedAt:'09:42:15', lastActivity:'12 seconds ago', secondsIdle:12, serverStatus:'Online', needsNudge:false, chatbotOffered:false, chatbotAccepted:false, assisted:false, donationAcquired:false, receiptIssued:false },
-  { id:'live-002', sessionId:'SES-2026-002', donor:'Alumni: Aishah Karim', isAlumni:true, stage:'details_entered', amount:2000, category:'Library', campaign:'Library Digital Transformation', startedAt:'09:38:42', lastActivity:'45 seconds ago', secondsIdle:45, serverStatus:'Online', needsNudge:false, chatbotOffered:false, chatbotAccepted:false, assisted:false, donationAcquired:false, receiptIssued:false },
-  { id:'live-003', sessionId:'SES-2026-003', donor:'Guest (anonymous)', isAlumni:false, stage:'payment_pending', amount:1500, category:'Student Affairs', campaign:'Cultural Diversity Festival Fund', startedAt:'09:31:08', lastActivity:'2 minutes ago', secondsIdle:120, serverStatus:'Degraded', needsNudge:true, chatbotOffered:false, chatbotAccepted:false, assisted:false, donationAcquired:false, receiptIssued:false },
-  { id:'live-004', sessionId:'SES-2026-004', donor:'Alumni: Yusuf Ahmad', isAlumni:true, stage:'payment_processing', amount:50000, category:'Endowed Chairs', campaign:'Endowed Chair in AI & Data Science', startedAt:'09:25:33', lastActivity:'8 seconds ago', secondsIdle:8, serverStatus:'Online', needsNudge:false, chatbotOffered:false, chatbotAccepted:false, assisted:false, donationAcquired:false, receiptIssued:false },
-  { id:'live-005', sessionId:'SES-2026-005', donor:'Guest (anonymous)', isAlumni:false, stage:'browsing', startedAt:'09:15:00', lastActivity:'5 minutes ago', secondsIdle:300, serverStatus:'Online', needsNudge:true, chatbotOffered:true, chatbotAccepted:false, assisted:false, donationAcquired:false, receiptIssued:false },
-  { id:'live-006', sessionId:'SES-2026-006', donor:'Alumni: Lim Wei Ming', isAlumni:true, stage:'abandoned', amount:1000, category:'Student Affairs', campaign:'Student Wellness & Counselling Fund', startedAt:'09:05:22', lastActivity:'12 minutes ago', secondsIdle:720, serverStatus:'Online', needsNudge:true, chatbotOffered:true, chatbotAccepted:true, assisted:true, donationAcquired:false, receiptIssued:false, delegatedTo:'Sara Ahmad' },
-  { id:'live-007', sessionId:'SES-2026-007', donor:'Guest (anonymous)', isAlumni:false, stage:'completed', amount:25000, category:'Research', campaign:'Carbon Capture Research Initiative', startedAt:'08:58:11', lastActivity:'completed 4 minutes ago', secondsIdle:240, serverStatus:'Online', needsNudge:false, chatbotOffered:false, chatbotAccepted:false, assisted:false, donationAcquired:true, receiptIssued:true },
-  { id:'live-008', sessionId:'SES-2026-008', donor:'Guest (anonymous)', isAlumni:false, stage:'failed', amount:3000, category:'Grants', campaign:'Women in STEM Travel Grant', startedAt:'08:52:45', lastActivity:'failed 6 minutes ago', secondsIdle:360, serverStatus:'Degraded', needsNudge:true, chatbotOffered:true, chatbotAccepted:false, assisted:false, donationAcquired:false, receiptIssued:false },
-];
+/* ============================================================ */
+/* FUNDRAISING MAIL PANEL — full email inbox/pool tab           */
+/* (Change 7)                                                   */
+/* ============================================================ */
 
-function liveStageBadge(stage: LiveTransaction['stage']) {
-  const map = {
+/* §Auto-categorise an email based on subject + body keywords.
+   Categories match the donation categories so emails can be tagged
+   using the same taxonomy as the ledger. Returns 'Uncategorised' if
+   no keywords match. */
+function autoCategorizeEmail(subject: string, body: string): string {
+  const txt = `${subject} ${body}`.toLowerCase();
+  const rules: { cat: string; keywords: string[] }[] = [
+    { cat: 'Scholarships',     keywords: ['scholarship', 'merit', 'underprivileged', 'student scholarship'] },
+    { cat: 'Academic Programs', keywords: ['academic', 'faculty', 'curriculum', 'adjunct', 'lecturer', 'petroleum engineering'] },
+    { cat: 'Endowed Chairs',   keywords: ['endowed chair', 'chair in', 'chairholder'] },
+    { cat: 'Research',         keywords: ['research', 'carbon capture', 'hydrogen', 'pilot plant', 'symposium'] },
+    { cat: 'Student Affairs',  keywords: ['student wellness', 'counselling', 'cultural diversity', 'stem outreach', 'festival'] },
+    { cat: 'Grants',           keywords: ['grant', 'travel grant', 'women in stem', 'seed grant'] },
+    { cat: 'Library',          keywords: ['library', 'archives', 'digitisation', 'modernisation'] },
+    { cat: 'Capital Projects', keywords: ['capital', 'laboratory building', 'refurbishment', 'facilities'] },
+    { cat: 'Zakat',            keywords: ['zakat', 'asnaf', 'fitrah', 'tithes', 'amanah zakat', 'tazu'] },
+  ];
+  for (const r of rules) {
+    if (r.keywords.some(k => txt.includes(k))) return r.cat;
+  }
+  /* §Special tags — refund, tax receipt, payment */
+  if (txt.includes('refund')) return 'Refund Request';
+  if (txt.includes('tax receipt') || txt.includes('tax exemption') || txt.includes('receipt')) return 'Tax Receipt';
+  if (txt.includes('payment') || txt.includes('gateway') || txt.includes('bank transfer')) return 'Payment Issue';
+  if (txt.includes('sponsorship') || txt.includes('corporate')) return 'Sponsorship';
+  return 'Uncategorised';
+}
+
+function FundraisingMailPanel({
+  emails, onOpen, role, onToggleRead, onToggleFollowUp, splitMode, onImportOutlook,
+  onStatusChange, onAssign, onResolve, onMarkUnresolved, onUpdateNotes, onOpenWorkflowManager,
+  staffList, donations,
+}: {
+  emails: Email[];
+  onOpen: (email: Email) => void;
+  role: Role;
+  onToggleRead: (emailId: string) => void;
+  onToggleFollowUp: (emailId: string) => void;
+  splitMode?: boolean;
+  onImportOutlook?: () => void;
+  /* §Inline email management — per user spec: "add the email status,
+     delegate, link suggestion, notes all in the expanded email read
+     view with all this in the interface." */
+  onStatusChange?: (emailId: string, status: MailStatus) => void;
+  onAssign?: (emailId: string, staffName: string) => void;
+  onResolve?: (emailId: string) => void;
+  onMarkUnresolved?: (emailId: string) => void;
+  onUpdateNotes?: (emailId: string, notes: EmailNote[]) => void;
+  onOpenWorkflowManager?: () => void;
+  staffList?: { id: string; name: string; role: string }[];
+  donations?: Donation[];
+}) {
+  const [statusFilter, setStatusFilter] = useState<'all' | MailStatus>('all');
+  const [search, setSearch] = useState('');
+  const [campaignFilter, setCampaignFilter] = useState('all');
+  /* §Category filter — lets the user filter emails by auto-detected
+     category (tagged email by category). Mirrors the donation category
+     taxonomy. */
+  const [categoryFilter, setCategoryFilter] = useState<string>('all');
+  /* §Inline-expansion state — when an email row is clicked, it expands
+     inline (not in a modal popup) showing the full email content +
+     action buttons. Per user spec: "The mailbox is not expand still
+     modal pop up." */
+  const [expandedEmailId, setExpandedEmailId] = useState<string | null>(null);
+  /* §Inline delegate dropdown state — per email. Tracks which email's
+     assign dropdown is open + the selected staff for confirmation. */
+  const [assignDropdownEmailId, setAssignDropdownEmailId] = useState<string | null>(null);
+  const [confirmAssignName, setConfirmAssignName] = useState<string | null>(null);
+  /* §Inline notes text — per email. Tracks the note textarea content
+     for the currently-selected email. */
+  const [noteText, setNoteText] = useState('');
+
+  /* §Compute auto-categorised category for each email (memoised by
+     computing once per render — cheap since the email list is small). */
+  const emailsWithCategory = emails.map(e => ({
+    ...e,
+    category: e.category ?? autoCategorizeEmail(e.subject, e.body),
+  }));
+
+  const campaigns = Array.from(new Set(emailsWithCategory.flatMap(e => {
+    const m = e.body.match(/(?:to the|to)\s+([^\.]+?)(?:\s+(?:campaign|fund)|\.|$)/i);
+    return m ? [m[1]] : [];
+  })));
+  const categories = Array.from(new Set(emailsWithCategory.map(e => e.category ?? 'Uncategorised'))).sort();
+
+  const filtered = emailsWithCategory.filter(e => {
+    if (statusFilter !== 'all' && e.status !== statusFilter) return false;
+    if (search) {
+      const q = search.toLowerCase();
+      const hay = `${e.from} ${e.fromName ?? ''} ${e.subject} ${e.body}`.toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    if (campaignFilter !== 'all' && !e.body.toLowerCase().includes(campaignFilter.toLowerCase())) return false;
+    if (categoryFilter !== 'all' && e.category !== categoryFilter) return false;
+    return true;
+  });
+  const counts = {
+    New: emails.filter(e=>e.status==='New').length,
+    'In Progress': emails.filter(e=>e.status==='In Progress').length,
+    Linked: emails.filter(e=>e.status==='Linked').length,
+    Resolved: emails.filter(e=>e.status==='Resolved').length,
+  };
+  /* §Category counts — how many emails in each category. */
+  const categoryCounts: Record<string, number> = {};
+  emailsWithCategory.forEach(e => {
+    const c = e.category ?? 'Uncategorised';
+    categoryCounts[c] = (categoryCounts[c] ?? 0) + 1;
+  });
+
+  /* §Mobile detection — if the screen is narrow, render only the
+     essential elements (status filter chips, search, subject + sender).
+     The user spec says: "if user is on mobile suggest the least amount
+     of details to be shown or suggest user to push screen horizontally."
+     For wireframe simplicity, we detect via window.matchMedia. */
+  const [isMobile, setIsMobile] = useState(false);
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const mq = window.matchMedia('(max-width: 640px)');
+    const onChange = () => setIsMobile(mq.matches);
+    onChange();
+    mq.addEventListener('change', onChange);
+    return () => mq.removeEventListener('change', onChange);
+  }, []);
+
+  const statusBookmarks: { id: 'all' | MailStatus; label: string; count: number; color: string }[] = [
+    { id: 'all',         label: 'All',         count: emails.length,       color: 'gray' },
+    { id: 'New',         label: 'New',         count: counts.New,         color: 'blue' },
+    { id: 'In Progress', label: 'In Progress', count: counts['In Progress'], color: 'amber' },
+    { id: 'Linked',      label: 'Linked',      count: counts.Linked,      color: 'emerald' },
+    { id: 'Resolved',    label: 'Resolved',    count: counts.Resolved,    color: 'gray' },
+  ];
+  const bookmarkColors: Record<string, string> = {
+    gray: 'border-gray-300 bg-white text-gray-700 hover:bg-gray-50',
+    blue: 'border-blue-300 bg-blue-50 text-blue-700 hover:bg-blue-100',
+    amber: 'border-amber-300 bg-amber-50 text-amber-700 hover:bg-amber-100',
+    emerald: 'border-emerald-300 bg-emerald-50 text-emerald-700 hover:bg-emerald-100',
+  };
+  const bookmarkActiveColors: Record<string, string> = {
+    gray: 'bg-gray-700 border-gray-700 text-white',
+    blue: 'bg-blue-600 border-blue-600 text-white',
+    amber: 'bg-amber-600 border-amber-600 text-white',
+    emerald: 'bg-emerald-600 border-emerald-600 text-white',
+  };
+
+  return (
+    <Card className="border-dashed">
+      <CardHeader className="pb-2">
+        <div className="flex items-start justify-between gap-2 flex-wrap">
+          <div>
+            <CardTitle className="text-sm flex items-center gap-1.5"><InboxIcon className="w-4 h-4"/> Fundraising Mail — Shared Inbox</CardTitle>
+            <p className="text-[11px] text-muted-foreground">Donor emails awaiting action. Any {role} can pick up an email from this pool. Click an email to expand inline.</p>
+          </div>
+        </div>
+
+        {/* §Mobile hint — show the user a banner if they're on mobile. */}
+        {isMobile && (
+          <div className="mt-2 bg-amber-50 border border-amber-300 rounded px-2 py-1.5 text-[10px] text-amber-800 flex items-start gap-1.5">
+            <AlertTriangleIcon className="w-3 h-3 mt-0.5 flex-shrink-0"/>
+            <span><strong>Mobile view.</strong> Showing minimal details. For the full donor email preview + audit trail, rotate your device to landscape or use a desktop screen.</span>
+          </div>
+        )}
+
+        {/* §Status filter pills — horizontal, at the top. Per user spec:
+            "the left horizontal category filter move it back to top button."
+            The vertical bookmark sidebar has been removed; status filter
+            is now horizontal pills in the toolbar. */}
+        <div className="flex items-center gap-1.5 flex-wrap mt-2">
+          {statusBookmarks.map(s => {
+            const isActive = statusFilter === s.id;
+            return (
+              <button
+                key={s.id}
+                onClick={()=>setStatusFilter(s.id)}
+                className={`px-2 py-1 text-[11px] rounded border transition-colors ${isActive ? bookmarkActiveColors[s.color] : bookmarkColors[s.color]}`}
+                title={`${s.label} — ${s.count} email(s)`}
+              >
+                {s.label} <Badge variant="secondary" className={`ml-1 text-[10px] border-0 ${isActive ? 'bg-white/20 text-white' : 'bg-muted'}`}>{s.count}</Badge>
+              </button>
+            );
+          })}
+        </div>
+
+        <div className="flex items-center gap-2 mt-2 flex-wrap">
+          <div className="relative flex-1 min-w-[160px]">
+            <SearchIcon className="w-3.5 h-3.5 text-muted-foreground absolute left-2 top-1.5"/>
+            <Input type="text" value={search} onChange={e=>setSearch(e.target.value)} placeholder="Search sender, subject, body..." className="h-7 text-[11px] pl-7"/>
+          </div>
+          {campaigns.length > 0 && (
+            <select value={campaignFilter} onChange={e=>setCampaignFilter(e.target.value)} className="h-7 text-[11px] border rounded-md px-2 bg-white" title="Filter by campaign">
+              <option value="all">All Campaigns</option>
+              {campaigns.map(c => <option key={c} value={c}>{c}</option>)}
+            </select>
+          )}
+          {/* §Category filter — auto-detected from email subject + body
+              keywords. Lets the user filter by tagged category, which
+              mirrors the donation ledger taxonomy (Scholarships,
+              Research, Zakat, etc.). */}
+          <select value={categoryFilter} onChange={e=>setCategoryFilter(e.target.value)} className="h-7 text-[11px] border rounded-md px-2 bg-white" title="Filter by auto-detected category">
+            <option value="all">All Categories</option>
+            {categories.map(c => <option key={c} value={c}>{c} ({categoryCounts[c] ?? 0})</option>)}
+          </select>
+          {/* §Import from Outlook (mock) — adds a mock email to the inbox. */}
+          {onImportOutlook && (
+            <Button size="sm" variant="outline" className="text-[11px] h-7 border-blue-400 text-blue-700 bg-blue-50/60 hover:bg-blue-100" onClick={onImportOutlook} title="Import an email from Outlook (mock — adds a sample email to the inbox)">
+              <svg className="w-3 h-3 mr-1" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+              Import from Outlook
+            </Button>
+          )}
+        </div>
+      </CardHeader>
+      <CardContent className="p-0 border-t">
+        {/* §Split view — email list on the LEFT, email read view on the RIGHT.
+            §Per user spec: "Make it similar to the Split View email read in task management"
+            — clicking an email shows the full read view on the right side (not a modal
+            popup, not inline expansion). Both panels are page-height. */}
+        <div className="flex">
+          {/* §Email list — LEFT half of the split view. */}
+          <div className="w-1/2 border-r min-w-0 flex flex-col" style={{ maxHeight: splitMode ? '55vh' : 'calc(100vh - 280px)', overflowY: 'auto' }}>
+              {filtered.length === 0 ? (
+                <div className="p-4 text-center text-[11px] text-muted-foreground">No emails in this view.</div>
+              ) : (
+                <div className="divide-y">
+                  {filtered.map(e => {
+                    const isExpanded = expandedEmailId === e.id;
+                    return (
+                      <div
+                        key={e.id}
+                        className={`text-left py-2 hover:bg-muted/20 flex items-stretch gap-0 cursor-pointer ${!e.read ? 'bg-blue-50/30' : ''} ${isExpanded ? 'bg-blue-50/60 border-l-4 border-l-blue-500' : ''}`}
+                        onClick={()=>setExpandedEmailId(isExpanded ? null : e.id)}
+                        title={isExpanded ? 'Click to collapse email' : 'Click to view email on the right'}
+                      >
+                        {/* §Left-side vertical tags — status + category. */}
+                        <div className="flex items-stretch flex-shrink-0">
+                          <div
+                            className={`flex items-center justify-center px-1.5 text-[9px] font-semibold border-r-2 ${MAIL_STATUS_STYLES[e.status]} ${isExpanded ? 'border-r-blue-500' : ''}`}
+                            style={{ writingMode: 'vertical-rl', textOrientation: 'mixed', minHeight: '64px', letterSpacing: '0.05em' }}
+                            title={`Status: ${e.status}`}
+                          >
+                            {e.status}
+                          </div>
+                          {e.category && e.category !== 'Uncategorised' && (
+                            <div
+                              className="flex items-center justify-center px-1.5 text-[9px] font-semibold border-purple-300 bg-purple-50/60 text-purple-700 border-r-2"
+                              style={{ writingMode: 'vertical-rl', textOrientation: 'mixed', minHeight: '64px', letterSpacing: '0.05em' }}
+                              title={`Auto-tagged category: ${e.category}`}
+                            >
+                              {e.category}
+                            </div>
+                          )}
+                        </div>
+                        {/* §Email content — fills the rest of the row. */}
+                        <div className="flex-1 min-w-0 px-2.5 flex flex-col justify-center">
+                          <div className="flex items-center justify-between gap-2">
+                            <div className={`text-[11px] truncate ${!e.read ? 'font-bold' : 'font-medium'}`}>{e.fromName ?? e.from}</div>
+                            <div className="text-[10px] text-muted-foreground flex-shrink-0 font-mono">{e.date}</div>
+                          </div>
+                          <div className={`text-[11px] truncate ${!e.read ? 'font-bold' : 'font-medium'}`}>{e.subject}</div>
+                          {!isMobile && <div className="text-[10px] text-muted-foreground truncate">{e.body}</div>}
+                          <div className="flex items-center gap-1.5 mt-0.5 text-[9px] text-muted-foreground flex-wrap">
+                            {!isMobile && <><MailIcon className="w-2.5 h-2.5"/> <span className="font-mono">{e.from}</span></>}
+                            {e.pickedUpBy && <span>· picked up: {e.pickedUpBy}</span>}
+                            {e.linkedTxnId && <span className="text-emerald-700">· linked</span>}
+                            {e.attachments && e.attachments.length > 0 && <span className="inline-flex items-center gap-0.5"><PaperclipIcon className="w-2.5 h-2.5"/> {e.attachments.length}</span>}
+                            {e.followUp && <span className="text-amber-600 inline-flex items-center gap-0.5"><FlagIcon className="w-2.5 h-2.5"/> follow-up</span>}
+                            {e.hasReplied && <span className="text-blue-600">· replied</span>}
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-0.5 flex-shrink-0 pr-2" onClick={ev=>ev.stopPropagation()}>
+                          <button onClick={()=>onToggleRead(e.id)} title={e.read ? 'Mark unread' : 'Mark read'} className="text-muted-foreground hover:text-foreground p-1">
+                            {e.read ? <EyeOffIcon className="w-3 h-3"/> : <EyeIcon className="w-3 h-3"/>}
+                          </button>
+                          <button onClick={()=>onToggleFollowUp(e.id)} title={e.followUp ? 'Remove flag' : 'Flag for follow-up'} className={`p-1 ${e.followUp ? 'text-amber-600' : 'text-muted-foreground hover:text-amber-600'}`}>
+                            <FlagIcon className="w-3 h-3"/>
+                          </button>
+                        </div>
+                        {isExpanded
+                          ? <ChevronDownIcon className="w-3 h-3 text-blue-600 flex-shrink-0 mt-1"/>
+                          : <ChevronRightIcon className="w-3 h-3 text-muted-foreground flex-shrink-0 mt-1"/>}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
+            {/* §Email read view — RIGHT half of the split view. Shows the
+                full email content (subject, from, body, attachments,
+                action buttons) when an email is selected. */}
+            <div className="w-1/2 min-w-0 flex flex-col" style={{ maxHeight: splitMode ? '55vh' : 'calc(100vh - 280px)' }}>
+              {(() => {
+                const e = filtered.find(em => em.id === expandedEmailId) ?? (filtered.length > 0 ? filtered[0] : undefined);
+                if (!e) {
+                  return (
+                    <div className="flex-1 flex items-center justify-center text-[11px] text-muted-foreground p-4 text-center">
+                      <div>
+                        <MailIcon className="w-8 h-8 text-gray-300 mx-auto mb-2"/>
+                        <p>Select an email from the left to view it here.</p>
+                      </div>
+                    </div>
+                  );
+                }
+                return (
+                  <div className="flex-1 flex flex-col p-3 space-y-2 overflow-y-auto">
+                    {/* §Email header — subject + from + date + close button */}
+                    <div className="flex items-start justify-between gap-2 border-b pb-2">
+                      <div className="flex-1 min-w-0">
+                        <div className="text-[12px] font-semibold truncate">{e.subject}</div>
+                        <div className="text-[10px] text-muted-foreground mt-0.5 flex items-center gap-1.5 flex-wrap font-mono">
+                          <MailIcon className="w-3 h-3"/> {e.from}{e.fromName && <span className="text-foreground font-medium"> ({e.fromName})</span>}
+                          <span>·</span>
+                          <span>{e.date}</span>
+                        </div>
+                      </div>
+                      <button onClick={()=>setExpandedEmailId(null)} className="text-muted-foreground hover:text-foreground p-1 flex-shrink-0" title="Close email read view">
+                        <CloseIcon className="w-3.5 h-3.5"/>
+                      </button>
+                    </div>
+                    {/* §Email body */}
+                    <div className="border rounded p-2 bg-white text-[11px] whitespace-pre-wrap flex-1 min-h-0 overflow-y-auto">{e.body}</div>
+                    {/* §Attachments */}
+                    {e.attachments && e.attachments.length > 0 && (
+                      <div className="border rounded p-2 bg-white space-y-1 flex-shrink-0">
+                        <div className="text-[10px] text-muted-foreground font-semibold uppercase tracking-wide flex items-center gap-1.5"><PaperclipIcon className="w-3 h-3"/> Attachments ({e.attachments.length})</div>
+                        {e.attachments.map(a => (
+                          <div key={a.name} className="flex items-center justify-between text-[11px] border rounded px-2 py-1 bg-muted/10">
+                            <div className="flex items-center gap-1.5 min-w-0">
+                              <FileTextIcon className="w-3 h-3 text-blue-600 flex-shrink-0"/>
+                              <span className="truncate">{a.name}</span>
+                              <span className="text-muted-foreground text-[10px]">({a.size})</span>
+                            </div>
+                            <Button size="sm" variant="ghost" className="text-[10px] h-6 px-1.5 flex-shrink-0" title="Download (mock)"><DownloadIcon className="w-3 h-3"/></Button>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                    {/* §Action buttons — "Open Workflow Manager" replaces the
+                        old "Open in Side Panel" button. Per user spec:
+                        "open side panel button that opens the modal menu
+                        email view I don't need that just change button to
+                        open workflow manager." */}
+                    <div className="flex gap-1.5 flex-wrap flex-shrink-0">
+                      {onOpenWorkflowManager && (
+                        <Button size="sm" className="text-[11px] h-7 bg-blue-600 hover:bg-blue-700 text-white" onClick={onOpenWorkflowManager} title="Open the Task Management / Workflow Manager tab">
+                          <ArrowRightIcon className="w-3 h-3 mr-0.5"/> Open Workflow Manager
+                        </Button>
+                      )}
+                      <Button size="sm" variant="outline" className="text-[11px] h-7" onClick={()=>onToggleRead(e.id)} title={e.read ? 'Mark as unread' : 'Mark as read'}>
+                        {e.read ? <EyeOffIcon className="w-3 h-3 mr-0.5"/> : <EyeIcon className="w-3 h-3 mr-0.5"/>}
+                        {e.read ? 'Mark unread' : 'Mark read'}
+                      </Button>
+                      <Button size="sm" variant="outline" className="text-[11px] h-7" onClick={()=>onToggleFollowUp(e.id)} title={e.followUp ? 'Remove follow-up flag' : 'Flag for follow-up'}>
+                        <FlagIcon className="w-3 h-3 mr-0.5"/> {e.followUp ? 'Remove flag' : 'Flag'}
+                      </Button>
+                    </div>
+
+                    {/* §Email status changer — inline in the read view.
+                        Per user spec: "add the email status... in the
+                        expanded email read view." */}
+                    {onStatusChange && (
+                      <div className="flex items-center gap-1 text-[10px] flex-shrink-0">
+                        <span className="text-muted-foreground">Status:</span>
+                        {(['New', 'In Progress', 'Resolved'] as MailStatus[]).map((s, i) => (
+                          <Fragment key={s}>
+                            {i > 0 && <ChevronRightIcon className="w-2 h-2 text-muted-foreground"/>}
+                            <button onClick={()=>onStatusChange(e.id, s)} className={`px-1.5 py-0.5 rounded border text-[9px] ${e.status === s ? 'bg-gray-700 text-white border-gray-700' : 'border-gray-300 hover:bg-muted/50'}`}>{s}</button>
+                          </Fragment>
+                        ))}
+                      </div>
+                    )}
+
+                    {/* §Delegate / Assign to staff — standardized pattern
+                        (select → confirm → assign). Uses component-level
+                        state (assignDropdownEmailId + confirmAssignName).
+                        Per user spec: "standardise the delegate and assign
+                        to staff in fundraising mail and ledger." */}
+                    {onAssign && staffList && (
+                      <div className="relative flex-shrink-0">
+                        <Button size="sm" variant="outline" className="text-[11px] h-7 w-full" onClick={()=>{ setAssignDropdownEmailId(assignDropdownEmailId === e.id ? null : e.id); setConfirmAssignName(null); }} title="Assign this email to a staff member">
+                          <UserIcon className="w-3 h-3 mr-1"/> {e.assignee ? `Reassign (${e.assignee})` : 'Assign to Staff'}
+                          {e.linkedTxnId && <span className="ml-1 text-[9px] text-emerald-700">· linked to payment</span>}
+                        </Button>
+                        {assignDropdownEmailId === e.id && (
+                          <div className="absolute left-0 right-0 top-full mt-1 z-50 border rounded-md bg-white shadow-lg">
+                            <div className="text-[10px] text-muted-foreground px-2 py-1 border-b bg-muted/30">Select a staff member:</div>
+                            <div className="grid grid-cols-2 gap-px bg-muted/20 p-px">
+                              {e.assignee && (
+                                <button onClick={()=>{ onAssign(e.id, ''); setAssignDropdownEmailId(null); setConfirmAssignName(null); }} className="col-span-2 text-left px-2 py-1 hover:bg-muted/30 text-[11px] text-muted-foreground bg-muted/10 border-b">— Unassign —</button>
+                              )}
+                              {staffList.map(s => (
+                                <button key={s.id} onClick={()=>setConfirmAssignName(s.name)} className={`text-left px-2 py-1.5 hover:bg-muted/30 text-[11px] transition-colors ${confirmAssignName === s.name ? 'bg-blue-50 ring-2 ring-blue-300' : 'bg-white'}`}>
+                                  <div className="font-medium">{s.name}</div>
+                                  <div className="text-[10px] text-muted-foreground">{s.role}</div>
+                                </button>
+                              ))}
+                            </div>
+                            {confirmAssignName ? (
+                              <div className="border-t bg-blue-50/60 p-2 space-y-1.5 sticky bottom-0">
+                                <div className="text-[10px] text-blue-800 px-1">Confirm assignment to <strong className="text-foreground">{confirmAssignName}</strong>?</div>
+                                <Button size="sm" className="text-[11px] h-7 w-full bg-blue-600 hover:bg-blue-700 text-white" onClick={()=>{ onAssign(e.id, confirmAssignName); setAssignDropdownEmailId(null); setConfirmAssignName(null); }}>
+                                  <svg className="w-3 h-3 mr-1" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>
+                                  Confirm assign to: {confirmAssignName}
+                                </Button>
+                                <Button size="sm" variant="outline" className="text-[11px] h-7 w-full" onClick={()=>setConfirmAssignName(null)}>Cancel</Button>
+                              </div>
+                            ) : (
+                              <div className="border-t bg-muted/30 px-2 py-1.5 text-[10px] text-muted-foreground sticky bottom-0">Click a staff member to select, then confirm.</div>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    )}
+
+                    {/* §Link suggestion — shows auto-matched transactions.
+                        Per user spec: "add... link suggestion... in the
+                        expanded email read view." Also added to the ledger
+                        email modal pop-up (LinkEmailSideBySideModal). */}
+                    {donations && !e.linkedTxnId && (() => {
+                      const emailTxt = `${e.from} ${e.body} ${e.subject}`.toLowerCase();
+                      const amountMatch = emailTxt.match(/rm\s*([0-9,]+)/i);
+                      const suggestions = donations.filter(d => {
+                        const matchesEmail = d.email.toLowerCase() === e.from.toLowerCase();
+                        const matchesAmount = amountMatch && Number(amountMatch[1].replace(/,/g, '')) === d.amount;
+                        const matchesCampaign = emailTxt.includes(d.campaign.toLowerCase()) || emailTxt.includes(d.category.toLowerCase());
+                        const matchesDonor = e.fromName && e.fromName.toLowerCase().includes(d.donor.toLowerCase().split(' ')[0]);
+                        return matchesEmail || matchesAmount || matchesCampaign || matchesDonor;
+                      }).slice(0, 3);
+                      if (suggestions.length === 0) return null;
+                      return (
+                        <div className="border rounded p-1.5 bg-blue-50/40 border-blue-200 space-y-1 flex-shrink-0">
+                          <div className="text-[10px] text-blue-800 font-semibold flex items-center gap-1"><SparklineIcon className="w-3 h-3"/> Suggested Transactions (auto-matched)</div>
+                          {suggestions.map(d => (
+                            <div key={d.id} className="flex items-center justify-between border rounded bg-white px-1.5 py-1 text-[10px]">
+                              <div className="min-w-0">
+                                <div className="font-mono text-[9px]">{d.id}</div>
+                                <div className="truncate">{d.donor} · RM {d.amount.toLocaleString()} · {d.date}</div>
+                              </div>
+                              <button onClick={()=>onOpen(e)} className="text-[10px] px-1.5 py-0.5 border border-blue-300 bg-blue-600 text-white rounded hover:bg-blue-700 flex-shrink-0 ml-1" title="Open email modal to link this transaction">
+                                <LinkIcon className="w-2.5 h-2.5 mr-0.5 inline"/> Link
+                              </button>
+                            </div>
+                          ))}
+                        </div>
+                      );
+                    })()}
+
+                    {/* §Internal notes — inline in the read view. Uses
+                        component-level noteText state. */}
+                    {onUpdateNotes && (
+                      <div className="border rounded p-1.5 bg-amber-50/40 space-y-1 flex-shrink-0">
+                        <div className="text-[10px] font-semibold flex items-center gap-1"><FileTextIcon className="w-3 h-3"/> Internal Notes ({(e.notes ?? []).length})</div>
+                        {(e.notes ?? []).length > 0 && (
+                          <div className="space-y-0.5 max-h-20 overflow-y-auto">
+                            {(e.notes ?? []).map(n => (
+                              <div key={n.id} className="border rounded bg-white px-1.5 py-0.5 text-[10px]">
+                                <span className="font-medium text-[9px]">{n.author}</span>
+                                <span className="text-[8px] text-muted-foreground font-mono ml-1">{n.ts}</span>
+                                <div>{n.text}</div>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                        <textarea value={noteText} onChange={ev=>setNoteText(ev.target.value)} className="w-full text-[10px] border rounded px-1.5 py-1 min-h-[30px] resize-none" placeholder="Add an internal note..."/>
+                        <button
+                          onClick={()=>{
+                            if (!noteText.trim()) return;
+                            const newNote: EmailNote = {
+                              id: 'note-' + Date.now(),
+                              author: role === 'Manager' ? 'Ahmad Wardi' : 'Sara Ahmad',
+                              ts: new Date().toLocaleString('en-MY', { hour12: false }),
+                              text: noteText.trim(),
+                            };
+                            onUpdateNotes(e.id, [...(e.notes ?? []), newNote]);
+                            setNoteText('');
+                          }}
+                          disabled={!noteText.trim()}
+                          className="w-full text-[10px] px-1.5 py-0.5 border rounded bg-amber-600 text-white disabled:opacity-50"
+                        >+ Add Note</button>
+                      </div>
+                    )}
+
+                    {/* §Drop email here — drag-drop target + upload
+                        .eml/.msg file. Per user spec: "drop email here
+                        (drag drop on left or upload, upload .eml/.msg
+                        file." Standardized with the LinkEmailSideBySideModal. */}
+                    <div className="flex-shrink-0 space-y-1.5">
+                      <div
+                        className="border-2 border-dashed border-gray-400 rounded p-2 text-center text-[10px] text-muted-foreground cursor-pointer hover:bg-blue-50/40"
+                        title="Drag an email from the left list OR from your local email client (.eml / .msg / Outlook) — OR click to upload"
+                        onDragOver={(ev)=>{ ev.preventDefault(); ev.currentTarget.classList.add('border-blue-500','bg-blue-50'); }}
+                        onDragLeave={(ev)=>{ ev.currentTarget.classList.remove('border-blue-500','bg-blue-50'); }}
+                        onDrop={(ev)=>{ ev.preventDefault(); ev.currentTarget.classList.remove('border-blue-500','bg-blue-50'); if (onImportOutlook) onImportOutlook(); }}
+                        onClick={()=>{ if (onImportOutlook) onImportOutlook(); }}
+                      >
+                        <svg className="w-4 h-4 mx-auto mb-1 text-gray-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+                        Drop email here
+                      </div>
+                      <button
+                        type="button"
+                        onClick={()=>{ if (onImportOutlook) onImportOutlook(); }}
+                        className="w-full text-left px-2 py-1 border border-gray-300 bg-white text-foreground rounded hover:bg-muted/30 text-[10px] flex items-center gap-1"
+                        title="Upload an email file (.eml / .msg) from your computer"
+                      >
+                        <UploadIcon className="w-2.5 h-2.5"/> Upload .eml / .msg file
+                      </button>
+                    </div>
+                  </div>
+                );
+              })()}
+            </div>
+          </div>
+      </CardContent>
+    </Card>
+  );
+}
+
+/* ============================================================ */
+/* LIVE TRANSACTIONS PANEL — Change 6                            */
+/* Real-time donation session monitoring with pulsing live dot.  */
+/* ============================================================ */
+function stageBadge(stage: LiveTransaction['stage']) {
+  const map: Record<LiveTransaction['stage'], { cls: string; label: string }> = {
     browsing:            { cls:'border-gray-300 text-gray-700 bg-gray-50',           label:'Browsing' },
     amount_selected:     { cls:'border-blue-300 text-blue-700 bg-blue-50',           label:'Amount selected' },
     details_entered:     { cls:'border-blue-300 text-blue-700 bg-blue-50',           label:'Details entered' },
     payment_pending:     { cls:'border-amber-300 text-amber-700 bg-amber-50',        label:'Payment pending' },
-    payment_processing:  { cls:'border-blue-300 text-blue-700 bg-blue-50',     label:'Payment processing' },
-    completed:           { cls:'border-gray-300 text-gray-700 bg-gray-50',  label:'Completed' },
-    failed:              { cls:'border-red-300 text-red-700 bg-red-50',              label:'Failed' },
-    abandoned:           { cls:'border-gray-300 text-gray-500 bg-gray-100',          label:'Abandoned' },
-  }[stage];
-  return <Badge variant="outline" className={`text-[11px] ${map.cls}`}>{map.label}</Badge>;
+    payment_processing:  { cls:'border-amber-300 text-amber-700 bg-amber-50',        label:'Payment processing' },
+    completed:           { cls:'border-emerald-300 text-emerald-700 bg-emerald-50',  label:'Completed' },
+    failed:              { cls:'border-red-300 text-red-700 bg-red-50',               label:'Failed' },
+    abandoned:           { cls:'border-gray-300 text-gray-500 bg-gray-50',            label:'Abandoned' },
+  };
+  const v = map[stage];
+  return <Badge variant="outline" className={`text-[10px] ${v.cls}`}>{v.label}</Badge>;
 }
 
-function LiveDot() {
-  return <span className="inline-flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-gray-500 animate-pulse"/><span className="text-[11px] text-gray-700 font-medium">LIVE</span></span>;
-}
-
-function ChatbotPanel({ txn, onAssisted, onDonationAcquired, onClose, delegatedTo }: {
-  txn: LiveTransaction; onAssisted: () => void; onDonationAcquired: () => void; onClose: () => void; delegatedTo?: string;
+function LiveTransactionsPanel({
+  txns, onOfferChatbot, onOpenChat, onDelegate,
+}: {
+  txns: LiveTransaction[];
+  onOfferChatbot: (id: string) => void;
+  onOpenChat: (id: string) => void;
+  onDelegate: (id: string, staffName: string) => void;
 }) {
+  return (
+    <Card className="border-dashed border-amber-300 bg-amber-50/10">
+      <CardHeader className="pb-2">
+        <div className="flex items-center justify-between gap-2 flex-wrap">
+          <div>
+            <CardTitle className="text-sm flex items-center gap-1.5">
+              {/* §Pulsing live dot — indicates real-time monitoring is active */}
+              <span className="relative inline-flex items-center justify-center w-2.5 h-2.5">
+                <span className="absolute inline-flex h-full w-full rounded-full bg-amber-500 opacity-75 animate-ping"/>
+                <span className="relative inline-flex rounded-full h-2 w-2 bg-amber-600"/>
+              </span>
+              Live Transactions
+            </CardTitle>
+            <p className="text-[11px] text-muted-foreground">Real-time donation session monitoring — updates every 5 seconds (mock). Click "Open Chat" on any row to open a WhatsApp-style chat window (max 10 simultaneously).</p>
+          </div>
+          <div className="flex items-center gap-2">
+            <Badge variant="outline" className="text-[10px] border-emerald-300 text-emerald-700 bg-emerald-50/60 inline-flex items-center gap-1" title="Up to 10 chat windows can be open at a time">
+              <ChatIcon className="w-2.5 h-2.5"/> Max 10 chats
+            </Badge>
+            <Badge variant="outline" className="text-[10px] border-amber-300 text-amber-700 bg-amber-50">{txns.length} active session{txns.length===1?'':'s'}</Badge>
+          </div>
+        </div>
+      </CardHeader>
+      <CardContent className="p-0 border-t">
+        {txns.length === 0 ? (
+          <div className="p-4 text-center text-[11px] text-muted-foreground">No live transactions right now.</div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-[11px] min-w-[820px]">
+              <thead>
+                <tr className="border-b bg-muted/30">
+                  <th className="text-left p-2 font-medium">Session</th>
+                  <th className="text-left p-2 font-medium">Donor</th>
+                  <th className="text-left p-2 font-medium">Stage</th>
+                  <th className="text-right p-2 font-medium">Amount</th>
+                  <th className="text-center p-2 font-medium">Idle</th>
+                  <th className="text-center p-2 font-medium">Server</th>
+                  <th className="text-center p-2 font-medium">Action</th>
+                </tr>
+              </thead>
+              <tbody>
+                {txns.map(t => (
+                  <tr key={t.id} className={`border-b hover:bg-muted/20 ${t.needsNudge ? 'bg-amber-50/40' : ''} ${t.stage === 'completed' ? 'bg-emerald-50/10' : ''} ${t.stage === 'failed' ? 'bg-red-50/10' : ''}`}>
+                    <td className="p-2 font-mono text-[10px]">
+                      <div>{t.sessionId}</div>
+                      <div className="text-muted-foreground">started {t.startedAt}</div>
+                    </td>
+                    <td className="p-2">
+                      <div className="font-medium">{t.donor}</div>
+                      {t.campaign && <div className="text-muted-foreground text-[10px]">{t.campaign}</div>}
+                    </td>
+                    <td className="p-2">{stageBadge(t.stage)}</td>
+                    <td className="p-2 text-right font-semibold">{t.amount ? `RM ${t.amount.toLocaleString()}` : '—'}</td>
+                    <td className="p-2 text-center">
+                      <div className={`font-mono text-[10px] ${t.secondsIdle > 60 ? 'text-amber-700' : 'text-muted-foreground'}`}>{t.lastActivity}</div>
+                      {t.needsNudge && <Badge variant="outline" className="text-[9px] border-amber-300 text-amber-700 bg-amber-50 mt-0.5">Needs nudge</Badge>}
+                    </td>
+                    <td className="p-2 text-center">
+                      <Badge variant="outline" className={`text-[10px] ${t.serverStatus==='Online'?'border-emerald-300 text-emerald-700 bg-emerald-50/60':'border-amber-300 text-amber-700 bg-amber-50/60'}`}>{t.serverStatus}</Badge>
+                      {t.delegatedTo && <div className="text-[10px] text-muted-foreground mt-0.5">→ {t.delegatedTo}</div>}
+                    </td>
+                    <td className="p-2 text-center">
+                      <div className="flex items-center justify-center gap-1 flex-wrap">
+                        {/* §Open Chat button — always available (max 10
+                            simultaneous windows). WhatsApp-style polling
+                            chat with the donor. The chat window can also
+                            be offered as a chatbot to the donor first. */}
+                        {t.stage !== 'completed' && t.stage !== 'abandoned' && (
+                          <Button size="sm" className="text-[10px] h-7 bg-emerald-600 hover:bg-emerald-700 text-white" onClick={()=>onOpenChat(t.id)} title="Open a chat window (max 10 simultaneously, WhatsApp-style polling)">
+                            <ChatIcon className="w-3 h-3 mr-0.5"/> Open Chat
+                          </Button>
+                        )}
+                        {t.needsNudge && !t.chatbotOffered && t.stage !== 'completed' && (
+                          <Button size="sm" variant="outline" className="text-[10px] h-7" onClick={()=>onOfferChatbot(t.id)} title="Offer chatbot assistance (donor-side popup)">
+                            <ChatIcon className="w-3 h-3 mr-0.5"/> Offer Chatbot
+                          </Button>
+                        )}
+                        {t.stage !== 'completed' && t.stage !== 'abandoned' && (
+                          <select
+                            defaultValue=""
+                            onChange={e=>{ if (e.target.value) onDelegate(t.id, e.target.value); e.target.value=''; }}
+                            className="h-7 text-[10px] border rounded px-1 bg-white"
+                            title="Delegate this session to a staff member"
+                          >
+                            <option value="" disabled>Delegate…</option>
+                            {STAFF_MEMBERS.map(s => <option key={s.id} value={s.name}>{s.name}</option>)}
+                          </select>
+                        )}
+                        {t.delegatedTo && <Badge variant="outline" className="text-[9px] border-blue-300 text-blue-700">Delegated</Badge>}
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
+/* ============================================================ */
+/* LIVE CHAT PANEL — single panel with up to 10 chats           */
+/* simultaneously. The panel has a left sidebar listing all      */
+/* active chat names — click a name to switch to that chat.     */
+/* The active chat's messages + input render on the right.      */
+/* Per user spec: "compile into one with names on left side    */
+/* that can navigate between chats".                            */
+/* ============================================================ */
+function LiveChatWindowsPanel({
+  openWindows, txns, onClose, onAssisted, onDonationAcquired,
+}: {
+  openWindows: string[];
+  txns: LiveTransaction[];
+  onClose: (id: string) => void;
+  onAssisted: (id: string) => void;
+  onDonationAcquired: (id: string) => void;
+}) {
+  /* §Active chat ID — which chat is currently displayed on the right.
+      Defaults to the first open chat. */
+  const [activeChatId, setActiveChatId] = useState<string | null>(openWindows[0] ?? null);
+  /* §Keep activeChatId in sync with openWindows — if the active chat
+      is closed, fall back to the first open chat. */
+  useEffect(() => {
+    if (openWindows.length === 0) { setActiveChatId(null); return; }
+    if (!activeChatId || !openWindows.includes(activeChatId)) {
+      setActiveChatId(openWindows[0]);
+    }
+  }, [openWindows, activeChatId]);
+
+  /* §Draggable panel position — the user can drag the panel header to
+      reposition the chat panel anywhere on the screen. Per user spec:
+      "in the live window when the chats are open, enable the chat
+      screen to be moved." Default position: bottom-right. */
+  const [panelPos, setPanelPos] = useState<{ x: number; y: number }>({ x: -1, y: -1 });
+  const [isDragging, setIsDragging] = useState(false);
+  const dragOffset = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
+
+  function handleHeaderMouseDown(e: React.MouseEvent) {
+    /* §Only start dragging if click was on the header (not on a button) */
+    if ((e.target as HTMLElement).closest('button')) return;
+    setIsDragging(true);
+    const panel = (e.currentTarget.closest('[data-chat-panel]') as HTMLElement);
+    if (panel) {
+      const rect = panel.getBoundingClientRect();
+      dragOffset.current = { x: e.clientX - rect.left, y: e.clientY - rect.top };
+      /* §If not yet positioned (default state), set initial position
+          based on current rect so dragging works from the start. */
+      if (panelPos.x === -1 && panelPos.y === -1) {
+        setPanelPos({ x: rect.left, y: rect.top });
+      }
+    }
+    e.preventDefault();
+  }
+
+  useEffect(() => {
+    if (!isDragging) return;
+    function onMouseMove(ev: MouseEvent) {
+      setPanelPos({ x: ev.clientX - dragOffset.current.x, y: ev.clientY - dragOffset.current.y });
+    }
+    function onMouseUp() { setIsDragging(false); }
+    document.addEventListener('mousemove', onMouseMove);
+    document.addEventListener('mouseup', onMouseUp);
+    return () => {
+      document.removeEventListener('mousemove', onMouseMove);
+      document.removeEventListener('mouseup', onMouseUp);
+    };
+  }, [isDragging]);
+
+  if (openWindows.length === 0) return null;
+  const activeTxn = activeChatId ? txns.find(t => t.id === activeChatId) : undefined;
+
+  /* §Position style — if the user has dragged the panel, use absolute
+      positioning at the drag location. Otherwise, use the default
+      fixed bottom-right position. */
+  const positionStyle: React.CSSProperties = panelPos.x >= 0 && panelPos.y >= 0
+    ? { left: `${panelPos.x}px`, top: `${panelPos.y}px`, right: 'auto', bottom: 'auto' }
+    : { right: '0.75rem', bottom: '0.75rem' };
+
+  return (
+    <div
+      data-chat-panel
+      className="fixed z-50 bg-white border rounded-lg shadow-2xl w-[420px] max-w-[calc(100vw-1.5rem)] flex flex-col pointer-events-auto"
+      style={{ height: '480px', maxHeight: 'calc(100vh-1.5rem)', ...positionStyle }}
+    >
+      {/* §Panel header — total open chats + max 10 indicator + close-all.
+          §This header is draggable — user can grab it to move the panel
+          anywhere on the screen. Per user spec: "enable the chat screen
+          to be moved." */}
+      <div
+        className="p-2 border-b bg-emerald-600 text-white flex items-center justify-between rounded-t-lg flex-shrink-0 cursor-move select-none"
+        onMouseDown={handleHeaderMouseDown}
+        title="Drag to move this chat panel"
+      >
+        <div className="flex items-center gap-1.5 min-w-0">
+          <div className="w-6 h-6 bg-white/20 rounded-full flex items-center justify-center flex-shrink-0"><ChatIcon className="w-3.5 h-3.5"/></div>
+          <div className="min-w-0">
+            <div className="text-[11px] font-bold truncate">Live Chat — {openWindows.length} active</div>
+            <div className="text-[9px] text-emerald-100 truncate">Max 10 chats · WhatsApp-style polling · drag to move</div>
+          </div>
+        </div>
+        <div className="flex items-center gap-1 flex-shrink-0">
+          {/* §Drag handle icon */}
+          <svg className="w-3 h-3 text-white/60" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="9" cy="6" r="1"/><circle cx="9" cy="12" r="1"/><circle cx="9" cy="18" r="1"/><circle cx="15" cy="6" r="1"/><circle cx="15" cy="12" r="1"/><circle cx="15" cy="18" r="1"/></svg>
+          <button onClick={()=>openWindows.forEach(id=>onClose(id))} className="text-white/80 hover:text-white text-[10px] px-1.5 py-0.5 border border-white/30 rounded hover:bg-white/10" title="Close all chat sessions">Close all</button>
+        </div>
+      </div>
+      {/* §Two-column body: left sidebar (chat names) + right (active chat). */}
+      <div className="flex-1 flex min-h-0">
+        {/* §Left sidebar — chat names list. Click a name to switch to that chat. */}
+        <div className="w-32 sm:w-36 border-r bg-muted/20 overflow-y-auto flex-shrink-0">
+          {openWindows.map(id => {
+            const txn = txns.find(t => t.id === id);
+            if (!txn) return null;
+            const isActive = id === activeChatId;
+            return (
+              <button
+                key={id}
+                onClick={()=>setActiveChatId(id)}
+                className={`w-full text-left px-2 py-2 border-b transition-colors flex items-start gap-1.5 ${isActive ? 'bg-emerald-50 border-l-2 border-l-emerald-600' : 'hover:bg-muted/40 border-l-2 border-l-transparent'}`}
+                title={`Switch to chat: ${txn.donor} (${txn.sessionId})`}
+              >
+                <div className="w-6 h-6 rounded-full bg-emerald-100 text-emerald-700 flex items-center justify-center flex-shrink-0 text-[9px] font-bold">
+                  {(txn.donor ?? '?').charAt(0)}
+                </div>
+                <div className="flex-1 min-w-0">
+                  <div className={`text-[10px] truncate ${isActive ? 'font-bold text-emerald-800' : 'font-medium text-foreground'}`}>{txn.donor}</div>
+                  <div className="text-[8px] text-muted-foreground truncate font-mono">{txn.sessionId}</div>
+                  <div className="text-[8px] text-muted-foreground truncate">{txn.stage}</div>
+                </div>
+                <button
+                  onClick={(e)=>{ e.stopPropagation(); onClose(id); }}
+                  className="text-muted-foreground hover:text-red-600 text-[10px] flex-shrink-0"
+                  title="Close this chat"
+                >✕</button>
+              </button>
+            );
+          })}
+        </div>
+        {/* §Right: active chat content (messages + input + actions). */}
+        <div className="flex-1 min-w-0 flex flex-col">
+          {activeTxn ? (
+            <LiveChatWindowContent
+              key={activeTxn.id}
+              txn={activeTxn}
+              onClose={()=>onClose(activeTxn.id)}
+              onAssisted={()=>onAssisted(activeTxn.id)}
+              onDonationAcquired={()=>onDonationAcquired(activeTxn.id)}
+            />
+          ) : (
+            <div className="flex-1 flex items-center justify-center text-[11px] text-muted-foreground">Select a chat from the sidebar.</div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/* §Single chat content — WhatsApp-style messages + action buttons +
+   input. Mock donor replies on a 4-6 second interval to simulate
+   polling. The `key` prop on this component (set by parent) forces
+   re-mount when the user switches chats, so each chat keeps its own
+   independent message history.
+   §Per user spec: the initial message should be from the Fund Raising
+   office — "Hi there, need a little assistance? A member of our Live
+   Assistance team is available to help with your donation enquiry or
+   guide you through the contribution process. {name} is here on the
+   line to assist." Also includes an NPS score submission button. */
+function LiveChatWindowContent({
+  txn, onClose, onAssisted, onDonationAcquired,
+}: {
+  txn: LiveTransaction;
+  onClose: () => void;
+  onAssisted: () => void;
+  onDonationAcquired: () => void;
+}) {
+  /* §Staff name — the Fund Raising office staff member assisting. */
+  const staffName = 'Sara Ahmad';
   const [messages, setMessages] = useState<{role:'staff'|'donor'|'system';text:string;timestamp:string}[]>([
-    { role:'system', text:`Chat session started for ${txn.id} (${txn.sessionId})${delegatedTo?` — delegated to ${delegatedTo}`:''}`, timestamp: new Date().toLocaleTimeString('en-MY',{hour12:false}) },
+    { role:'system', text:`Chat session started for ${txn.sessionId}`, timestamp: new Date().toLocaleTimeString('en-MY',{hour12:false}) },
+    /* §Initial message from the Fund Raising office — per user spec:
+        "Hi there, need a little assistance? A member of our Live
+        Assistance team is available to help with your donation enquiry
+        or guide you through the contribution process. {name} is here
+        on the line to assist." */
+    { role:'staff', text:`Hi there, need a little assistance?\n\nA member of our Live Assistance team is available to help with your donation enquiry or guide you through the contribution process.\n\n${staffName} is here on the line to assist.`, timestamp: new Date().toLocaleTimeString('en-MY',{hour12:false}) },
     { role:'donor', text:`Hi, I'm trying to make a donation but the payment page seems stuck. Can you help?`, timestamp: new Date().toLocaleTimeString('en-MY',{hour12:false}) },
   ]);
   const [input, setInput] = useState('');
+  /* §NPS score state — when the user clicks "Send NPS", show the
+      score selector inline. Per user spec: "include a button to send
+      NPS score on the chat window agent itself." */
+  const [npsOpen, setNpsOpen] = useState(false);
+  const [npsScore, setNpsScore] = useState<number | null>(null);
+  const [npsSubmitted, setNpsSubmitted] = useState(false);
   const chatEndRef = useRef<HTMLDivElement>(null);
   useEffect(() => { chatEndRef.current?.scrollIntoView({behavior:'smooth'}); }, [messages]);
+  /* §Mock polling — every 4-6 seconds, donor sends a follow-up
+     message (only if staff has sent at least one message AFTER the
+     initial welcome and donor hasn't already sent a "thank you"). */
+  useEffect(() => {
+    const replies = [
+      'Thank you! That helped. I will complete the payment now.',
+      'OK, I will try refreshing the page.',
+      'Would you like to switch to FPX instead?',
+      'Let me check my bank account first.',
+      'I have completed the payment — please confirm.',
+    ];
+    let replyIdx = 0;
+    const interval = setInterval(() => {
+      /* §Only poll if staff has sent more than just the initial
+         welcome message (i.e., staff has sent at least 2 messages). */
+      const staffMsgs = messages.filter(m => m.role === 'staff');
+      if (staffMsgs.length < 2) return;
+      if (messages.some(m => m.text.includes('Thank you'))) return;
+      const next = replies[replyIdx % replies.length];
+      replyIdx++;
+      setMessages(prev => [...prev, {role:'donor', text: next, timestamp: new Date().toLocaleTimeString('en-MY',{hour12:false})}]);
+    }, 4000 + Math.random() * 2000);
+    return () => clearInterval(interval);
+  }, [messages]);
+
   function send() {
     if (!input.trim()) return;
     const ts = new Date().toLocaleTimeString('en-MY',{hour12:false});
     setMessages(prev => [...prev, {role:'staff', text:input, timestamp:ts}]);
     setInput('');
-    setTimeout(() => { setMessages(prev => [...prev, {role:'donor', text:'Thank you! That helped. I will complete the payment now.', timestamp:new Date().toLocaleTimeString('en-MY',{hour12:false})}]); }, 1500);
-  }
-  return (
-    <div className="fixed inset-0 z-50 flex items-stretch md:items-center justify-center bg-black/40 backdrop-blur-sm md:p-4" onClick={onClose}>
-      <div className="bg-white rounded-none md:rounded-xl shadow-2xl w-full max-w-full md:max-w-md h-full md:h-[600px] flex flex-col" onClick={e=>e.stopPropagation()}>
-        <div className="p-3 border-b bg-gray-700 text-white flex items-center justify-between">
-          <div className="flex items-center gap-2 min-w-0">
-            <div className="w-8 h-8 bg-white/20 rounded-full flex items-center justify-center flex-shrink-0"><svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/></svg></div>
-            <div className="min-w-0"><div className="text-xs font-bold truncate">Staff Chatbot — Live Assist</div><div className="text-[11px] text-gray-100 truncate">{txn.sessionId} · {txn.donor}{delegatedTo && ` · ${delegatedTo}`}</div></div>
-          </div>
-          <button onClick={onClose} className="text-white/80 hover:text-white p-1 flex-shrink-0"><CloseIcon className="w-4 h-4"/></button>
-        </div>
-        <div className="flex-1 overflow-y-auto p-3 space-y-2 bg-muted/10">
-          {messages.map((m,i) => (
-            <div key={i} className={`flex ${m.role==='staff'?'justify-end':m.role==='system'?'justify-center':'justify-start'}`}>
-              {m.role === 'system' ? <div className="text-[11px] text-muted-foreground italic px-2 py-1">{m.text}</div> : <div className={`max-w-[80%] rounded-lg px-3 py-2 text-[11px] ${m.role==='staff'?'bg-gray-700 text-white':'bg-white border'}`}><div>{m.text}</div><div className={`text-[11px] mt-0.5 ${m.role==='staff'?'text-gray-100':'text-muted-foreground'}`}>{m.timestamp}</div></div>}
-            </div>
-          ))}
-          <div ref={chatEndRef}/>
-        </div>
-        <div className="p-2 border-t bg-muted/20 flex gap-1 flex-wrap">
-          <Button size="sm" variant={txn.assisted?'default':'outline'} className={`text-[11px] h-7 ${txn.assisted?'bg-gray-700 text-white':''}`} onClick={onAssisted} disabled={txn.assisted}>{txn.assisted ? <span className="inline-flex items-center gap-0.5"><CheckIcon className="w-2.5 h-2.5"/> Assisted</span> : 'Mark as Assisted'}</Button>
-          <Button size="sm" variant={txn.donationAcquired?'default':'outline'} className={`text-[11px] h-7 ${txn.donationAcquired?'bg-gray-700 text-white':''}`} onClick={onDonationAcquired} disabled={txn.donationAcquired || !txn.assisted}>{txn.donationAcquired ? <span className="inline-flex items-center gap-0.5"><CheckIcon className="w-2.5 h-2.5"/> Donation Acquired</span> : 'Donation Acquired'}</Button>
-          {txn.donationAcquired && !txn.receiptIssued && <Button size="sm" variant="outline" className="text-[11px] h-7 border-blue-300 text-blue-700" onClick={()=>alert('Wireframe: Tax receipt issued to donor.')}>Issue Receipt</Button>}
-        </div>
-        <div className="p-3 border-t">
-          <div className="flex gap-2"><Input value={input} onChange={e=>setInput(e.target.value)} onKeyDown={e=>e.key==='Enter'&&send()} placeholder="Type a message to the donor..." className="text-[11px] h-9"/><Button onClick={send} className="bg-gray-700 hover:bg-gray-800 text-white h-9 px-3"><svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M22 2L11 13"/><path d="M22 2L15 22L11 13L2 9L22 2Z"/></svg></Button></div>
-          <div className="flex gap-1 mt-2 flex-wrap">{['Payment stuck? Try refreshing the page.', 'Would you like to switch to FPX?', 'I can issue your tax receipt after payment.'].map(q => <button key={q} onClick={()=>setInput(q)} className="text-[11px] px-2 py-1 border rounded-full text-muted-foreground hover:bg-muted/50">{q}</button>)}</div>
-        </div>
-      </div>
-    </div>
-  );
-}
-
-function LiveDelegateModal({ onDelegate, onClose }: { onDelegate: (staff: string) => void; onClose: () => void }) {
-  const [staff, setStaff] = useState('');
-  return (
-    <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/50 backdrop-blur-sm p-4" onClick={onClose}>
-      <div className="bg-white rounded-xl shadow-2xl w-full max-w-sm" onClick={e=>e.stopPropagation()}>
-        <div className="p-4 border-b flex items-center justify-between"><h3 className="text-sm font-bold">Delegate to Staff</h3><button onClick={onClose} className="text-muted-foreground hover:text-foreground p-1"><CloseIcon className="w-4 h-4"/></button></div>
-        <div className="p-4 space-y-3">
-          <p className="text-[11px] text-muted-foreground">Delegate this live transaction to a staff member who can continue the chatbot conversation with the donor.</p>
-          <div><label className="text-[11px] font-medium">Assign to</label><select value={staff} onChange={e=>setStaff(e.target.value)} className="w-full h-9 text-[11px] border rounded-md px-2 mt-1 bg-white"><option value="">Select staff member...</option>{STAFF_MEMBERS.map(s => <option key={s.id} value={s.name}>{s.name} — {s.role}</option>)}</select></div>
-        </div>
-        <div className="p-4 border-t flex gap-2"><Button variant="outline" className="text-[11px] flex-1" onClick={onClose}>Cancel</Button><Button className="text-[11px] flex-1 bg-gray-700 hover:bg-gray-800 text-white" disabled={!staff} onClick={()=>{onDelegate(staff);onClose();}}>Delegate</Button></div>
-      </div>
-    </div>
-  );
-}
-
-/* ============================================================ */
-/* MANUAL ENTRY MODAL                                            */
-/* ============================================================ */
-function ManualEntryModal({ onAdd, onClose, ledgerCategories }: { onAdd: (newDonation: Donation, staffName: string) => void; onClose: () => void; ledgerCategories: string[] }) {
-  const [donationType, setDonationType] = useState<'campaign' | 'zakat'>('campaign');
-  const [staffName, setStaffName] = useState('');
-  const [donorName, setDonorName] = useState('');
-  const [donorEmail, setDonorEmail] = useState('');
-  const [donorPhone, setDonorPhone] = useState('');
-  const [amount, setAmount] = useState('');
-  const [category, setCategory] = useState('Scholarships');
-  const [campaign, setCampaign] = useState('');
-  const [method, setMethod] = useState('FPX');
-  const [donorTypeCode, setDonorTypeCode] = useState<'ALM' | 'IDV' | 'LOC' | 'STA' | 'FCY' | 'GOV'>('IDV');
-  const [isRecurring, setIsRecurring] = useState(false);
-  const [taxExemptionRequested, setTaxExemptionRequested] = useState(false);
-  const [note, setNote] = useState('');
-  const today = new Date();
-  const dateStr = `${today.getFullYear()}-${String(today.getMonth()+1).padStart(2,'0')}-${String(today.getDate()).padStart(2,'0')}`;
-  const timeStr = `${String(today.getHours()).padStart(2,'0')}${String(today.getMinutes()).padStart(2,'0')}`;
-
-  function handleAdd() {
-    const txnType = donationType === 'zakat' ? 'ZKT' : 'TXN';
-    const seq = Math.floor(Math.random() * 90000) + 10000;
-    const newId = txnId(dateStr, timeStr, txnType, donorTypeCode, seq);
-    const newDonation: Donation = {
-      id: newId,
-      donor: donorName,
-      email: donorEmail,
-      phone: donorPhone,
-      icNumber: '',
-      address: '',
-      amount: Number(amount) || 0,
-      category: category,
-      campaign: campaign || (donationType === 'zakat' ? `Zakat — ${category}` : `${category} donation`),
-      date: dateStr,
-      time: timeStr,
-      txnType: txnType as 'TXN' | 'ZKT',
-      donorTypeCode,
-      gatewayStatus: 'Pass',
-      financeStatus: 'Confirmed',
-      method,
-      tier: 'P70',
-      receipt: `RCP-${today.getFullYear()}-${String(seq).padStart(5,'0')}`,
-      isZakat: donationType === 'zakat',
-      serverStatus: 'Online',
-      isRecurring,
-      taxExemptionRequested,
-    };
-    onAdd(newDonation, staffName);
-    onClose();
   }
 
-  const availableCategories = ledgerCategories.filter(c => c !== 'Zakat');
+  function submitNps(score: number) {
+    setNpsScore(score);
+    setNpsSubmitted(true);
+    const ts = new Date().toLocaleTimeString('en-MY',{hour12:false});
+    setMessages(prev => [...prev, {role:'system', text:`Donor submitted NPS score: ${score}/10`, timestamp: ts}]);
+  }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-stretch md:items-center justify-center bg-black/40 backdrop-blur-sm md:p-4" onClick={onClose}>
-      <div className="bg-white rounded-none md:rounded-xl shadow-2xl w-full max-w-full md:max-w-lg max-h-full md:max-h-[85vh] overflow-y-auto" onClick={e=>e.stopPropagation()}>
-        <div className="p-4 border-b sticky top-0 bg-white z-10 flex items-center justify-between">
-          <h3 className="text-sm font-bold">Add Manual Donation</h3>
-          <button onClick={onClose} className="text-muted-foreground hover:text-foreground p-1"><CloseIcon className="w-4 h-4"/></button>
-        </div>
-        <div className="p-4 space-y-3">
-          <p className="text-[11px] text-muted-foreground">Record a new donation manually. The new transaction will appear at the top of the ledger.</p>
-          <div>
-            <label className="text-[11px] font-medium">Donation Type</label>
-            <div className="flex gap-2 mt-1">
-              <button onClick={()=>setDonationType('campaign')} className={`px-3 py-1.5 text-[11px] rounded border ${donationType==='campaign'?'bg-gray-700 text-white border-gray-700':'hover:bg-muted/50'}`}>Campaign Donation</button>
-              <button onClick={()=>setDonationType('zakat')} className={`px-3 py-1.5 text-[11px] rounded border ${donationType==='zakat'?'bg-amber-600 text-white border-amber-600':'hover:bg-muted/50'}`}>Zakat Payment</button>
-            </div>
+    <Fragment>
+      {/* §Chat header — donor name + session + stage */}
+      <div className="p-1.5 border-b bg-muted/30 flex items-center justify-between flex-shrink-0">
+        <div className="flex items-center gap-1.5 min-w-0">
+          <div className="w-5 h-5 rounded-full bg-emerald-600 text-white flex items-center justify-center flex-shrink-0 text-[9px] font-bold">
+            {(txn.donor ?? '?').charAt(0)}
           </div>
-          <div>
-            <label className="text-[11px] font-medium">Recorded by (Staff) <span className="text-red-500">*</span></label>
-            <select value={staffName} onChange={e=>setStaffName(e.target.value)} className="w-full h-9 text-[11px] border rounded-md px-2 mt-1 bg-white">
-              <option value="">Select staff member...</option>
-              {STAFF_MEMBERS.map(s => <option key={s.id} value={s.name}>{s.name} — {s.role}</option>)}
-            </select>
-          </div>
-          <div className="border rounded-lg p-2 space-y-2 bg-muted/10">
-            <div className="text-[11px] font-semibold text-muted-foreground uppercase">Donor Details</div>
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
-              <div>
-                <label className="text-[11px] text-muted-foreground">Donor Name <span className="text-red-500">*</span></label>
-                <Input value={donorName} onChange={e=>setDonorName(e.target.value)} className="h-8 text-[11px] mt-0.5" placeholder="e.g. Ahmad bin Ismail"/>
-              </div>
-              <div>
-                <label className="text-[11px] text-muted-foreground">Donor Type</label>
-                <select value={donorTypeCode} onChange={e=>setDonorTypeCode(e.target.value as any)} className="w-full h-8 text-[11px] border rounded px-1 mt-0.5 bg-white">
-                  <option value="IDV">IDV — Individual</option>
-                  <option value="ALM">ALM — Alumni</option>
-                  <option value="LOC">LOC — Local Company</option>
-                  <option value="STA">STA — State</option>
-                  <option value="FCY">FCY — Foreign Company</option>
-                  <option value="GOV">GOV — Government body</option>
-                </select>
-              </div>
-              <div>
-                <label className="text-[11px] text-muted-foreground">Email</label>
-                <Input value={donorEmail} onChange={e=>setDonorEmail(e.target.value)} className="h-8 text-[11px] mt-0.5" placeholder="donor@example.com"/>
-              </div>
-              <div>
-                <label className="text-[11px] text-muted-foreground">Phone</label>
-                <Input value={donorPhone} onChange={e=>setDonorPhone(e.target.value)} className="h-8 text-[11px] mt-0.5" placeholder="+6012-345-6789"/>
-              </div>
-            </div>
-          </div>
-          <div className="border rounded-lg p-2 space-y-2 bg-muted/10">
-            <div className="text-[11px] font-semibold text-muted-foreground uppercase">Donation Details</div>
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
-              <div>
-                <label className="text-[11px] text-muted-foreground">Amount (RM) <span className="text-red-500">*</span></label>
-                <Input type="number" value={amount} onChange={e=>setAmount(e.target.value)} className="h-8 text-[11px] mt-0.5" placeholder="e.g. 5000"/>
-              </div>
-              <div>
-                <label className="text-[11px] text-muted-foreground">Payment Method</label>
-                <select value={method} onChange={e=>setMethod(e.target.value)} className="w-full h-8 text-[11px] border rounded px-1 mt-0.5 bg-white">
-                  <option value="FPX">FPX</option>
-                  <option value="Card">Credit/Debit Card</option>
-                  <option value="TnG">Touch'n Go</option>
-                  <option value="Bank Transfer">Bank Transfer</option>
-                  <option value="Setel">Setel</option>
-                  <option value="Standing Instructions">Standing Instructions</option>
-                </select>
-              </div>
-              <div>
-                <label className="text-[11px] text-muted-foreground">Category</label>
-                <select value={category} onChange={e=>setCategory(e.target.value)} className="w-full h-8 text-[11px] border rounded px-1 mt-0.5 bg-white">
-                  {availableCategories.map(c => <option key={c} value={c}>{c}</option>)}
-                </select>
-              </div>
-              <div>
-                <label className="text-[11px] text-muted-foreground">Campaign Name</label>
-                <Input value={campaign} onChange={e=>setCampaign(e.target.value)} className="h-8 text-[11px] mt-0.5" placeholder="e.g. Digital Futures Scholarship"/>
-              </div>
-            </div>
-            <div className="flex items-center gap-3 pt-1 flex-wrap">
-              <label className="text-[11px] text-muted-foreground flex items-center gap-1"><input type="checkbox" checked={isRecurring} onChange={e=>setIsRecurring(e.target.checked)} className="w-3 h-3 accent-gray-700"/> Recurring donor</label>
-              <label className="text-[11px] text-muted-foreground flex items-center gap-1"><input type="checkbox" checked={taxExemptionRequested} onChange={e=>setTaxExemptionRequested(e.target.checked)} className="w-3 h-3 accent-gray-700"/> Tax exemption requested</label>
-            </div>
-          </div>
-          <div>
-            <label className="text-[11px] font-medium">Internal Note (optional)</label>
-            <Textarea value={note} onChange={e=>setNote(e.target.value)} className="text-[11px] mt-1 min-h-[40px]" placeholder="Add internal note for this manual donation..."/>
-          </div>
-          <div className="p-2 bg-muted/20 rounded-lg text-[11px] text-muted-foreground">
-            <strong>Preview:</strong> {txnId(dateStr, timeStr, donationType === 'zakat' ? 'ZKT' : 'TXN', donorTypeCode, 12345)} (actual sequence number auto-generated)
+          <div className="min-w-0">
+            <div className="text-[11px] font-bold truncate">{txn.donor}</div>
+            <div className="text-[9px] text-muted-foreground truncate font-mono">{txn.sessionId} · {txn.stage}</div>
           </div>
         </div>
-        <div className="p-4 border-t sticky bottom-0 bg-white flex gap-2">
-          <Button variant="outline" className="text-[11px] flex-1" onClick={onClose}>Cancel</Button>
-          <Button className="text-[11px] flex-1 bg-gray-700 hover:bg-gray-800 text-white" disabled={!staffName || !donorName || !amount} onClick={handleAdd}>Add Donation</Button>
+        {/* §NPS button — opens the NPS score selector inline */}
+        {!npsSubmitted && (
+          <button
+            onClick={()=>setNpsOpen(o=>!o)}
+            className="text-[9px] px-1.5 py-0.5 border border-blue-300 bg-blue-50 text-blue-700 rounded hover:bg-blue-100 flex items-center gap-0.5 flex-shrink-0"
+            title="Send NPS (Net Promoter Score) request to the donor"
+          >
+            <svg className="w-2.5 h-2.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><polyline points="3 17 9 11 13 15 21 7"/><polyline points="14 7 21 7 21 14"/></svg>
+            NPS
+          </button>
+        )}
+      </div>
+      {/* §NPS score selector — shown when npsOpen is true */}
+      {npsOpen && !npsSubmitted && (
+        <div className="p-2 border-b bg-blue-50/40 space-y-1.5 flex-shrink-0">
+          <div className="text-[9px] font-medium text-blue-800">How likely are you to recommend UTP Giving to a friend or colleague? (0 = Not likely · 10 = Very likely)</div>
+          <div className="flex items-center gap-0.5 flex-wrap">
+            {Array.from({ length: 11 }, (_, i) => i).map(n => (
+              <button
+                key={n}
+                onClick={()=>submitNps(n)}
+                className={`w-5 h-5 rounded text-[9px] font-semibold transition-colors ${
+                  npsScore === n ? 'bg-blue-600 text-white border-blue-600' :
+                  n >= 9 ? 'border border-emerald-300 bg-white text-emerald-700 hover:bg-emerald-50' :
+                  n >= 7 ? 'border border-amber-300 bg-white text-amber-700 hover:bg-amber-50' :
+                  'border border-red-300 bg-white text-red-700 hover:bg-red-50'
+                }`}
+                title={`Score ${n}`}
+              >
+                {n}
+              </button>
+            ))}
+          </div>
+          <button onClick={()=>setNpsOpen(false)} className="text-[9px] text-muted-foreground hover:text-foreground">Cancel</button>
+        </div>
+      )}
+      {/* §NPS submitted confirmation */}
+      {npsSubmitted && npsScore !== null && (
+        <div className="p-1.5 border-b bg-emerald-50/60 text-[9px] text-emerald-700 flex items-center gap-1 flex-shrink-0">
+          <svg className="w-2.5 h-2.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><polyline points="20 6 9 17 4 12"/></svg>
+          NPS submitted: {npsScore}/10
+        </div>
+      )}
+      {/* §Messages */}
+      <div className="flex-1 overflow-y-auto p-2 space-y-1.5 bg-muted/10 min-h-0">
+        {messages.map((m,i) => (
+          <div key={i} className={`flex ${m.role==='staff'?'justify-end':m.role==='system'?'justify-center':'justify-start'}`}>
+            {m.role === 'system' ? (
+              <div className="text-[9px] text-muted-foreground italic px-1 py-0.5 text-center">{m.text}</div>
+            ) : (
+              <div className={`max-w-[85%] rounded-lg px-2 py-1 text-[10px] ${m.role==='staff'?'bg-emerald-600 text-white':'bg-white border'}`}>
+                {/* §Staff avatar + name (only on first message of a run) */}
+                {m.role === 'staff' && (i === 0 || messages[i-1].role !== 'staff') && (
+                  <div className="text-[8px] text-emerald-100 mb-0.5 flex items-center gap-1">
+                    <div className="w-3 h-3 rounded-full bg-white/20 flex items-center justify-center text-[7px] font-bold">{staffName.charAt(0)}</div>
+                    {staffName} · Fund Raising Office
+                  </div>
+                )}
+                <div className="whitespace-pre-wrap">{m.text}</div>
+                <div className={`text-[8px] mt-0.5 ${m.role==='staff'?'text-emerald-100':'text-muted-foreground'}`}>{m.timestamp}</div>
+              </div>
+            )}
+          </div>
+        ))}
+        <div ref={chatEndRef}/>
+      </div>
+      {/* §Action buttons */}
+      <div className="p-1.5 border-t bg-muted/20 flex gap-1 flex-wrap flex-shrink-0">
+        <button onClick={onAssisted} disabled={txn.assisted} className={`text-[9px] px-1.5 py-0.5 rounded border ${txn.assisted?'bg-emerald-600 text-white border-emerald-600':'border-gray-300 hover:bg-muted/40'}`}>
+          {txn.assisted ? '✓ Assisted' : 'Mark Assisted'}
+        </button>
+        <button onClick={onDonationAcquired} disabled={txn.donationAcquired || !txn.assisted} className={`text-[9px] px-1.5 py-0.5 rounded border ${txn.donationAcquired?'bg-emerald-600 text-white border-emerald-600':'border-gray-300 hover:bg-muted/40'}`}>
+          {txn.donationAcquired ? '✓ Acquired' : 'Acquired'}
+        </button>
+      </div>
+      {/* §Input */}
+      <div className="p-2 border-t flex gap-1 flex-shrink-0">
+        <input
+          value={input}
+          onChange={e=>setInput(e.target.value)}
+          onKeyDown={e=>e.key==='Enter'&&send()}
+          placeholder="Type a message..."
+          className="flex-1 text-[10px] border rounded px-2 py-1 h-7 focus:outline-none focus:ring-1 focus:ring-emerald-300"
+        />
+        <button onClick={send} className="bg-emerald-600 hover:bg-emerald-700 text-white rounded px-2 h-7 flex items-center justify-center" title="Send">
+          <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M22 2L11 13"/><path d="M22 2L15 22L11 13L2 9L22 2Z"/></svg>
+        </button>
+      </div>
+    </Fragment>
+  );
+}
+
+/* ============================================================ */
+/* STEP MORE INFO — collapsible panel under each SOP step.      */
+/* Shows Shared Details (Manager → Executive) and a            */
+/* "Request More Details" form (Executive → Manager).          */
+/* Manager sees pending requests listed and can resolve them.   */
+/* ============================================================ */
+function StepMoreInfo({
+  stepId, shared, pendingRequests, isManager, isOpen, onToggle,
+  onAddShared, onRequestMore, onResolveRequest,
+}: {
+  stepId: SOPStepId;
+  shared: string[];
+  pendingRequests: DetailRequest[];
+  isManager: boolean;
+  isOpen: boolean;
+  onToggle: () => void;
+  onAddShared: (text: string) => void;
+  onRequestMore: (text: string) => void;
+  onResolveRequest: (request: DetailRequest) => void;
+}) {
+  const [sharedText, setSharedText] = useState('');
+  const [requestText, setRequestText] = useState('');
+  const stepLabel = stepId.charAt(0).toUpperCase() + stepId.slice(1);
+  return (
+    <div className="ml-1">
+      <button type="button" onClick={onToggle} className="text-[10px] text-muted-foreground hover:text-foreground inline-flex items-center gap-1 py-0.5 px-1" title={isOpen ? 'Hide More Info' : 'Show More Info — shared details + request more details'}>
+        {/* §Chevron: right-pointing (> ) when collapsed, down-pointing when expanded.
+            Matches the row-expansion chevron convention so users instinctively
+            know "click to expand" rather than the previous up/down rotation. */}
+        {isOpen
+          ? <ChevronDownIcon className="w-2.5 h-2.5 transition-transform"/>
+          : <ChevronRightIcon className="w-2.5 h-2.5 transition-transform"/>} More Info
+        {pendingRequests.length > 0 && (
+          <Badge variant="outline" className="text-[9px] border-amber-300 text-amber-700 bg-amber-50 ml-0.5" title={`${pendingRequests.length} pending detail request(s) on the ${stepLabel} step`}>{pendingRequests.length} pending</Badge>
+        )}
+        {shared.length > 0 && (
+          <Badge variant="outline" className="text-[9px] border-blue-300 text-blue-700 bg-blue-50 ml-0.5" title={`${shared.length} shared detail(s) on the ${stepLabel} step`}>{shared.length} shared</Badge>
+        )}
+      </button>
+      {isOpen && (
+        <div className="border rounded p-2 mt-1 bg-white space-y-2">
+          {/* Shared Details — notes/evidence/screenshots the Manager has shared */}
+          <div className="space-y-1">
+            <div className="text-[10px] font-semibold text-muted-foreground uppercase tracking-wide flex items-center gap-1.5"><FileTextIcon className="w-2.5 h-2.5"/> Shared Details</div>
+            {shared.length === 0 ? (
+              <p className="text-[10px] text-muted-foreground italic">No shared details yet for the {stepLabel} step.</p>
+            ) : (
+              <ul className="space-y-0.5">
+                {shared.map((d, i) => (
+                  <li key={i} className="border-l-2 border-blue-300 pl-1.5 text-[11px]">{d}</li>
+                ))}
+              </ul>
+            )}
+            {isManager && (
+              <div className="space-y-1">
+                <Textarea value={sharedText} onChange={e=>setSharedText(e.target.value)} className="text-[10px] min-h-[36px]" placeholder="Add a shared detail (note / evidence / screenshot reference) for the Executive..."/>
+                <Button size="sm" className="text-[10px] h-6 bg-blue-600 hover:bg-blue-700 text-white" disabled={!sharedText.trim()} onClick={()=>{ onAddShared(sharedText); setSharedText(''); }}>
+                  <PlusIcon className="w-2.5 h-2.5 mr-0.5"/> Add Shared Detail
+                </Button>
+              </div>
+            )}
+          </div>
+
+          {/* Request More Details — Executive → Manager */}
+          {!isManager && (
+            <div className="space-y-1 border-t pt-1.5">
+              <div className="text-[10px] font-semibold text-muted-foreground uppercase tracking-wide flex items-center gap-1.5"><SendIcon className="w-2.5 h-2.5"/> Request More Details</div>
+              <Textarea value={requestText} onChange={e=>setRequestText(e.target.value)} className="text-[10px] min-h-[36px]" placeholder="Send a request back to the Manager (e.g. need screenshot of payment gateway response)..."/>
+              <Button size="sm" className="text-[10px] h-6 bg-amber-600 hover:bg-amber-700 text-white" disabled={!requestText.trim()} onClick={()=>{ onRequestMore(requestText); setRequestText(''); }}>
+                <SendIcon className="w-2.5 h-2.5 mr-0.5"/> Request More Details
+              </Button>
+            </div>
+          )}
+
+          {/* Pending requests — Manager view */}
+          {isManager && pendingRequests.length > 0 && (
+            <div className="space-y-1 border-t pt-1.5">
+              <div className="text-[10px] font-semibold text-amber-800 flex items-center gap-1.5"><AlertTriangleIcon className="w-2.5 h-2.5"/> Pending Detail Requests</div>
+              {pendingRequests.map((r, i) => (
+                <div key={i} className="border-l-2 border-amber-400 pl-1.5 text-[11px] space-y-0.5">
+                  <div className="text-muted-foreground font-mono text-[9px]">{r.ts}</div>
+                  <div>{r.text}</div>
+                  <Button size="sm" variant="outline" className="text-[9px] h-5 px-1.5" onClick={()=>onResolveRequest(r)} title="Acknowledge this request (removes it from pending)">
+                    <CheckIcon className="w-2.5 h-2.5 mr-0.5"/> Acknowledge
+                  </Button>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/* ============================================================ */
+/* PII FIELD ROW — renders a single PII field with an eye icon  */
+/* that indicates whether the Manager has released it. Released */
+/* fields show unmasked + green eye; withheld fields show masked */
+/* + gray eye + tooltip.                                        */
+/* ============================================================ */
+function maskAddress(addr: string): string {
+  // Mask all but the first 4 chars + last 2 chars.
+  if (addr.length <= 6) return '****';
+  return addr.slice(0, 4) + '*'.repeat(Math.min(addr.length - 6, 12)) + addr.slice(-2);
+}
+
+function PIIFieldRow({ label, value, maskedValue, released, isManager }: {
+  label: string;
+  value: string;
+  maskedValue: string;
+  released: boolean;
+  isManager: boolean;
+}) {
+  // §Manager always sees unmasked values (they're the PII controller).
+  const showUnmasked = isManager || released;
+  const tip = isManager
+    ? `PII field — Manager view (always unmasked). ${released ? 'Released to assigned Executive.' : 'Withheld from Executive.'}`
+    : released
+      ? `PII field — released by Manager. Click decrypt in the toolbar to unmask.`
+      : `Manager has not released this field`;
+  return (
+    <div className="flex items-center gap-1 min-w-0">
+      <span className="text-muted-foreground flex-shrink-0">{label}:</span>
+      <span className="truncate" title={showUnmasked ? `${label}: ${value}` : tip}>{showUnmasked ? value : maskedValue}</span>
+      <span className={`flex-shrink-0 inline-flex items-center ${showUnmasked ? 'text-emerald-600' : 'text-gray-400'}`} title={tip}>
+        {showUnmasked
+          ? <EyeIcon className="w-3 h-3"/>
+          : <EyeOffIcon className="w-3 h-3"/>}
+      </span>
+    </div>
+  );
+}
+
+/* ============================================================ */
+/* EMAIL MODAL — reusable full-screen overlay for email detail +  */
+/* linked emails list. Replaces constrained side panel layout.    */
+/* ============================================================ */
+function EmailModal({
+  open, onClose, children, title, subtitle, wide, fullHeight, noBodyPadding, inline,
+}: {
+  open: boolean;
+  onClose: () => void;
+  children: ReactNode;
+  title?: ReactNode;
+  subtitle?: ReactNode;
+  wide?: boolean;
+  fullHeight?: boolean;
+  noBodyPadding?: boolean;
+  /* §inline — renders the modal as a regular inline div (not a
+     fixed-position overlay). Used when the same layout needs to be
+     embedded in a tab (e.g. Fundraising Mail) instead of popping up.
+     Per user spec: "copy this email view as a whole (left and right)
+     aside from the title link email- transaction id to the tab
+     fundraising email." */
+  inline?: boolean;
+}) {
+  useEffect(() => {
+    if (!open || inline) return;
+    function onKey(e: KeyboardEvent) { if (e.key === 'Escape') onClose(); }
+    document.addEventListener('keydown', onKey);
+    document.body.style.overflow = 'hidden';
+    return () => { document.removeEventListener('keydown', onKey); document.body.style.overflow = ''; };
+  }, [open, onClose, inline]);
+  if (!open) return null;
+
+  /* §Inline mode — renders as a regular card (no fixed overlay, no
+     backdrop, no scroll lock). Used by Fundraising Mail tab to embed
+     the same layout as the LinkEmailSideBySideModal. */
+  if (inline) {
+    return (
+      <div className={`bg-white border rounded-lg flex flex-col w-full ${fullHeight ? 'h-[calc(100vh-200px)]' : 'max-h-[92vh]'}`}>
+        <div className="flex items-start justify-between gap-3 p-3 border-b flex-shrink-0">
+          <div className="min-w-0">
+            {title && <div className="text-sm font-semibold flex items-center gap-1.5 truncate">{title}</div>}
+            {subtitle && <div className="text-[11px] text-muted-foreground mt-0.5 truncate">{subtitle}</div>}
+          </div>
+          {onClose && (
+            <button onClick={onClose} className="text-muted-foreground hover:text-foreground p-1.5 rounded hover:bg-muted/30 flex-shrink-0" title="Close">
+              <CloseIcon className="w-4 h-4"/>
+            </button>
+          )}
+        </div>
+        <div className={`flex-1 overflow-hidden ${noBodyPadding ? '' : 'p-3'} ${fullHeight ? 'min-h-0' : 'overflow-y-auto'}`}>
+          {children}
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="fixed inset-0 z-[100] flex items-stretch justify-center p-3 sm:p-6" role="dialog" aria-modal="true">
+      {/* §Backdrop — click to close */}
+      <div className="absolute inset-0 bg-black/50 backdrop-blur-[1px]" onClick={onClose}/>
+      {/* §Modal card — centered, scrollable */}
+      <div
+        className={`relative bg-white border rounded-lg shadow-2xl flex flex-col w-full ${wide ? 'max-w-5xl' : 'max-w-3xl'} ${fullHeight ? 'h-[90vh]' : 'max-h-[92vh]'}`}
+        onClick={e=>e.stopPropagation()}
+      >
+        <div className="flex items-start justify-between gap-3 p-3 border-b flex-shrink-0">
+          <div className="min-w-0">
+            {title && <div className="text-sm font-semibold flex items-center gap-1.5 truncate">{title}</div>}
+            {subtitle && <div className="text-[11px] text-muted-foreground mt-0.5 truncate">{subtitle}</div>}
+          </div>
+          <button onClick={onClose} className="text-muted-foreground hover:text-foreground p-1.5 rounded hover:bg-muted/30 flex-shrink-0" title="Close (Esc)">
+            <CloseIcon className="w-4 h-4"/>
+          </button>
+        </div>
+        <div className={`flex-1 overflow-hidden ${noBodyPadding ? '' : 'p-3'} ${fullHeight ? 'min-h-0' : 'overflow-y-auto'}`}>
+          {children}
         </div>
       </div>
     </div>
@@ -1672,77 +3249,1480 @@ function ManualEntryModal({ onAdd, onClose, ledgerCategories }: { onAdd: (newDon
 }
 
 /* ============================================================ */
-/* MAIN COMPONENT                                                */
+/* LINKED EMAILS MODAL — popup showing all emails linked to a    */
+/* transaction. Replaces the inline expansion that was causing    */
+/* the row to grow taller and break layout.                       */
 /* ============================================================ */
+function LinkedEmailsModal({
+  open, onClose, donationId, linkedEmails, onOpenEmail, onUnlinkEmail, onLinkFromMailbox,
+}: {
+  open: boolean;
+  onClose: () => void;
+  donationId: string;
+  linkedEmails: Email[];
+  onOpenEmail: (email: Email) => void;
+  onUnlinkEmail?: (emailId: string) => void;
+  onLinkFromMailbox?: () => void;
+}) {
+  return (
+    <EmailModal
+      open={open}
+      onClose={onClose}
+      title={<Fragment><PaperclipIcon className="w-3.5 h-3.5"/> Linked Emails — {donationId}</Fragment>}
+      subtitle={`${linkedEmails.length} email${linkedEmails.length === 1 ? '' : 's'} linked to this transaction. Click any email to open the full detail.`}
+      wide
+    >
+      <div className="space-y-2">
+        {linkedEmails.length === 0 ? (
+          <div className="border-2 border-dashed border-gray-300 rounded-lg p-6 text-center">
+            <MailIcon className="w-6 h-6 text-gray-400 mx-auto mb-2"/>
+            <p className="text-[12px] text-muted-foreground">No emails linked to this transaction yet.</p>
+            <p className="text-[11px] text-muted-foreground mt-1">Drag-drop an email from the Fundraising Mail tab, or click the button below to import from the shared mailbox.</p>
+            {onLinkFromMailbox && (
+              <Button size="sm" className="mt-3 text-[11px] h-7 bg-blue-600 hover:bg-blue-700 text-white" onClick={onLinkFromMailbox}>
+                <InboxIcon className="w-3 h-3 mr-1"/> Open Shared Mailbox
+              </Button>
+            )}
+          </div>
+        ) : (
+          <>
+            {linkedEmails.map(e => (
+              <div key={`modal-${e.id}`} role="button" tabIndex={0} onClick={()=>onOpenEmail(e)} onKeyDown={(ev)=>{ if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); onOpenEmail(e); } }} className="w-full text-left border rounded-md p-2.5 hover:bg-blue-50/40 hover:border-blue-300 transition-colors flex items-start gap-2.5 cursor-pointer focus:outline-none focus:ring-2 focus:ring-blue-300">
+                <MailIcon className="w-3.5 h-3.5 mt-0.5 text-blue-600 flex-shrink-0"/>
+                <div className="flex-1 min-w-0">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className={`text-[12px] truncate ${!e.read ? 'font-bold' : 'font-medium'}`}>{e.subject}</div>
+                    <div className="text-[10px] text-muted-foreground font-mono flex-shrink-0">{e.date}</div>
+                  </div>
+                  <div className="text-[11px] text-muted-foreground truncate">{e.fromName ?? e.from} · {e.from}</div>
+                  <div className="text-[11px] text-muted-foreground truncate mt-0.5">{e.body}</div>
+                  <div className="flex items-center gap-1.5 mt-1 text-[9px]">
+                    <Badge variant="outline" className={`text-[9px] ${MAIL_STATUS_STYLES[e.status]}`}>{e.status}</Badge>
+                    {e.attachments && e.attachments.length > 0 && <span className="inline-flex items-center gap-0.5 text-muted-foreground"><PaperclipIcon className="w-2.5 h-2.5"/> {e.attachments.length}</span>}
+                    {e.hasReplied && <span className="text-blue-600">· replied</span>}
+                  </div>
+                </div>
+                {onUnlinkEmail && (
+                  <button
+                    type="button"
+                    onClick={(ev)=>{ ev.stopPropagation(); if (confirm('Unlink this email from the transaction?')) onUnlinkEmail(e.id); }}
+                    className="text-[10px] text-muted-foreground hover:text-red-600 px-1.5 py-0.5 border rounded flex-shrink-0"
+                    title="Unlink this email from the transaction"
+                  >
+                    Unlink
+                  </button>
+                )}
+              </div>
+            ))}
+            {onLinkFromMailbox && (
+              <div className="border-t pt-2 mt-2">
+                <Button size="sm" variant="outline" className="text-[11px] h-7 w-full border-blue-400 text-blue-700 bg-blue-50/60 hover:bg-blue-100" onClick={onLinkFromMailbox}>
+                  <InboxIcon className="w-3 h-3 mr-1"/> Link Another Email from Shared Mailbox
+                </Button>
+              </div>
+            )}
+          </>
+        )}
+      </div>
+    </EmailModal>
+  );
+}
+
+/* ============================================================ */
+/* LINK EMAIL SIDE-BY-SIDE MODAL — opens when the user clicks   */
+/* the mail icon on a transaction row. Shows the pool mail      */
+/* (Fundraising Mail inbox) on the LEFT and the drag-drop       */
+/* target for this transaction on the RIGHT. The user can      */
+/* drag an email from the pool (left) and drop it onto the     */
+/* target (right) to link it to the transaction.               */
+/* Per user spec: "Do the pool mail side by side with the       */
+/* drag drop for email link."                                   */
+/* ============================================================ */
+function LinkEmailSideBySideModal({
+  open, onClose, donationId, donation, poolEmails, linkedEmails, onLinkEmail, onOpenEmail, onUnlinkEmail, onUploadFile,
+  onStatusChange, onAssign, onUpdateNotes, staffList, role, donations, inline,
+}: {
+  open: boolean;
+  onClose: () => void;
+  donationId: string;
+  donation: Donation | undefined;
+  poolEmails: Email[];
+  linkedEmails: Email[];
+  onLinkEmail: (emailId: string) => void;
+  onOpenEmail: (email: Email) => void;
+  onUnlinkEmail?: (emailId: string) => void;
+  onUploadFile?: () => void;
+  onStatusChange?: (emailId: string, status: MailStatus) => void;
+  onAssign?: (emailId: string, staffName: string) => void;
+  onUpdateNotes?: (emailId: string, notes: EmailNote[]) => void;
+  staffList?: { id: string; name: string; role: string }[];
+  role?: Role;
+  /* §Donations list — for auto-matching suggested transactions in the
+     email read view. Per user spec: "take the Suggested Transactions
+     (auto-matched) in tab fundraising mail add that to the mail icon
+     modal email read view (right panel) in task manager." */
+  donations?: Donation[];
+  /* §inline — when true, renders as an inline panel (not a modal
+     popup). Used by the Fundraising Mail tab to embed the same layout.
+     Per user spec: "copy this email view as a whole (left and right)
+     aside from the title link email- transaction id to the tab
+     fundraising email." */
+  inline?: boolean;
+}) {
+  const [search, setSearch] = useState('');
+  const [statusFilter, setStatusFilter] = useState<'all' | MailStatus>('all');
+  const [draggedEmailId, setDraggedEmailId] = useState<string | null>(null);
+  const [isDragOver, setIsDragOver] = useState(false);
+  /* §selectedEmailId — when the user clicks an email in the pool (left),
+     show its full read view on the right. Per user spec: "make the email
+     read view here the current screenshot tax receipt request for
+     endowed chair... which on read if relevant I can drag it to the
+     right to link the email." */
+  const [selectedEmailId, setSelectedEmailId] = useState<string | null>(null);
+  /* §Inline delegate dropdown state — for the assign-to-staff feature
+     in the email read view. Standardized with Fundraising Mail. */
+  const [assignDropdownEmailId, setAssignDropdownEmailId] = useState<string | null>(null);
+  const [confirmAssignName, setConfirmAssignName] = useState<string | null>(null);
+  /* §Inline notes text — for the internal notes feature in the email
+     read view. Standardized with Fundraising Mail. */
+  const [noteText, setNoteText] = useState('');
+
+  /* §Filter the pool emails by search + status. Exclude emails that
+     are already linked to this transaction. */
+  const filteredPoolEmails = poolEmails.filter(e => {
+    if (linkedEmails.some(le => le.id === e.id)) return false;
+    if (statusFilter !== 'all' && e.status !== statusFilter) return false;
+    if (search) {
+      const q = search.toLowerCase();
+      const hay = `${e.from} ${e.fromName ?? ''} ${e.subject} ${e.body}`.toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  });
+
+  function handleDrop(ev: React.DragEvent) {
+    ev.preventDefault();
+    setIsDragOver(false);
+    const emailId = ev.dataTransfer.getData('text/emailId') || draggedEmailId;
+    if (emailId) {
+      onLinkEmail(emailId);
+    }
+    setDraggedEmailId(null);
+  }
+
+  function handleDragOver(ev: React.DragEvent) {
+    ev.preventDefault();
+    setIsDragOver(true);
+  }
+
+  function handleDragLeave() {
+    setIsDragOver(false);
+  }
+
+  function handleEmailDragStart(ev: React.DragEvent, emailId: string) {
+    ev.dataTransfer.setData('text/emailId', emailId);
+    ev.dataTransfer.effectAllowed = 'link';
+    setDraggedEmailId(emailId);
+  }
+
+  function handleEmailDragEnd() {
+    setDraggedEmailId(null);
+  }
+
+  return (
+    <EmailModal
+      open={open}
+      onClose={onClose}
+      title={<Fragment><MailIcon className="w-3.5 h-3.5"/> {inline ? 'Fundraising Mail' : `Link Email — ${donationId}`}</Fragment>}
+      subtitle={inline ? 'Donor emails awaiting action. Click an email to read it on the right. Drag to link or upload .eml/.msg.' : (donation ? `${donation.donor} · RM ${donation.amount.toLocaleString()} · ${donation.category}` : 'Drag an email from the pool (left) and drop it on the target (right) to link.')}
+      wide
+      fullHeight
+      noBodyPadding
+      inline={inline}
+    >
+      {/* §Two-column split view — page-height. Both panels expand to
+          fill the modal body. Per user spec: "expand both of the view
+          the Pool Mail Shared Inbox and Link to receipt to page
+          height." */}
+      <div className="flex h-full">
+        {/* §LEFT side — Fundraising Mail (Pool mail inbox). Each email
+            is draggable AND clickable to select (shows read view on
+            the right). Per user spec: rename from "Pool Mail — Shared
+            Inbox" to "Fundraising Mail". */}
+        <div className="w-1/2 border-r min-w-0 flex flex-col">
+          <div className="px-2 py-1.5 border-b bg-muted/30 flex items-center justify-between flex-shrink-0">
+            <span className="text-[11px] font-semibold flex items-center gap-1.5"><InboxIcon className="w-3 h-3"/> Fundraising Mail</span>
+            <Badge variant="secondary" className="text-[9px] border-0 bg-muted text-foreground">{filteredPoolEmails.length} available</Badge>
+          </div>
+          {/* §Search + status filter for the pool */}
+          <div className="p-2 border-b space-y-1.5 flex-shrink-0">
+            <div className="relative">
+              <SearchIcon className="w-3 h-3 text-muted-foreground absolute left-1.5 top-1.5"/>
+              <Input type="text" value={search} onChange={e=>setSearch(e.target.value)} placeholder="Search pool..." className="h-6 text-[10px] pl-6"/>
+            </div>
+            <div className="flex items-center gap-0.5">
+              {(['all','New','In Progress','Linked','Resolved'] as const).map(s => (
+                <button
+                  key={s}
+                  onClick={()=>setStatusFilter(s)}
+                  className={`px-1.5 py-0.5 text-[9px] rounded border ${statusFilter===s?'bg-gray-700 text-white border-gray-700':'hover:bg-muted/50 border-gray-300 bg-white'}`}
+                >
+                  {s === 'all' ? 'All' : s}
+                </button>
+              ))}
+            </div>
+          </div>
+          {/* §Email list — each email is draggable + clickable. */}
+          <div className="flex-1 overflow-y-auto min-h-0">
+            {filteredPoolEmails.length === 0 ? (
+              <div className="p-4 text-center text-[10px] text-muted-foreground">No emails available in the pool. Try clearing the filter or import from Outlook.</div>
+            ) : (
+              <div className="divide-y">
+                {filteredPoolEmails.map(e => (
+                  <div
+                    key={`pool-${e.id}`}
+                    draggable
+                    onDragStart={(ev)=>handleEmailDragStart(ev, e.id)}
+                    onDragEnd={handleEmailDragEnd}
+                    onClick={()=>setSelectedEmailId(e.id)}
+                    className={`p-2 hover:bg-blue-50/40 cursor-grab active:cursor-grabbing flex items-start gap-1.5 text-[10px] ${draggedEmailId === e.id ? 'opacity-50' : ''} ${selectedEmailId === e.id ? 'bg-blue-50/60 border-l-2 border-l-blue-500' : ''}`}
+                    title={`Click to view email on the right — OR drag this email to the right to link it to ${donationId}`}
+                  >
+                    {/* §Drag handle icon */}
+                    <svg className="w-3 h-3 mt-0.5 text-muted-foreground flex-shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="9" cy="6" r="1"/><circle cx="9" cy="12" r="1"/><circle cx="9" cy="18" r="1"/><circle cx="15" cy="6" r="1"/><circle cx="15" cy="12" r="1"/><circle cx="15" cy="18" r="1"/></svg>
+                    <div className="flex-1 min-w-0">
+                      <div className="flex items-center justify-between gap-1">
+                        <div className={`truncate ${!e.read ? 'font-bold' : 'font-medium'}`}>{e.fromName ?? e.from}</div>
+                        <div className="text-[9px] text-muted-foreground font-mono flex-shrink-0">{e.date}</div>
+                      </div>
+                      <div className={`truncate ${!e.read ? 'font-bold' : 'font-medium'}`}>{e.subject}</div>
+                      <div className="text-muted-foreground truncate">{e.body}</div>
+                      <div className="flex items-center gap-1 mt-0.5 text-[8px]">
+                        <Badge variant="outline" className={`text-[8px] ${MAIL_STATUS_STYLES[e.status]}`}>{e.status}</Badge>
+                        {e.attachments && e.attachments.length > 0 && <span className="inline-flex items-center gap-0.5 text-muted-foreground"><PaperclipIcon className="w-2 h-2"/> {e.attachments.length}</span>}
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* §RIGHT side — Email read view (top) + drag-drop target +
+            linked emails list (bottom). Per user spec: "make the email
+            read view here... in half screen view. which on read if
+            relevant I can drag it to the right to link the email."
+            So when the user clicks an email on the left, its full
+            read view appears on the right (top). They can then drag
+            it (or any email from the left) onto the drop target below
+            to link it to this transaction. */}
+        <div className="w-1/2 min-w-0 flex flex-col">
+          {/* §Email read view (top half) — shows the selected email. */}
+          <div className="flex-1 min-h-0 flex flex-col border-b">
+            <div className="px-2 py-1.5 border-b bg-muted/30 flex items-center justify-between flex-shrink-0">
+              <span className="text-[11px] font-semibold flex items-center gap-1.5"><MailIcon className="w-3 h-3"/> Email Read View</span>
+              {selectedEmailId && (
+                <Badge variant="secondary" className="text-[9px] border-0 bg-blue-100 text-blue-800">Selected</Badge>
+              )}
+            </div>
+            <div className="flex-1 min-h-0 overflow-y-auto p-2">
+              {(() => {
+                const e = filteredPoolEmails.find(em => em.id === selectedEmailId) ?? (filteredPoolEmails.length > 0 ? filteredPoolEmails[0] : undefined);
+                if (!e) {
+                  return (
+                    <div className="h-full flex items-center justify-center text-[10px] text-muted-foreground text-center p-4">
+                      <div>
+                        <MailIcon className="w-6 h-6 text-gray-300 mx-auto mb-2"/>
+                        <p>Click an email from the pool on the left to read it here.</p>
+                        <p className="text-[9px] mt-1">If relevant, drag it to the drop target below to link it.</p>
+                      </div>
+                    </div>
+                  );
+                }
+                return (
+                  <div className="space-y-2">
+                    <div className="border-b pb-1.5">
+                      <div className="text-[11px] font-semibold">{e.subject}</div>
+                      <div className="text-[9px] text-muted-foreground mt-0.5 flex items-center gap-1.5 flex-wrap font-mono">
+                        <MailIcon className="w-2.5 h-2.5"/> {e.from}{e.fromName && <span className="text-foreground font-medium"> ({e.fromName})</span>}
+                        <span>·</span>
+                        <span>{e.date}</span>
+                      </div>
+                    </div>
+                    <div className="border rounded p-2 bg-white text-[10px] whitespace-pre-wrap">{e.body}</div>
+                    {e.attachments && e.attachments.length > 0 && (
+                      <div className="border rounded p-1.5 bg-white space-y-1">
+                        <div className="text-[9px] text-muted-foreground font-semibold uppercase tracking-wide flex items-center gap-1"><PaperclipIcon className="w-2.5 h-2.5"/> Attachments ({e.attachments.length})</div>
+                        {e.attachments.map(a => (
+                          <div key={a.name} className="flex items-center justify-between text-[10px] border rounded px-1.5 py-0.5 bg-muted/10">
+                            <div className="flex items-center gap-1 min-w-0">
+                              <FileTextIcon className="w-2.5 h-2.5 text-blue-600 flex-shrink-0"/>
+                              <span className="truncate">{a.name}</span>
+                              <span className="text-muted-foreground text-[9px]">({a.size})</span>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                    {/* §"Drag to link" hint + button — only shown when
+                        not inline (i.e. in Task Manager modal with a
+                        specific transaction). When inline (Fundraising
+                        Mail tab), shows "Open Workflow Manager" instead. */}
+                    {inline ? (
+                      <div className="border rounded-md p-1.5 bg-blue-50/40 border-blue-200 text-[10px] text-blue-800 flex items-center gap-1.5">
+                        <ArrowRightIcon className="w-3 h-3 flex-shrink-0"/>
+                        <span>If this email is relevant to a transaction, open the Workflow Manager to link it:</span>
+                        <button
+                          type="button"
+                          onClick={()=>onOpenEmail(e)}
+                          className="ml-auto text-[10px] px-2 py-0.5 border border-blue-300 bg-blue-600 text-white rounded hover:bg-blue-700 flex-shrink-0"
+                          title="Open Workflow Manager to link this email"
+                        >
+                          Open Workflow Manager →
+                        </button>
+                      </div>
+                    ) : (
+                      <div className="border rounded-md p-1.5 bg-blue-50/40 border-blue-200 text-[10px] text-blue-800 flex items-center gap-1.5">
+                        <ArrowRightIcon className="w-3 h-3 flex-shrink-0"/>
+                        <span>If this email is relevant to {donationId}, drag it to the drop target below — OR click the button:</span>
+                        <button
+                          type="button"
+                          onClick={()=>onLinkEmail(e.id)}
+                          className="ml-auto text-[10px] px-2 py-0.5 border border-blue-300 bg-blue-600 text-white rounded hover:bg-blue-700 flex-shrink-0"
+                          title={`Link this email to ${donationId}`}
+                        >
+                          Link this email →
+                        </button>
+                      </div>
+                    )}
+
+                    {/* §Suggested Transactions (auto-matched) — per user
+                        spec: "take the Suggested Transactions (auto-matched)
+                        in tab fundraising mail add that to the mail icon
+                        modal email read view (right panel) in task manager."
+                        Shows transactions that match the email's sender,
+                        amount, campaign, or donor name. Click "Link" to
+                        link this email to that transaction. */}
+                    {donations && !e.linkedTxnId && (() => {
+                      const emailTxt = `${e.from} ${e.body} ${e.subject}`.toLowerCase();
+                      const amountMatch = emailTxt.match(/rm\s*([0-9,]+)/i);
+                      const suggestions = donations.filter(d => {
+                        if (d.id === donationId) return false; /* §Exclude the current transaction */
+                        const matchesEmail = d.email.toLowerCase() === e.from.toLowerCase();
+                        const matchesAmount = amountMatch && Number(amountMatch[1].replace(/,/g, '')) === d.amount;
+                        const matchesCampaign = emailTxt.includes(d.campaign.toLowerCase()) || emailTxt.includes(d.category.toLowerCase());
+                        const matchesDonor = e.fromName && e.fromName.toLowerCase().includes(d.donor.toLowerCase().split(' ')[0]);
+                        return matchesEmail || matchesAmount || matchesCampaign || matchesDonor;
+                      }).slice(0, 3);
+                      if (suggestions.length === 0) return null;
+                      return (
+                        <div className="border rounded p-1.5 bg-blue-50/40 border-blue-200 space-y-1">
+                          <div className="text-[10px] text-blue-800 font-semibold flex items-center gap-1"><SparklineIcon className="w-3 h-3"/> Suggested Transactions (auto-matched)</div>
+                          {suggestions.map(d => (
+                            <div key={d.id} className="flex items-center justify-between border rounded bg-white px-1.5 py-1 text-[10px]">
+                              <div className="min-w-0">
+                                <div className="font-mono text-[9px]">{d.id}</div>
+                                <div className="truncate">{d.donor} · RM {d.amount.toLocaleString()} · {d.date}</div>
+                              </div>
+                              <button onClick={()=>onLinkEmail(e.id)} className="text-[10px] px-1.5 py-0.5 border border-blue-300 bg-blue-600 text-white rounded hover:bg-blue-700 flex-shrink-0 ml-1" title={`Link this email to ${d.id}`}>
+                                <LinkIcon className="w-2.5 h-2.5 mr-0.5 inline"/> Link
+                              </button>
+                            </div>
+                          ))}
+                        </div>
+                      );
+                    })()}
+
+                    {/* §Email status changer — standardized with
+                        Fundraising Mail. Per user spec: "and vice versa
+                        in the task manager email icon on click modal
+                        pool email." */}
+                    {onStatusChange && (
+                      <div className="flex items-center gap-1 text-[10px]">
+                        <span className="text-muted-foreground">Status:</span>
+                        {(['New', 'In Progress', 'Resolved'] as MailStatus[]).map((s, i) => (
+                          <Fragment key={s}>
+                            {i > 0 && <ChevronRightIcon className="w-2 h-2 text-muted-foreground"/>}
+                            <button onClick={()=>onStatusChange(e.id, s)} className={`px-1.5 py-0.5 rounded border text-[9px] ${e.status === s ? 'bg-gray-700 text-white border-gray-700' : 'border-gray-300 hover:bg-muted/50'}`}>{s}</button>
+                          </Fragment>
+                        ))}
+                      </div>
+                    )}
+
+                    {/* §Assign to staff — standardized with Fundraising
+                        Mail (select → confirm → assign pattern). */}
+                    {onAssign && staffList && (
+                      <div className="relative">
+                        <Button size="sm" variant="outline" className="text-[10px] h-6 w-full" onClick={()=>{ setAssignDropdownEmailId(assignDropdownEmailId === e.id ? null : e.id); setConfirmAssignName(null); }} title="Assign this email to a staff member">
+                          <UserIcon className="w-2.5 h-2.5 mr-0.5"/> {e.assignee ? `Reassign (${e.assignee})` : 'Assign to Staff'}
+                        </Button>
+                        {assignDropdownEmailId === e.id && (
+                          <div className="absolute left-0 right-0 top-full mt-1 z-50 border rounded-md bg-white shadow-lg">
+                            <div className="text-[9px] text-muted-foreground px-2 py-1 border-b bg-muted/30">Select a staff member:</div>
+                            <div className="grid grid-cols-2 gap-px bg-muted/20 p-px">
+                              {e.assignee && (
+                                <button onClick={()=>{ onAssign(e.id, ''); setAssignDropdownEmailId(null); setConfirmAssignName(null); }} className="col-span-2 text-left px-2 py-1 hover:bg-muted/30 text-[10px] text-muted-foreground bg-muted/10 border-b">— Unassign —</button>
+                              )}
+                              {staffList.map(s => (
+                                <button key={s.id} onClick={()=>setConfirmAssignName(s.name)} className={`text-left px-2 py-1 hover:bg-muted/30 text-[10px] transition-colors ${confirmAssignName === s.name ? 'bg-blue-50 ring-2 ring-blue-300' : 'bg-white'}`}>
+                                  <div className="font-medium">{s.name}</div>
+                                  <div className="text-[9px] text-muted-foreground">{s.role}</div>
+                                </button>
+                              ))}
+                            </div>
+                            {confirmAssignName ? (
+                              <div className="border-t bg-blue-50/60 p-1.5 space-y-1 sticky bottom-0">
+                                <div className="text-[9px] text-blue-800 px-1">Confirm: <strong className="text-foreground">{confirmAssignName}</strong>?</div>
+                                <button onClick={()=>{ onAssign(e.id, confirmAssignName); setAssignDropdownEmailId(null); setConfirmAssignName(null); }} className="w-full text-[10px] px-1.5 py-0.5 border border-blue-300 bg-blue-600 text-white rounded">Confirm assign to: {confirmAssignName}</button>
+                                <button onClick={()=>setConfirmAssignName(null)} className="w-full text-[10px] px-1.5 py-0.5 border rounded">Cancel</button>
+                              </div>
+                            ) : (
+                              <div className="border-t bg-muted/30 px-2 py-1 text-[9px] text-muted-foreground sticky bottom-0">Click a staff member to select, then confirm.</div>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    )}
+
+                    {/* §Internal notes — standardized with Fundraising
+                        Mail. */}
+                    {onUpdateNotes && (
+                      <div className="border rounded p-1.5 bg-amber-50/40 space-y-1">
+                        <div className="text-[9px] font-semibold flex items-center gap-1"><FileTextIcon className="w-2.5 h-2.5"/> Internal Notes ({(e.notes ?? []).length})</div>
+                        {(e.notes ?? []).length > 0 && (
+                          <div className="space-y-0.5 max-h-16 overflow-y-auto">
+                            {(e.notes ?? []).map(n => (
+                              <div key={n.id} className="border rounded bg-white px-1.5 py-0.5 text-[9px]">
+                                <span className="font-medium text-[8px]">{n.author}</span>
+                                <span className="text-[7px] text-muted-foreground font-mono ml-1">{n.ts}</span>
+                                <div>{n.text}</div>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                        <textarea value={noteText} onChange={ev=>setNoteText(ev.target.value)} className="w-full text-[9px] border rounded px-1.5 py-1 min-h-[25px] resize-none" placeholder="Add an internal note..."/>
+                        <button
+                          onClick={()=>{
+                            if (!noteText.trim()) return;
+                            const newNote: EmailNote = {
+                              id: 'note-' + Date.now(),
+                              author: role === 'Manager' ? 'Ahmad Wardi' : 'Sara Ahmad',
+                              ts: new Date().toLocaleString('en-MY', { hour12: false }),
+                              text: noteText.trim(),
+                            };
+                            onUpdateNotes(e.id, [...(e.notes ?? []), newNote]);
+                            setNoteText('');
+                          }}
+                          disabled={!noteText.trim()}
+                          className="w-full text-[9px] px-1.5 py-0.5 border rounded bg-amber-600 text-white disabled:opacity-50"
+                        >+ Add Note</button>
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
+            </div>
+          </div>
+
+          {/* §Drag-drop target + linked emails list (bottom) — only
+              shown when NOT inline (i.e. in Task Manager modal with a
+              specific transaction). When inline (Fundraising Mail tab),
+              this section is hidden since there's no specific
+              transaction to link to. */}
+          {!inline && (
+          <div className="flex-shrink-0 max-h-[40%] overflow-y-auto p-2 space-y-2">
+            {/* §Drag-drop target */}
+            <div
+              onDrop={handleDrop}
+              onDragOver={handleDragOver}
+              onDragLeave={handleDragLeave}
+              className={`border-2 border-dashed rounded-lg p-3 text-center transition-colors ${isDragOver ? 'border-blue-500 bg-blue-50' : 'border-gray-400 bg-gray-50/40'}`}
+            >
+              <svg className={`w-6 h-6 mx-auto mb-1 ${isDragOver ? 'text-blue-500' : 'text-gray-400'}`} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+              <div className={`text-[10px] font-medium ${isDragOver ? 'text-blue-700' : 'text-muted-foreground'}`}>
+                {isDragOver ? 'Drop here to link →' : 'Drop email here to link'}
+              </div>
+              <div className="text-[9px] text-muted-foreground mt-0.5">Drag from the pool on the left, OR upload a .eml/.msg file.</div>
+            </div>
+
+            {/* §Upload .eml / .msg file button */}
+            {onUploadFile && (
+              <button
+                type="button"
+                onClick={onUploadFile}
+                className="w-full text-left px-2 py-1 border border-gray-300 bg-white text-foreground rounded hover:bg-muted/30 text-[10px] flex items-center gap-1.5"
+                title="Upload an email file (.eml / .msg) from your computer"
+              >
+                <UploadIcon className="w-2.5 h-2.5"/> Upload .eml / .msg file
+              </button>
+            )}
+
+            {/* §Linked emails list */}
+            <div className="border-t pt-1.5">
+              <div className="text-[9px] font-semibold text-muted-foreground uppercase tracking-wide mb-1">Linked Emails ({linkedEmails.length})</div>
+              {linkedEmails.length === 0 ? (
+                <div className="text-[9px] text-muted-foreground italic px-1">No email linked yet.</div>
+              ) : (
+                <div className="space-y-1">
+                  {linkedEmails.map(e => (
+                    <div
+                      key={`linked-modal-${e.id}`}
+                      className="border rounded p-1 bg-blue-50/40 border-blue-200 text-[10px] flex items-start gap-1"
+                    >
+                      <MailIcon className="w-2.5 h-2.5 mt-0.5 text-blue-600 flex-shrink-0"/>
+                      <button
+                        type="button"
+                        onClick={()=>onOpenEmail(e)}
+                        className="flex-1 min-w-0 text-left hover:underline"
+                        title="Open this email"
+                      >
+                        <div className="font-medium truncate">{e.subject}</div>
+                        <div className="text-[9px] text-muted-foreground truncate">{e.from} · {e.date}</div>
+                      </button>
+                      {onUnlinkEmail && (
+                        <button
+                          type="button"
+                          onClick={()=>{ if (confirm('Unlink this email from the transaction?')) onUnlinkEmail(e.id); }}
+                          className="text-[9px] text-muted-foreground hover:text-red-600 px-1 border rounded flex-shrink-0"
+                          title="Unlink this email"
+                        >
+                          Unlink
+                        </button>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+          )}
+        </div>
+      </div>
+    </EmailModal>
+  );
+}
+
+/* ============================================================ */
+/* EXPANDED ROW — the in-place expansion of a transaction row.  */
+/* ============================================================ */
+function ExpandedRowContent({
+  donation,
+  sop,
+  role,
+  isLocked,
+  onUpdateSOP,
+  onLogActivity,
+  onIssueReceipt,
+  onProcessRefund,
+  onLockRecord,
+  onSaveProgress,
+  onPushToFinance,
+  onPushToRecord,
+  linkedEmails,
+  emails,
+  onOpenEmail,
+  delegateInfo,
+  onDelegate,
+  onApplyPII,
+  piiReleasedFields,
+  pendingDetailRequests,
+  sharedDetails,
+  stepMoreInfoOpen,
+  onToggleStepMoreInfo,
+  onAddSharedDetail,
+  onRequestMoreDetails,
+  onResolveDetailRequest,
+  openEmailSubject,
+  onLinkOpenEmail,
+  onOpenLinkedEmailsModal,
+}: {
+  donation: Donation;
+  sop: SOPState;
+  role: Role;
+  isLocked: boolean;
+  onUpdateSOP: (next: SOPState) => void;
+  onLogActivity: (text: string) => void;
+  onIssueReceipt: () => void;
+  onProcessRefund: () => void;
+  onLockRecord: () => void;
+  onSaveProgress: () => void;
+  onPushToFinance: () => void;
+  onPushToRecord: () => void;
+  linkedEmails: Email[];
+  emails: Email[];
+  onOpenEmail: (email: Email) => void;
+  delegateInfo?: { delegatedTo?: string; piiReleasedFields: Set<PIIField> };
+  onDelegate: (executiveName: string) => void;
+  onApplyPII: (fields: Set<PIIField>) => void;
+  piiReleasedFields: Set<PIIField>;
+  pendingDetailRequests: DetailRequest[];
+  sharedDetails: Partial<Record<SOPStepId, string[]>>;
+  stepMoreInfoOpen: Set<SOPStepId>;
+  onToggleStepMoreInfo: (stepId: SOPStepId) => void;
+  onAddSharedDetail: (stepId: SOPStepId, text: string) => void;
+  onRequestMoreDetails: (stepId: SOPStepId, text: string) => void;
+  onResolveDetailRequest: (request: DetailRequest) => void;
+  openEmailSubject?: string;
+  onLinkOpenEmail?: () => void;
+  onOpenLinkedEmailsModal?: () => void;
+}) {
+  const [showServerStatus, setShowServerStatus] = useState(false);
+  const [delegateOpen, setDelegateOpen] = useState(false);
+  const [confirmDelegate, setConfirmDelegate] = useState<string | null>(null);
+  const [piiPanelOpen, setPiiPanelOpen] = useState(false);
+  const [piiDraft, setPiiDraft] = useState<Set<PIIField>>(new Set(piiReleasedFields));
+  const currentStepId = getCurrentStepId(sop);
+  const isException = sop.type.endsWith('03');
+  const isTaxReceipt = sop.type.endsWith('02');
+  const isZakat = sop.type.startsWith('TAZU');
+  const verifyStep = sop.steps.find(s => s.id === 'verify')!;
+  const recordStep = sop.steps.find(s => s.id === 'record')!;
+  const authoriseStep = sop.steps.find(s => s.id === 'authorise');
+  const resolveStep = sop.steps.find(s => s.id === 'resolve');
+  /* §When the gateway has FAILED, Finance verification / DigIT round-trip
+     is OPTIONAL — the executive or manager can self-verify directly.
+     This applies to both YUTP and TAZU. The rationale: a failed gateway
+     transaction is already known-bad; no point asking Finance to confirm
+     what the gateway already rejected. The user verifies the failure and
+     chooses outcome B (refund) in the RESOLVE step. */
+  const isGwFail = donation.gatewayStatus === 'Fail';
+  const needsFinanceVerif = !isZakat && !isGwFail; // TAZU + GW-Fail skip Finance verification
+  const financeValidated = isGwFail || sop.verifySubstate === 'Finance Validated' || !!sop.financeVerification.result || verifyStep.completed;
+  /* §Change 10 — Manager-only Delegate + Release PII controls */
+  const isManager = role === 'Manager';
+  const executives = STAFF_MEMBERS.filter(s => s.role !== 'Compliance Officer');
+
+  const currentUserEmail = role === 'Manager' ? 'ahmad.wardi@utp.edu.my' : 'executive@utp.edu.my';
+  const auditTrail: AuditTrail = sop.auditTrail ?? { sopType: sop.type };
+
+  function patchStep(stepId: SOPStepId, patch: Partial<SOPStep>) {
+    if (isLocked) { alert('This record is locked and cannot be amended.'); return; }
+    onUpdateSOP({ ...sop, steps: sop.steps.map(s => s.id === stepId ? { ...s, ...patch } : s) });
+  }
+
+  /* §Approval chain — Change 1. Clicking a step action updates the
+     SOP state, moves the txn to the next tab automatically (because
+     getTabForSOPState looks at the next incomplete step), and logs
+     the action with timestamp + role. */
+  function completeVerify() {
+    if (isLocked) { alert('This record is locked and cannot be amended.'); return; }
+    /* §GW Fail flow — per user spec: "if gateway fails manager exec can
+       self verify then the next task to include directly is the finance
+       verification."
+       So:
+         - For GW Fail (YUTP): require selfVerifiedGwFail=true AND
+           financeValidated=true before completing the VERIFY step.
+         - For GW Fail (TAZU): require selfVerifiedGwFail=true only
+           (TAZU has direct account access, no Finance round-trip).
+         - For non-GW-Fail: require financeValidated (YUTP) or direct
+           verify (TAZU). */
+    if (isGwFail) {
+      if (!sop.selfVerifiedGwFail) {
+        alert('Click "Self-Verify (GW Fail)" first to confirm the gateway failure. Then ' + (isZakat ? 'click "Mark Verify Complete".' : 'Finance verification will be the next task to confirm whether the payment was actually received despite the gateway failure.'));
+        return;
+      }
+      if (!isZakat && !financeValidated) {
+        alert('After self-verifying the gateway failure, Finance verification is required to confirm whether the payment was actually received despite the gateway failure. Request Finance verification or push to Finance Pool first.');
+        return;
+      }
+    } else {
+      /* §Non-GW-Fail flow — standard Finance verification required. */
+      if (!isZakat && sop.financeVerification.requested && !sop.financeVerification.result) {
+        if (!confirm('Finance verification has been requested but no result recorded. Complete VERIFY step anyway?')) return;
+      }
+      if (!isZakat && !financeValidated) {
+        alert('Finance validation required before completing the VERIFY step. Push to Finance Pool or request Finance verification first.');
+        return;
+      }
+    }
+    const ts = new Date().toLocaleString('en-MY',{hour12:false});
+    const verifyStatus = isGwFail
+      ? (isZakat ? 'Verified — self-verify (GW Fail, TAZU)' : 'Verified — self-verify (GW Fail) + Finance verified')
+      : 'Verified';
+    const verifySubstateLabel = isGwFail
+      ? (isZakat ? 'Self-Verified (GW Fail, TAZU)' : 'Self-Verified (GW Fail) + Finance Validated')
+      : 'Finance Validated';
+    onUpdateSOP({
+      ...sop,
+      verifySubstate: verifySubstateLabel,
+      steps: sop.steps.map(s => s.id === 'verify' ? { ...s, completed: true, status: verifyStatus } : s),
+      auditTrail: { ...auditTrail, verifiedBy: currentUserEmail, verifiedAt: ts, verifiedRole: role },
+    });
+    onLogActivity(`VERIFY step completed — ${verifySubstateLabel} — by ${currentUserEmail} (${role})`);
+  }
+
+  function submitForAuthorisation() {
+    if (isLocked) return;
+    if (!authoriseStep) return;
+    const ts = new Date().toLocaleString('en-MY',{hour12:false});
+    onUpdateSOP({
+      ...sop,
+      steps: sop.steps.map(s => s.id === 'authorise' ? { ...s, status: 'Submitted for authorisation', notes: s.notes || 'Submitted by ' + (role === 'Manager' ? 'Manager' : 'Executive') + ' at ' + ts } : s),
+    });
+    onLogActivity('Submitted for Manager authorisation (tax-deductible receipt) — txn moves to AUTHORISE tab');
+  }
+
+  function managerAuthorise() {
+    if (isLocked) return;
+    if (role !== 'Manager') { alert('Only Manager role can authorise.'); return; }
+    if (!authoriseStep) return;
+    const ts = new Date().toLocaleString('en-MY',{hour12:false});
+    onUpdateSOP({
+      ...sop,
+      steps: sop.steps.map(s => s.id === 'authorise' ? { ...s, status: 'Authorised', completed: true } : s),
+      auditTrail: { ...auditTrail, authorisedBy: currentUserEmail, authorisedAt: ts, authorisedRole: role },
+    });
+    onLogActivity('Manager authorised tax-deductible receipt issuance — txn moves to RECORD tab');
+  }
+
+  function chooseResolutionOutcome(outcome: 'A_donation_retained' | 'B_refund_requested') {
+    if (isLocked) return;
+    if (!resolveStep) return;
+    const ts = new Date().toLocaleString('en-MY',{hour12:false});
+    onUpdateSOP({
+      ...sop,
+      resolution: { ...sop.resolution, outcome, donorContactedAt: sop.resolution.donorContactedAt ?? ts },
+      steps: sop.steps.map(s => {
+        if (s.id === 'resolve') return { ...s, status: outcome === 'A_donation_retained' ? 'Donation retained' : 'Refund requested — submitted for authorisation' };
+        return s;
+      }),
+    });
+    onLogActivity(`Donor contacted. Outcome: ${outcome === 'A_donation_retained' ? 'A — Donation retained' : 'B — Refund requested'}`);
+  }
+
+  function completeResolve() {
+    if (!resolveStep) return;
+    if (!sop.resolution.outcome) { alert('Contact donor and choose a resolution outcome before completing RESOLVE.'); return; }
+    const ts = new Date().toLocaleString('en-MY',{hour12:false});
+    /* §Outcome A (donation retained) → issue receipt if tax receipt was
+       requested, then mark resolve complete. The receipt is issued here
+       so the donor receives the official tax-deductible receipt for the
+       retained donation. Per user spec: "on resolve on cases where
+       payment is retained the receipt is issued". */
+    if (sop.resolution.outcome === 'A_donation_retained') {
+      const shouldIssueReceipt = isTaxReceipt || donation.taxExemptionRequested;
+      const receiptNo = shouldIssueReceipt ? `RCP-${donation.date.split('-')[0]}-${donation.id.split('-').slice(-1)[0]}` : donation.receipt;
+      onUpdateSOP({
+        ...sop,
+        receiptIssued: shouldIssueReceipt,
+        receiptNumber: receiptNo,
+        receiptEmailSentAt: shouldIssueReceipt ? ts : undefined,
+        steps: sop.steps.map(s => s.id === 'resolve' ? { ...s, completed: true, status: 'Resolved — donation retained' + (shouldIssueReceipt ? ' + receipt issued' : '') } : s),
+        auditTrail: {
+          ...auditTrail,
+          resolvedBy: currentUserEmail, resolvedAt: ts, resolvedRole: role,
+          receiptIssued: shouldIssueReceipt,
+          receiptNumber: receiptNo,
+          receiptIssuedAt: shouldIssueReceipt ? ts : undefined,
+          receiptEmailSentAt: shouldIssueReceipt ? ts : undefined,
+          receiptEmailSentTo: shouldIssueReceipt ? donation.email : undefined,
+        },
+      });
+      onLogActivity(`RESOLVE step completed — donation retained${shouldIssueReceipt ? ' + receipt issued + emailed to donor' : ''}`);
+      return;
+    }
+    /* §Outcome B (refund requested) — different handling for YUTP vs TAZU:
+       - YUTP: raise a refund request to Finance. Finance processes the
+         actual transfer back to the donor's original payment method.
+       - TAZU: TAZU staff have direct access to the financial account and
+         handle the transfer themselves. They just mark in the record that
+         the transfer has been done. */
+    if (sop.resolution.outcome === 'B_refund_requested') {
+      if (role === 'Executive') {
+        /* §Executive submits the refund request for Manager authorisation
+           (same as before — both YUTP and TAZU executives submit). */
+        onUpdateSOP({
+          ...sop,
+          steps: sop.steps.map(s => s.id === 'resolve' ? { ...s, status: 'Refund requested — awaiting Manager authorisation' } : s),
+        });
+        onLogActivity('Refund submitted for Manager authorisation');
+        alert(`Refund request submitted. Manager authorisation required to complete the RESOLVE step.${!isZakat ? ' Finance will be notified to process the refund transfer.' : ' TAZU will process the transfer directly.'}`);
+        return;
+      }
+      /* §Manager role — complete the resolve step and dispatch the refund
+         to the appropriate channel. */
+      if (isZakat) {
+        /* §TAZU — Manager marks the transfer as done. TAZU has direct
+           access to the financial account, so the manager just records
+           that the transfer has been initiated/completed. Per user spec:
+           "for tazu they can handle the transfer just to update the
+           payment in record it has been transferred and done". */
+        onUpdateSOP({
+          ...sop,
+          steps: sop.steps.map(s => s.id === 'resolve' ? { ...s, completed: true, status: 'Resolved — refund transferred (TAZU)' } : s),
+          auditTrail: { ...auditTrail, resolvedBy: currentUserEmail, resolvedAt: ts, resolvedRole: role },
+        });
+        onLogActivity('RESOLVE step completed — refund transferred by TAZU Manager (direct account access)');
+      } else {
+        /* §YUTP — Manager raises a refund request to Finance. Finance
+           processes the actual transfer back to the donor's original
+           payment method (FPX/Card/Bank Transfer). Per user spec: "if
+           the amount is returned raise request to finance to return
+           amount for YUTP". */
+        onUpdateSOP({
+          ...sop,
+          steps: sop.steps.map(s => s.id === 'resolve' ? { ...s, completed: true, status: 'Resolved — refund request raised to Finance' } : s),
+          auditTrail: { ...auditTrail, resolvedBy: currentUserEmail, resolvedAt: ts, resolvedRole: role },
+          /* §Track that a Finance refund request has been raised —
+             Finance will pick this up from the Finance Pool. */
+          pushedToFinanceAt: ts,
+        });
+        onLogActivity('RESOLVE step completed — refund request raised to Finance (YUTP). Finance will process the transfer back to the donor.');
+      }
+    }
+  }
+
+  function completeRecord() {
+    if (isLocked) return;
+    const ts = new Date().toLocaleString('en-MY',{hour12:false});
+    const receiptNo = isTaxReceipt ? `RCP-${donation.date.split('-')[0]}-${donation.id.split('-').slice(-1)[0]}` : donation.receipt;
+    onUpdateSOP({
+      ...sop,
+      receiptIssued: true,
+      receiptNumber: receiptNo,
+      recordedAt: ts,
+      receiptEmailSentAt: isTaxReceipt ? ts : undefined,
+      steps: sop.steps.map(s => s.id === 'record' ? { ...s, completed: true, status: 'Recorded' } : s),
+      auditTrail: {
+        ...auditTrail,
+        receiptIssued: isTaxReceipt,
+        receiptNumber: receiptNo,
+        receiptIssuedAt: isTaxReceipt ? ts : undefined,
+        receiptEmailSentAt: isTaxReceipt ? ts : undefined,
+        receiptEmailSentTo: isTaxReceipt ? donation.email : undefined,
+        recordedBy: currentUserEmail,
+        recordedAt: ts,
+        recordedRole: role,
+      },
+    });
+    onLogActivity(`RECORD step completed — ${isTaxReceipt ? 'Receipt issued + emailed' : 'Posted to ledger'} (receipt ${receiptNo})`);
+  }
+
+  return (
+    <div className="bg-muted/10 border-t px-3 py-3 space-y-2.5">
+      {/* SOP type + step tracker */}
+      <div className="flex items-center justify-between gap-2 flex-wrap">
+        <div className="flex items-center gap-1.5">
+          <Badge variant="outline" className={`text-[10px] font-mono ${isZakat ? 'bg-amber-50 border-amber-300 text-amber-700' : 'bg-blue-50 border-blue-300 text-blue-700'}`}>{SOP_TYPE_LABELS[sop.type]}</Badge>
+          {sop.steps.every(s => s.completed) && <Badge variant="secondary" className="text-[10px] bg-emerald-100 text-emerald-700 border-0"><CheckIcon className="w-2.5 h-2.5 mr-0.5 inline"/> Workflow complete</Badge>}
+          {isLocked && <Badge variant="secondary" className="text-[10px] bg-gray-100 text-gray-700 border-0 inline-flex items-center gap-1"><LockIcon className="w-2.5 h-2.5"/> Locked</Badge>}
+          {sop.savedAt && <Badge variant="outline" className="text-[10px] border-blue-300 text-blue-700 bg-blue-50/60 inline-flex items-center gap-1" title={`Saved at ${sop.savedAt}`}><SaveIcon className="w-2.5 h-2.5"/> Saved {sop.savedAt.split(' ')[0]}</Badge>}
+        </div>
+        <span className="text-[10px] text-muted-foreground">{sop.steps.filter(s=>s.completed).length} of {sop.steps.length} steps complete</span>
+      </div>
+
+      {/* §Step tracker + Audit trail card side-by-side when on RECORD step */}
+      <div className={`flex gap-3 ${currentStepId === 'record' || sop.steps.every(s => s.completed) ? 'flex-col md:flex-row' : ''}`}>
+        <div className={currentStepId === 'record' || sop.steps.every(s => s.completed) ? 'flex-1 min-w-0' : 'w-full'}>
+          <SOPStepTracker steps={sop.steps} currentStepId={currentStepId}/>
+        </div>
+        {(currentStepId === 'record' || sop.steps.every(s => s.completed)) && (
+          <div className="md:w-72 flex-shrink-0">
+            <AuditTrailCard sop={sop} donation={donation} role={role}/>
+          </div>
+        )}
+      </div>
+
+      {/* §Link-to-open-email button — visible at the top of the expanded
+          row when an email is open in the side panel. Mock drag-drop:
+          click email → "Select a transaction to link" prompt (shown in
+          the email side panel) → click here → linked. */}
+      {openEmailSubject && onLinkOpenEmail && (
+        <div className="border rounded-md p-1.5 bg-blue-50/60 border-blue-300 flex items-center gap-1.5">
+          <LinkIcon className="w-3 h-3 text-blue-700 flex-shrink-0"/>
+          <span className="text-[10px] text-blue-800 flex-1 min-w-0 truncate"><strong>Link to open email:</strong> {openEmailSubject}</span>
+          <Button size="sm" className="text-[10px] h-6 bg-blue-600 hover:bg-blue-700 text-white flex-shrink-0" onClick={onLinkOpenEmail} title="Link the currently open email to this transaction (mock drag-drop)">
+            <LinkIcon className="w-2.5 h-2.5 mr-0.5"/> Link
+          </Button>
+        </div>
+      )}
+
+      {/* Compact transaction facts — includes all 5 PII fields with eye icons */}
+      <div className="border rounded-md p-2 bg-white">
+        <div className="grid grid-cols-2 md:grid-cols-4 gap-x-3 gap-y-1 text-[10px]">
+          <PIIFieldRow label="Donor" value={donation.donor} maskedValue={maskName(donation.donor)} released={piiReleasedFields.has('name')} isManager={isManager}/>
+          <PIIFieldRow label="Email" value={donation.email} maskedValue={maskEmail(donation.email)} released={piiReleasedFields.has('email')} isManager={isManager}/>
+          <PIIFieldRow label="Phone" value={donation.phone} maskedValue={maskPhone(donation.phone)} released={piiReleasedFields.has('phone')} isManager={isManager}/>
+          <PIIFieldRow label="IC" value={donation.icNumber} maskedValue={maskIC(donation.icNumber)} released={piiReleasedFields.has('ic')} isManager={isManager}/>
+          <div className="col-span-2 md:col-span-2"><PIIFieldRow label="Address" value={donation.address} maskedValue={maskAddress(donation.address)} released={piiReleasedFields.has('address')} isManager={isManager}/></div>
+          <div><span className="text-muted-foreground">Amount:</span> <strong>RM {donation.amount.toLocaleString()}</strong></div>
+          <div><span className="text-muted-foreground">Method:</span> {donation.method}</div>
+          <div><span className="text-muted-foreground">Date:</span> {donation.date} {donation.time}HRS</div>
+          <div>
+            <span className="text-muted-foreground">Gateway:</span>{' '}
+            <button type="button" onClick={()=>setShowServerStatus(o=>!o)} className="inline-flex items-center gap-1" title="Click to view OneUptime server status window">
+              <Badge variant="secondary" className={`text-[10px] border-0 cursor-pointer hover:underline inline-flex items-center gap-1 ${donation.gatewayStatus==='Pass'?'bg-emerald-100 text-emerald-700':donation.gatewayStatus==='Pending'?'bg-amber-100 text-amber-700':'bg-red-100 text-red-700'}`}>
+                GW · {donation.gatewayStatus}
+                {/* §Change 4 — inline GW sparkline bars resembling OneUptime */}
+                <span className="inline-flex items-end gap-px h-2 ml-0.5">
+                  {donation.gatewayStatus === 'Pass' ? (
+                    <>
+                      <span className="w-0.5 h-1.5 bg-emerald-500 inline-block rounded-sm"/>
+                      <span className="w-0.5 h-2 bg-emerald-500 inline-block rounded-sm"/>
+                      <span className="w-0.5 h-1.5 bg-emerald-500 inline-block rounded-sm"/>
+                    </>
+                  ) : donation.gatewayStatus === 'Pending' ? (
+                    <>
+                      <span className="w-0.5 h-1 bg-amber-500 inline-block rounded-sm"/>
+                      <span className="w-0.5 h-1.5 bg-amber-500 inline-block rounded-sm"/>
+                      <span className="w-0.5 h-1 bg-amber-500 inline-block rounded-sm"/>
+                    </>
+                  ) : (
+                    <>
+                      <span className="w-0.5 h-1.5 bg-red-500 inline-block rounded-sm"/>
+                      <span className="w-0.5 h-0.5 bg-red-500 inline-block rounded-sm"/>
+                      <span className="w-0.5 h-1 bg-red-500 inline-block rounded-sm"/>
+                    </>
+                  )}
+                </span>
+              </Badge>
+            </button>
+          </div>
+          <div><span className="text-muted-foreground">Finance:</span> <Badge variant="secondary" className={`text-[10px] border-0 ${donation.financeStatus==='Confirmed'?'bg-gray-100 text-gray-700':donation.financeStatus==='Pending Finance'?'bg-amber-100 text-amber-700':donation.financeStatus==='Failed'?'bg-red-100 text-red-700':'bg-gray-100 text-gray-500'}`} title="Finance status">{donation.financeStatus==='Pending Finance'?'Pending':donation.financeStatus}</Badge></div>
+          <div><span className="text-muted-foreground">Server:</span> <Badge variant="outline" className={`text-[10px] ${donation.serverStatus==='Online'?'border-gray-300 text-gray-700':'border-amber-300 text-amber-700'}`} title="Live server status">{donation.serverStatus}</Badge></div>
+          <div><span className="text-muted-foreground">Tax receipt:</span> {donation.taxExemptionRequested ? 'Yes (requested)' : 'No'}</div>
+          {donation.failReason && <div className="col-span-2 md:col-span-4"><span className="text-muted-foreground">Fail reason:</span> <span className="text-red-700">{donation.failReason}</span></div>}
+        </div>
+      </div>
+
+      {/* §Change 10 — Manager-only Delegate + per-field Release PII controls.
+          The PII release is no longer a single toggle: the Manager picks
+          WHICH fields to release via checkboxes. Withheld fields show masked
+          to the assigned Executive with a disabled eye icon + tooltip. */}
+      {isManager && !sop.steps.every(s => s.completed) && (
+        <div className="border rounded-md p-2 bg-purple-50/40 border-purple-200 space-y-1.5">
+          <div className="text-[11px] font-semibold flex items-center gap-1.5 text-purple-800">
+            <ShieldIcon className="w-3 h-3"/> Manager Controls
+          </div>
+          <div className="flex items-center gap-2 flex-wrap">
+            <div className="relative">
+              <Button size="sm" variant="outline" className="text-[11px] h-7" onClick={()=>setDelegateOpen(o=>!o)} title="Delegate this transaction to an Executive">
+                <UserIcon className="w-3 h-3 mr-1"/> {delegateInfo?.delegatedTo ? `Reassign (${delegateInfo.delegatedTo})` : 'Delegate'}
+              </Button>
+              {delegateOpen && (
+                <div className="absolute left-0 top-full mt-1 z-50 w-56 border rounded-md bg-white shadow-lg p-1.5">
+                  <div className="text-[10px] text-muted-foreground px-1 pb-1 border-b mb-0.5">Select an Executive to assign this transaction to:</div>
+                  {executives.map(s => (
+                    <button key={s.id} onClick={()=>{
+                      setConfirmDelegate(s.name);
+                    }} className={`w-full text-left px-2 py-1 hover:bg-muted/30 text-[11px] ${confirmDelegate === s.name ? 'bg-blue-50 border-blue-300' : ''}`}>
+                      <div className="font-medium">{s.name}</div>
+                      <div className="text-[10px] text-muted-foreground">{s.role}</div>
+                    </button>
+                  ))}
+                  {confirmDelegate && (
+                    <div className="border-t mt-1 pt-1.5 space-y-1.5">
+                      <div className="text-[10px] text-muted-foreground px-1">Confirm assignment to <strong className="text-foreground">{confirmDelegate}</strong>?</div>
+                      <Button size="sm" className="text-[11px] h-7 w-full bg-blue-600 hover:bg-blue-700 text-white" onClick={()=>{
+                        onDelegate(confirmDelegate);
+                        setDelegateOpen(false);
+                        setConfirmDelegate(null);
+                      }}>
+                        <svg className="w-3 h-3 mr-1" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>
+                        Confirm assign to: {confirmDelegate}
+                      </Button>
+                      <Button size="sm" variant="outline" className="text-[11px] h-7 w-full" onClick={()=>setConfirmDelegate(null)}>Cancel</Button>
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+            {/* §Release PII — opens an inline panel with 5 checkboxes
+                (Donor Name, Email, Phone, IC/Passport, Address). Manager
+                checks the fields they want to release → click Apply. */}
+            <Button size="sm" variant="outline" className="text-[11px] h-7" onClick={()=>{ setPiiDraft(new Set(piiReleasedFields)); setPiiPanelOpen(o=>!o); }} title="Choose WHICH PII fields to release to the assigned Executive">
+              <ShieldIcon className="w-3 h-3 mr-1"/> Release PII {piiReleasedFields.size > 0 && <Badge variant="secondary" className="text-[9px] ml-1 bg-emerald-100 text-emerald-700 border-0">{piiReleasedFields.size}/5</Badge>}
+            </Button>
+            {delegateInfo?.delegatedTo && (
+              <Badge variant="outline" className="text-[10px] border-purple-300 text-purple-700 bg-purple-50">
+                Delegated to: {delegateInfo.delegatedTo} — PII fields released: {piiReleasedFields.size}/5 {piiReleasedFields.size > 0 ? `(${Array.from(piiReleasedFields).map(f => PII_FIELD_LABELS[f]).join(', ')})` : '(none)'}
+              </Badge>
+            )}
+          </div>
+          {piiPanelOpen && (
+            <div className="border rounded-md bg-white p-2 space-y-1.5">
+              <div className="text-[10px] font-semibold text-purple-800 flex items-center gap-1.5"><ShieldIcon className="w-2.5 h-2.5"/> Choose PII fields to release</div>
+              <div className="text-[10px] text-muted-foreground">Checked fields will be visible (unmasked) to the assigned Executive. Unchecked fields stay masked with a disabled eye icon.</div>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-1">
+                {PII_FIELD_KEYS.map(f => {
+                  const checked = piiDraft.has(f);
+                  return (
+                    <label key={f} className={`flex items-center gap-1.5 px-2 py-1.5 border rounded text-[11px] cursor-pointer ${checked ? 'bg-emerald-50 border-emerald-300 text-emerald-800' : 'border-gray-200 hover:bg-muted/30'}`}>
+                      <Checkbox checked={checked} onCheckedChange={(v)=>{ setPiiDraft(prev => { const n = new Set(prev); if (v) n.add(f); else n.delete(f); return n; }); }} className="w-3.5 h-3.5"/>
+                      <span className="flex-1">{PII_FIELD_LABELS[f]}</span>
+                    </label>
+                  );
+                })}
+              </div>
+              <div className="flex gap-1.5">
+                <Button size="sm" variant="outline" className="text-[11px] h-7 flex-1" onClick={()=>{ setPiiPanelOpen(false); setPiiDraft(new Set(piiReleasedFields)); }}>Cancel</Button>
+                <Button size="sm" className="text-[11px] h-7 flex-1 bg-emerald-600 hover:bg-emerald-700 text-white" onClick={()=>{ onApplyPII(piiDraft); setPiiPanelOpen(false); }}>
+                  <CheckIcon className="w-3 h-3 mr-0.5"/> Apply
+                </Button>
+              </div>
+            </div>
+          )}
+          {!delegateInfo?.delegatedTo && (
+            <p className="text-[10px] text-muted-foreground">Delegate this transaction to an Executive so they see it in their VERIFY/RESOLVE tab. When PII fields are withheld, the Executive sees masked donor details only.</p>
+          )}
+        </div>
+      )}
+
+      {/* §Inline OneUptime server status view — Change 5 */}
+      {showServerStatus && <ServerStatusView donation={donation}/>}
+
+      {/* §Email-link popover removed from the expanded row — it now
+          lives on the row-level mail button in the Payment Details cell.
+          Per user spec: "this is to be on click at email icon on ledger
+          not in under the manager control." The expanded row no longer
+          duplicates the mail-icon popover. */}
+
+      {/* VERIFY step content */}
+      {!verifyStep.completed && currentStepId === 'verify' && (
+        <div className="border rounded-md p-2.5 bg-amber-50/40 border-amber-200 space-y-2">
+          <div className="text-[11px] font-semibold flex items-center gap-1.5 text-amber-800">
+            <CheckIcon className="w-3 h-3"/> VERIFY — {verifyStep.description}
+          </div>
+          {/* §GW Fail workflow — per user spec: "if gateway fails manager
+              exec can self verify then the next task to include directly
+              is the finance verification."
+              So the flow is:
+                1. Self-verify the gateway failure (immediate, no Finance
+                   round-trip for the gateway status).
+                2. AFTER self-verify, Finance verification is the next
+                   task — Finance needs to verify whether the payment
+                   was actually received despite the gateway failure
+                   (sometimes gateway fails but payment goes through).
+                3. Once Finance responds, the VERIFY step completes and
+                   the txn proceeds to RESOLVE.
+              Applies to YUTP. For TAZU, no Finance verification is
+              needed (TAZU has direct account access). */}
+          {isGwFail ? (
+            <div className="space-y-2">
+              {/* §Step 1: Self-verify the gateway failure (immediate). */}
+              {!sop.selfVerifiedGwFail && (
+                <div className="border-2 rounded-md p-2.5 bg-red-50/60 border-red-300 text-[11px] text-red-800 space-y-2">
+                  <div className="flex items-start gap-1.5">
+                    <AlertTriangleIcon className="w-3.5 h-3.5 mt-0.5 flex-shrink-0"/>
+                    <div>
+                      <strong>Gateway FAILED — Self-verify the gateway failure.</strong>
+                      <p className="mt-1">The payment gateway rejected this transaction (reason: {donation.failReason ?? 'unspecified'}). Click "Self-Verify (GW Fail)" to confirm the gateway failure. {isZakat ? 'For TAZU, no Finance verification is needed — you can proceed to RESOLVE.' : 'After self-verify, Finance verification is the next task to confirm whether the payment was actually received despite the gateway failure.'}</p>
+                    </div>
+                  </div>
+                  <div className="flex gap-1.5">
+                    <Button
+                      size="sm"
+                      className="text-[11px] h-7 text-white bg-red-600 hover:bg-red-700"
+                      disabled={isLocked}
+                      onClick={()=>{
+                        onUpdateSOP({ ...sop, selfVerifiedGwFail: true });
+                        onLogActivity(`Self-verified gateway failure (GW Fail) — by ${currentUserEmail} (${role})`);
+                      }}
+                      title="Self-verify the gateway failure (no Finance round-trip for the gateway status)"
+                    >
+                      <CheckIcon className="w-3 h-3 mr-0.5"/> Self-Verify (GW Fail)
+                    </Button>
+                  </div>
+                </div>
+              )}
+
+              {/* §Step 2: After self-verify, Finance verification is the
+                  next task (YUTP only — TAZU skips Finance entirely). */}
+              {sop.selfVerifiedGwFail && isZakat && (
+                <div className="border rounded-md p-2 bg-emerald-50/40 border-emerald-200 text-[11px] text-emerald-800 flex items-start gap-1.5">
+                  <CheckIcon className="w-3 h-3 mt-0.5 flex-shrink-0"/>
+                  <span><strong>Self-verified.</strong> TAZU has direct account access — no Finance verification needed. Click "Mark Verify Complete" to proceed to RESOLVE.</span>
+                </div>
+              )}
+              {sop.selfVerifiedGwFail && !isZakat && (
+                <>
+                  <div className="border rounded-md p-2 bg-blue-50/40 border-blue-200 text-[11px] text-blue-800 flex items-start gap-1.5">
+                    <CheckIcon className="w-3 h-3 mt-0.5 flex-shrink-0"/>
+                    <div>
+                      <strong>Gateway failure self-verified.</strong>
+                      <p className="mt-1">Next task: <strong>Finance verification</strong> — Finance needs to confirm whether the payment was actually received despite the gateway failure (sometimes gateway fails but the donor's bank still processed the charge).</p>
+                    </div>
+                  </div>
+                  {/* §Finance Verification Block — same as the non-GW-Fail
+                      flow. Finance can confirm / mark "Not Received" /
+                      "Amount Mismatch" / "Further Verification Required". */}
+                  <FinanceVerificationBlock
+                    donation={donation}
+                    verification={sop.financeVerification}
+                    onUpdate={(next)=>onUpdateSOP({ ...sop, financeVerification: next, financeRespondedAt: next.result ? new Date().toLocaleString('en-MY',{hour12:false}) : sop.financeRespondedAt, verifySubstate: next.result === 'Confirmed' ? 'Finance Validated' : sop.verifySubstate })}
+                    isLocked={isLocked}
+                    onLogActivity={onLogActivity}
+                    role={role}
+                  />
+                  {/* §Push to Finance Pool button */}
+                  {!financeValidated && (
+                    <Button size="sm" variant="outline" className="text-[11px] h-7 w-full border-amber-400 text-amber-800 bg-amber-50/60 hover:bg-amber-100" disabled={isLocked} onClick={onPushToFinance} title="Push this transaction to the Finance pool for batch validation">
+                      <PoolIcon className="w-3 h-3 mr-1"/> Push to Finance Pool
+                    </Button>
+                  )}
+                  <div className="flex gap-1.5">
+                    <Button
+                      size="sm"
+                      className="text-[11px] h-7 text-white bg-amber-600 hover:bg-amber-700"
+                      disabled={isLocked || !financeValidated}
+                      onClick={completeVerify}
+                      title={financeValidated ? 'Mark verify complete — gateway self-verified + Finance verified' : 'Finance validation required before completing this step'}
+                    >
+                      <CheckIcon className="w-3 h-3 mr-0.5"/> Mark Verify Complete
+                    </Button>
+                    {!financeValidated && <span className="text-[10px] text-amber-700 self-center">Finance verification required (after self-verify) before completing this step.</span>}
+                  </div>
+                </>
+              )}
+              {/* §For TAZU GW Fail — after self-verify, can directly
+                  complete the VERIFY step. */}
+              {sop.selfVerifiedGwFail && isZakat && (
+                <div className="flex gap-1.5">
+                  <Button
+                    size="sm"
+                    className="text-[11px] h-7 text-white bg-amber-600 hover:bg-amber-700"
+                    disabled={isLocked}
+                    onClick={completeVerify}
+                    title="Mark verify complete — gateway self-verified (TAZU, no Finance needed)"
+                  >
+                    <CheckIcon className="w-3 h-3 mr-0.5"/> Mark Verify Complete
+                  </Button>
+                </div>
+              )}
+            </div>
+          ) : (
+            <>
+              {/* §Finance validation 2 sub-states — only shown when GW
+                  is NOT Fail (since GW Fail bypasses the standard
+                  Finance-first flow). */}
+              <div className="border rounded p-1.5 bg-white">
+                <div className="text-[10px] text-muted-foreground mb-1">VERIFY sub-state:</div>
+                <div className="flex items-center gap-1.5">
+                  <Badge variant="outline" className={`text-[10px] ${financeValidated ? 'border-gray-200 text-muted-foreground bg-gray-50' : 'border-amber-400 text-amber-800 bg-amber-100'}`}>
+                    {financeValidated ? '✓ ' : ''}Pending Finance Validation
+                  </Badge>
+                  <ChevronRightIcon className="w-2.5 h-2.5 text-muted-foreground"/>
+                  <Badge variant="outline" className={`text-[10px] ${financeValidated ? 'border-emerald-400 text-emerald-800 bg-emerald-100' : 'border-gray-200 text-muted-foreground bg-gray-50'}`}>
+                    {financeValidated ? '✓ ' : ''}Finance Validated
+                  </Badge>
+                </div>
+                {!financeValidated && <div className="text-[10px] text-amber-700 mt-1">Cannot proceed to next step until Finance validates the payment.</div>}
+              </div>
+              {needsFinanceVerif ? (
+                <FinanceVerificationBlock
+                  donation={donation}
+                  verification={sop.financeVerification}
+                  onUpdate={(next)=>onUpdateSOP({ ...sop, financeVerification: next, financeRespondedAt: next.result ? new Date().toLocaleString('en-MY',{hour12:false}) : sop.financeRespondedAt, verifySubstate: next.result === 'Confirmed' ? 'Finance Validated' : sop.verifySubstate })}
+                  isLocked={isLocked}
+                  onLogActivity={onLogActivity}
+                  role={role}
+                />
+              ) : (
+                <div className="border rounded-md p-2 bg-emerald-50/40 border-emerald-200 text-[11px] text-emerald-800 flex items-start gap-1.5">
+                  <ShieldIcon className="w-3 h-3 mt-0.5 flex-shrink-0"/>
+                  <span><strong>TAZU direct account access —</strong> TAZU staff have authorised access to the financial account. No Finance verification round-trip is required for zakat transactions.</span>
+                </div>
+              )}
+              {/* §Push to Finance Pool button */}
+              {!isZakat && !financeValidated && (
+                <Button size="sm" variant="outline" className="text-[11px] h-7 w-full border-amber-400 text-amber-800 bg-amber-50/60 hover:bg-amber-100" disabled={isLocked} onClick={onPushToFinance} title="Push this transaction to the Finance pool for batch validation">
+                  <PoolIcon className="w-3 h-3 mr-1"/> Push to Finance Pool
+                </Button>
+              )}
+              <div className="flex gap-1.5">
+                <Button
+                  size="sm"
+                  className="text-[11px] h-7 text-white bg-amber-600 hover:bg-amber-700"
+                  disabled={isLocked || (!isZakat && !financeValidated)}
+                  onClick={completeVerify}
+                  title={financeValidated || isZakat ? 'Mark verify complete' : 'Finance validation required first'}
+                >
+                  <CheckIcon className="w-3 h-3 mr-0.5"/> Mark Verify Complete
+                </Button>
+                {!needsFinanceVerif && <span className="text-[10px] text-muted-foreground self-center">Direct verification — no Finance round-trip needed for TAZU.</span>}
+                {needsFinanceVerif && !financeValidated && <span className="text-[10px] text-amber-700 self-center">Finance validation required before completing this step.</span>}
+              </div>
+            </>
+          )}
+          {/* §More Info — Shared Details + Request More Details */}
+          <StepMoreInfo
+            stepId="verify"
+            shared={sharedDetails.verify ?? []}
+            pendingRequests={pendingDetailRequests.filter(r => r.stepId === 'verify')}
+            isManager={isManager}
+            isOpen={stepMoreInfoOpen.has('verify')}
+            onToggle={()=>onToggleStepMoreInfo('verify')}
+            onAddShared={(text)=>onAddSharedDetail('verify', text)}
+            onRequestMore={(text)=>onRequestMoreDetails('verify', text)}
+            onResolveRequest={onResolveDetailRequest}
+          />
+        </div>
+      )}
+
+      {/* AUTHORISE step content */}
+      {authoriseStep && !authoriseStep.completed && currentStepId === 'authorise' && (
+        <div className="border rounded-md p-2.5 bg-blue-50/40 border-blue-200 space-y-2">
+          <div className="text-[11px] font-semibold flex items-center gap-1.5 text-blue-800">
+            <ShieldIcon className="w-3 h-3"/> AUTHORISE — {authoriseStep.description}
+          </div>
+          {role === 'Executive' ? (
+            <>
+              <p className="text-[11px] text-muted-foreground">As Executive, submit the tax-deductible receipt issuance (or refund approval) to the Manager for authorisation. On submit, the transaction moves to the AUTHORISE tab visible to Manager.</p>
+              <div className="flex gap-1.5">
+                <Button size="sm" className="text-[11px] h-7 bg-blue-600 hover:bg-blue-700 text-white" disabled={isLocked || authoriseStep.status === 'Submitted for authorisation'} onClick={submitForAuthorisation}>
+                  <SendIcon className="w-3 h-3 mr-0.5"/> {authoriseStep.status === 'Submitted for authorisation' ? 'Submitted' : 'Submit for Authorisation'}
+                </Button>
+              </div>
+            </>
+          ) : (
+            <>
+              <p className="text-[11px] text-muted-foreground">As Manager, authorise the tax-deductible receipt issuance (or refund approval). On authorise, the transaction moves to the RECORD tab.</p>
+              <div className="flex gap-1.5">
+                <Button size="sm" className="text-[11px] h-7 bg-emerald-600 hover:bg-emerald-700 text-white" disabled={isLocked} onClick={managerAuthorise}>
+                  <CheckIcon className="w-3 h-3 mr-0.5"/> Authorise Receipt Issuance
+                </Button>
+              </div>
+            </>
+          )}
+          {authoriseStep.status === 'Submitted for authorisation' && (
+            <div className="text-[10px] text-blue-700 bg-blue-50 border border-blue-200 rounded px-2 py-1">Submitted — awaiting Manager authorisation. Switch to Manager role to see this transaction in the AUTHORISE tab.</div>
+          )}
+          {/* §More Info — Shared Details + Request More Details */}
+          <StepMoreInfo
+            stepId="authorise"
+            shared={sharedDetails.authorise ?? []}
+            pendingRequests={pendingDetailRequests.filter(r => r.stepId === 'authorise')}
+            isManager={isManager}
+            isOpen={stepMoreInfoOpen.has('authorise')}
+            onToggle={()=>onToggleStepMoreInfo('authorise')}
+            onAddShared={(text)=>onAddSharedDetail('authorise', text)}
+            onRequestMore={(text)=>onRequestMoreDetails('authorise', text)}
+            onResolveRequest={onResolveDetailRequest}
+          />
+        </div>
+      )}
+
+      {/* RESOLVE step content */}
+      {resolveStep && !resolveStep.completed && currentStepId === 'resolve' && (
+        <div className="border rounded-md p-2.5 bg-amber-50/40 border-amber-200 space-y-2">
+          <div className="text-[11px] font-semibold flex items-center gap-1.5 text-amber-800">
+            <AlertTriangleIcon className="w-3 h-3"/> RESOLVE — {resolveStep.description}
+          </div>
+          <p className="text-[11px] text-muted-foreground">Contact the donor and record the agreed outcome.</p>
+          {!sop.resolution.outcome ? (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-1.5">
+              <button type="button" disabled={isLocked} onClick={()=>chooseResolutionOutcome('A_donation_retained')} className="border-2 rounded p-2 text-left hover:bg-emerald-50/50 border-emerald-300 bg-white">
+                <div className="text-[11px] font-semibold text-emerald-800">A. Donation retained</div>
+                <div className="text-[10px] text-muted-foreground">Donor confirms the payment should proceed. Transaction continues through the normal process.</div>
+              </button>
+              <button type="button" disabled={isLocked} onClick={()=>chooseResolutionOutcome('B_refund_requested')} className="border-2 rounded p-2 text-left hover:bg-amber-50/50 border-amber-300 bg-white">
+                <div className="text-[11px] font-semibold text-amber-800">B. Refund requested</div>
+                <div className="text-[10px] text-muted-foreground">Donor requests a refund. Submit for Manager authorisation + Finance processing.</div>
+              </button>
+            </div>
+          ) : (
+            <div className="space-y-1.5">
+              <div className="border rounded p-2 bg-white text-[11px]">
+                <div className="flex items-center gap-1.5"><span className="text-muted-foreground">Outcome:</span> <Badge variant="secondary" className={`text-[10px] border-0 ${sop.resolution.outcome === 'A_donation_retained' ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-700'}`}>{sop.resolution.outcome === 'A_donation_retained' ? 'A — Donation retained' : 'B — Refund requested'}</Badge></div>
+                {sop.resolution.donorContactedAt && <div className="text-[10px] text-muted-foreground mt-0.5">Donor contacted at {sop.resolution.donorContactedAt}</div>}
+              </div>
+              <Textarea
+                value={sop.resolution.donorDecisionNote ?? ''}
+                onChange={e=>onUpdateSOP({ ...sop, resolution: { ...sop.resolution, donorDecisionNote: e.target.value } })}
+                disabled={isLocked}
+                className="text-[11px] min-h-[40px]"
+                placeholder="Donor decision note (e.g. donor confirmed via phone on 18 Sep 2026 — wants refund to original card)..."
+              />
+              <div className="flex gap-1.5 flex-wrap">
+                <Button size="sm" variant="outline" className="text-[11px] h-7" disabled={isLocked} onClick={()=>onUpdateSOP({ ...sop, resolution: { ...sop.resolution, outcome: undefined } })}>Change outcome</Button>
+                <Button size="sm" className="text-[11px] h-7 bg-amber-600 hover:bg-amber-700 text-white" disabled={isLocked} onClick={completeResolve}>
+                  <CheckIcon className="w-3 h-3 mr-0.5"/> {sop.resolution.outcome === 'B_refund_requested' && role === 'Executive' ? 'Submit Refund for Authorisation' : 'Complete Resolve'}
+                </Button>
+                {sop.resolution.outcome === 'B_refund_requested' && role === 'Manager' && (
+                  <Button size="sm" className="text-[11px] h-7 bg-amber-700 hover:bg-amber-800 text-white" disabled={isLocked} onClick={onProcessRefund}>
+                    Process Refund
+                  </Button>
+                )}
+              </div>
+            </div>
+          )}
+          {/* §More Info — Shared Details + Request More Details */}
+          <StepMoreInfo
+            stepId="resolve"
+            shared={sharedDetails.resolve ?? []}
+            pendingRequests={pendingDetailRequests.filter(r => r.stepId === 'resolve')}
+            isManager={isManager}
+            isOpen={stepMoreInfoOpen.has('resolve')}
+            onToggle={()=>onToggleStepMoreInfo('resolve')}
+            onAddShared={(text)=>onAddSharedDetail('resolve', text)}
+            onRequestMore={(text)=>onRequestMoreDetails('resolve', text)}
+            onResolveRequest={onResolveDetailRequest}
+          />
+        </div>
+      )}
+
+      {/* RECORD step content */}
+      {currentStepId === 'record' && !recordStep.completed && (
+        <div className="border rounded-md p-2.5 bg-emerald-50/40 border-emerald-200 space-y-2">
+          <div className="text-[11px] font-semibold flex items-center gap-1.5 text-emerald-800">
+            <CheckIcon className="w-3 h-3"/> RECORD — {recordStep.description}
+          </div>
+          <p className="text-[11px] text-muted-foreground">
+            {isTaxReceipt
+              ? 'System will generate the official tax-deductible receipt, email it to the donor, record the receipt number, and finalise the transaction.'
+              : isException
+                ? 'System will record the final resolution without deleting the original transaction history.'
+                : 'System will record the transaction as a completed donation and post it to the ledger.'}
+          </p>
+          <div className="flex gap-1.5 flex-wrap">
+            <Button size="sm" className="text-[11px] h-7 bg-emerald-600 hover:bg-emerald-700 text-white" disabled={isLocked} onClick={completeRecord}>
+              <CheckIcon className="w-3 h-3 mr-0.5"/> {isTaxReceipt ? 'Generate Receipt + Record' : 'Record Transaction'}
+            </Button>
+            <Button size="sm" variant="outline" className="text-[11px] h-7" disabled={isLocked} onClick={onPushToRecord} title="Push this transaction to the Record pool for batch recording">
+              <PoolIcon className="w-3 h-3 mr-0.5"/> Push to Record Pool
+            </Button>
+            <Button size="sm" variant="outline" className="text-[11px] h-7" disabled={isLocked} onClick={onLockRecord} title="Push this transaction to Record Management as a fixed, immutable record.">
+              <LockIcon className="w-3 h-3 mr-0.5"/> Lock & Push to Record Management
+            </Button>
+          </div>
+          {/* §More Info — Shared Details + Request More Details */}
+          <StepMoreInfo
+            stepId="record"
+            shared={sharedDetails.record ?? []}
+            pendingRequests={pendingDetailRequests.filter(r => r.stepId === 'record')}
+            isManager={isManager}
+            isOpen={stepMoreInfoOpen.has('record')}
+            onToggle={()=>onToggleStepMoreInfo('record')}
+            onAddShared={(text)=>onAddSharedDetail('record', text)}
+            onRequestMore={(text)=>onRequestMoreDetails('record', text)}
+            onResolveRequest={onResolveDetailRequest}
+          />
+        </div>
+      )}
+
+      {/* §Save Progress button — Change 8. Divider line removed per user
+          request — the Save Progress row no longer has a border-t divider
+          line under the Manager Controls area. */}
+      {!sop.steps.every(s => s.completed) && (
+        <div className="flex items-center justify-between gap-2 pt-1">
+          <Button size="sm" variant="outline" className="text-[11px] h-7" onClick={onSaveProgress} title="Save the current SOP state so you can leave and come back">
+            <SaveIcon className="w-3 h-3 mr-1"/> Save Progress
+          </Button>
+          {sop.savedAt && <span className="text-[10px] text-muted-foreground">Last saved at <span className="font-mono">{sop.savedAt}</span> by {sop.savedBy ?? '—'}</span>}
+        </div>
+      )}
+
+      {/* Completed-record summary + receipt email confirmation */}
+      {sop.steps.every(s => s.completed) && (
+        <div className="border rounded-md p-2 bg-emerald-50/40 border-emerald-200 text-[11px] space-y-1">
+          <div className="font-semibold text-emerald-800 flex items-center gap-1.5"><CheckIcon className="w-3 h-3"/> Transaction finalised</div>
+          {sop.receiptNumber && <div><span className="text-muted-foreground">Receipt No:</span> <span className="font-mono">{sop.receiptNumber}</span></div>}
+          {sop.recordedAt && <div><span className="text-muted-foreground">Recorded at:</span> {sop.recordedAt}</div>}
+          {isTaxReceipt && sop.receiptEmailSentAt && (
+            <div className="text-[10px] text-emerald-700 flex items-center gap-1.5 border-t pt-1 mt-1">
+              <MailIcon className="w-3 h-3"/>
+              <span><strong>Receipt email sent to</strong> <span className="font-mono">{donation.email}</span> at <span className="font-mono">{sop.receiptEmailSentAt}</span></span>
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/* ============================================================ */
+/* MAIN COMPONENT — WFDonationLedger                             */
+/* ============================================================ */
+
 export function WFDonationLedger() {
-  const [topTab, setTopTab] = useState<'current' | 'record' | 'live' | 'followups'>('current');
-  const [visibleTabs, setVisibleTabs] = useState<Set<'live' | 'followups'>>(new Set(['live', 'followups']));
-  const [tabsMenuOpen, setTabsMenuOpen] = useState(false);
-  const [showAuditLog, setShowAuditLog] = useState(false);
-  const tabsMenuRef = useRef<HTMLDivElement>(null);
-  useEffect(() => { function h(e:MouseEvent){ if(tabsMenuRef.current && !tabsMenuRef.current.contains(e.target as Node)) setTabsMenuOpen(false); } document.addEventListener('mousedown',h); return ()=>document.removeEventListener('mousedown',h); }, []);
-
+  const [role, setRole] = useState<Role>('Manager');
+  /* §Navigation context — used by the gear menu to actually link to
+     other backend pages (Contribution Management, Compliance & Data
+     Governance, Reports & Analytics, Executive Dashboard) instead of
+     just showing an alert. */
+  const { navigateTo } = useNav();
+  const [sopFilter, setSopFilter] = useState<YutpTazuFilter>('ALL');
+  const [mainTab, setMainTab] = useState<MainTabId>('mail'); // §Default to Fundraising Mail
+  const [subTab, setSubTab] = useState<SubTabId>('verify');
+  const [taskGroupExpanded, setTaskGroupExpanded] = useState(false);
   const [donations, setDonations] = useState<Donation[]>(DONATIONS_SEED);
-
-  const [timeFilter, setTimeFilter] = useState<'current' | 'past'>('current');
-  const [yearFilter, setYearFilter] = useState('all');
-  const [monthFilter, setMonthFilter] = useState('all');
+  const [emails, setEmails] = useState<Email[]>(EMAIL_SEED);
+  const [openEmailId, setOpenEmailId] = useState<string | null>(null);
+  const [expandedTxnId, setExpandedTxnId] = useState<string | null>(null);
+  const [sopStates, setSopStates] = useState<Record<string, SOPState>>({});
+  const [lockedRecords, setLockedRecords] = useState<Record<string, { lockedAt: string; lockedBy: string }>>({});
+  const [financePool, setFinancePool] = useState<Set<string>>(new Set());
+  const [recordPool, setRecordPool] = useState<Set<string>>(new Set());
+  const [showFinancePool, setShowFinancePool] = useState(false);
+  /* §Record Pool dropdown state — separate from Finance Pool.
+     Per user spec: "in Task management add Record Pool next to finance
+     pool." Sits next to the Finance Pool dropdown in the Filter card. */
+  const [showRecordPool, setShowRecordPool] = useState(false);
+  const [auditLog, setAuditLog] = useState<AuditLogEntry[]>([]);
+  const [ledgerCategories, setLedgerCategories] = useState<string[]>(DEFAULT_LEDGER_CATEGORIES);
+  const [search, setSearch] = useState('');
   const [selectedCatFilters, setSelectedCatFilters] = useState<string[]>([]);
   const [categoryFilterOpen, setCategoryFilterOpen] = useState(false);
   const categoryFilterRef = useRef<HTMLDivElement>(null);
-  useEffect(() => { function h(e:MouseEvent){ if(categoryFilterRef.current && !categoryFilterRef.current.contains(e.target as Node)) setCategoryFilterOpen(false); } document.addEventListener('mousedown',h); return ()=>document.removeEventListener('mousedown',h); }, []);
-  const [search, setSearch] = useState('');
-  const [viewAll, setViewAll] = useState(false);
-  const [currentPage, setCurrentPage] = useState(1);
-  const [showRefund, setShowRefund] = useState(false);
-  const [refundTxnId, setRefundTxnId] = useState<string | null>(null);
-  const [encryptMode, setEncryptMode] = useState(true);
-  const [exportOpen, setExportOpen] = useState(false);
-  const exportRef = useRef<HTMLDivElement>(null);
-  useEffect(() => { function h(e:MouseEvent){ if(exportRef.current && !exportRef.current.contains(e.target as Node)) setExportOpen(false); } document.addEventListener('mousedown',h); return ()=>document.removeEventListener('mousedown',h); }, []);
+  const [timeFilter, setTimeFilter] = useState<'current' | 'past'>('current');
+  const [yearFilter, setYearFilter] = useState('all');
+  const [monthFilter, setMonthFilter] = useState('all');
   const [sortBy, setSortBy] = useState<'latest' | 'priority'>('priority');
   const [showAffectedOnly, setShowAffectedOnly] = useState(false);
   const [taskFilter, setTaskFilter] = useState<string | null>(null);
-  const [caseTxnId, setCaseTxnId] = useState<string | null>(null);
-  const [caseFocus, setCaseFocus] = useState<'reconcile' | 'tax' | null>(null);
-  const [reassignTxnId, setReassignTxnId] = useState<string | null>(null);
-  const [followUpStates, setFollowUpStates] = useState<Record<string, FollowUpState>>({});
-  const [reconciliationStates, setReconciliationStates] = useState<Record<string, ReconciliationState>>({});
-  const [taxWorkflows, setTaxWorkflows] = useState<Record<string, TaxReceiptWorkflow>>({});
-  const [lockedRecords, setLockedRecords] = useState<Record<string, {lockedAt: string; lockedBy: string}>>({});
-  const [selectedTxnIds, setSelectedTxnIds] = useState<Set<string>>(new Set());
-  const [showAssignModal, setShowAssignModal] = useState(false);
-  const [decryptionReleased, setDecryptionReleased] = useState<Record<string, boolean>>({});
-  const [showManualEntryModal, setShowManualEntryModal] = useState(false);
-  const [liveTxns, setLiveTxns] = useState<LiveTransaction[]>(SAMPLE_LIVE_TXNS);
-  const [liveFilter, setLiveFilter] = useState<'all' | 'active' | 'needs_nudge' | 'completed'>('all');
-  const [liveChatTxnId, setLiveChatTxnId] = useState<string | null>(null);
-  const [liveDelegateTxnId, setLiveDelegateTxnId] = useState<string | null>(null);
-  // §Ledger of Record (LOR) — Year + search filters for locked records
+  const [viewAll, setViewAll] = useState(false);
+  const [currentPage, setCurrentPage] = useState(1);
+  const [encryptMode, setEncryptMode] = useState(true);
+  const [kpiCollapsed, setKpiCollapsed] = useState(false);
+  const [campaignPerformanceCollapsed, setCampaignPerformanceCollapsed] = useState(false);
+  const [expandedCampaign, setExpandedCampaign] = useState<string | null>(null);
+  const [showAuditLog, setShowAuditLog] = useState(false);
   const [lorYearFilter, setLorYearFilter] = useState<string>('all');
   const [lorSearch, setLorSearch] = useState('');
-  // §Admin dashboard merge — collapsible rows in the Campaign Performance
-  // table + collapsible Channel Attribution sidebar.
-  const [expandedCampaign, setExpandedCampaign] = useState<string | null>(null);
-  const [channelsOpen, setChannelsOpen] = useState(true);
+  /* §Change 6 — Live tab state. Simulated 5-second live updates. */
+  const [liveTxns, setLiveTxns] = useState<LiveTransaction[]>(SAMPLE_LIVE_TXNS);
+  /* §Change 8 — Split View toggle (mail | tasks side by side). */
+  /* §Split-view toggle removed — when an email is open and the user is on
+     Task Management, the email panel + task panel are visible side-by-side
+     by default (see the Task Management tab render below). */
+  const [linkingEmailId, setLinkingEmailId] = useState<string | null>(null);
+  /* §Change 10 — per-txn delegation + per-field PII release state.
+     PII release is no longer all-or-nothing: the Manager picks WHICH
+     fields (name, email, phone, ic, address) to release. Withheld
+     fields show masked with a disabled eye icon + tooltip. */
+  const [delegations, setDelegations] = useState<Record<string, { delegatedTo: string; piiReleasedFields: Set<PIIField> }>>({});
+  /* §Step More Info state — tracks shared details (Manager → Executive),
+     pending detail requests (Executive → Manager), and which steps have
+     their "More Info" panel expanded per txn. */
+  const [sharedDetails, setSharedDetails] = useState<Record<string, Partial<Record<SOPStepId, string[]>>>>({});
+  const [pendingDetailRequests, setPendingDetailRequests] = useState<Record<string, DetailRequest[]>>({});
+  const [stepMoreInfoOpen, setStepMoreInfoOpen] = useState<Record<string, Set<SOPStepId>>>({});
+  /* §Toast notifications — mock for "Request sent to Manager" + Outlook import. */
+  const [toast, setToast] = useState<{ id: string; text: string } | null>(null);
+  /* §Linked-emails modal state — opens a popup showing all emails linked
+     to a transaction. Replaces the inline expansion that was causing the
+     expanded row to grow taller and break the table layout. */
+  const [linkedEmailsModalTxnId, setLinkedEmailsModalTxnId] = useState<string | null>(null);
+  /* §Row-level mail popover state — when set, opens the consolidated
+     mail-icon popover on that transaction row (in the Payment Details
+     cell). Per user spec: "this is to be on click at email icon on
+     ledger not in under the manager control." */
+  const [rowMailPopoverTxnId, setRowMailPopoverTxnId] = useState<string | null>(null);
+  /* §Gear menu state — opens the account/user-switcher dropdown that
+     replaces the old Executive|Manager toggle button. Per user spec. */
+  const [gearMenuOpen, setGearMenuOpen] = useState(false);
+  /* §KPI breakdown tile state — when set, opens a popup showing the
+     breakdown for that KPI (e.g. Total Raised → YUTP/TAZU/verified/
+     unverified split). Per user spec: KPIs expand to lists. */
+  const [kpiBreakdownTile, setKpiBreakdownTile] = useState<string | null>(null);
 
-  useEffect(() => {
-    if (topTab !== 'live') return;
-    const interval = setInterval(() => {
-      setLiveTxns(prev => prev.map(t => {
-        if (t.stage === 'completed' || t.stage === 'failed' || t.stage === 'abandoned') return t;
-        const newIdle = t.secondsIdle + 5;
-        return { ...t, secondsIdle: newIdle, lastActivity: `${newIdle} seconds ago`, needsNudge: newIdle > 60 && !t.chatbotOffered };
-      }));
-    }, 5000);
-    return () => clearInterval(interval);
-  }, [topTab]);
-  function updateLiveTxn(id: string, updates: Partial<LiveTransaction>) { setLiveTxns(prev => prev.map(t => t.id === id ? {...t, ...updates} : t)); }
+  // Active sub-tab derived: if mainTab === 'tasks', use subTab; otherwise null.
+  const activeTab: SubTabId = mainTab === 'tasks' ? subTab : 'verify';
 
-  const [auditLog, setAuditLog] = useState<AuditLogEntry[]>([]);
-  const [ledgerCategories, setLedgerCategories] = useState<string[]>(DEFAULT_LEDGER_CATEGORIES);
-  const [adminUptime, setAdminUptime] = useState<any>(null);
+  useEffect(() => { function h(e:MouseEvent){ if(categoryFilterRef.current && !categoryFilterRef.current.contains(e.target as Node)) setCategoryFilterOpen(false); } document.addEventListener('mousedown',h); return ()=>document.removeEventListener('mousedown',h); }, []);
 
+  // Load ledger categories from sessionStorage (preserves cross-page config)
   useEffect(() => {
     try {
       const r = sessionStorage.getItem('contribution_category_configs');
@@ -1756,146 +4736,482 @@ export function WFDonationLedger() {
       const o = sessionStorage.getItem('contribution_category_order');
       if (o) { const ord = JSON.parse(o); if (Array.isArray(ord) && ord.length > 0) setLedgerCategories([...ord, 'Zakat']); }
     } catch(e){}
-    try { const r = sessionStorage.getItem('admin_uptime_status'); if(r){const d=JSON.parse(r); if(d&&d.services) setAdminUptime(d);} } catch(e){}
   }, []);
 
-  useEffect(() => { setViewAll(false); setCurrentPage(1); }, [timeFilter, yearFilter, monthFilter, selectedCatFilters, search, showAffectedOnly, sortBy, taskFilter, topTab, lorYearFilter, lorSearch]);
+  useEffect(() => { setViewAll(false); setCurrentPage(1); }, [mainTab, subTab, timeFilter, yearFilter, monthFilter, selectedCatFilters, search, showAffectedOnly, sortBy, taskFilter, sopFilter, lorYearFilter, lorSearch]);
 
-  function logAction(action: AuditLogEntry['action'], recordCount: number) { setAuditLog(prev => [{id:'log-'+Date.now()+'-'+Math.random().toString(36).slice(2,6),timestamp:new Date().toLocaleString('en-MY',{hour12:false}),action,user:'admin@utp.edu.my',recordCount},...prev].slice(0,50)); }
-  function toggleEncrypt() { setEncryptMode(prev => { const n=!prev; logAction(n?'encrypt':'decrypt',sortedFiltered.length); return n; }); }
-  function handleExport(format:'csv'|'pdf'|'pii') {
-    if (format === 'pii') {
-      if (encryptMode) { alert('Cannot export full PII details while data is encrypted. Disable encryption (Decrypt toggle) first.'); setExportOpen(false); return; }
-      if (!confirm('WARNING: This export contains unmasked PII data. Action will be logged. Continue?')) { setExportOpen(false); return; }
-      logAction('export_pii', sortedFiltered.length);
-      setExportOpen(false);
-      alert(`Wireframe: Full PII export triggered for ${sortedFiltered.length} donations. Action logged.`);
-      return;
+  /* §Change 6 — simulated live updates: every 5 seconds, increment
+     secondsIdle for active sessions, refresh lastActivity, and flip
+     needsNudge when idle > 60s. */
+  useEffect(() => {
+    const interval = setInterval(() => {
+      setLiveTxns(prev => prev.map(t => {
+        if (t.stage === 'completed' || t.stage === 'failed' || t.stage === 'abandoned') return t;
+        const newIdle = t.secondsIdle + 5;
+        return {
+          ...t,
+          secondsIdle: newIdle,
+          lastActivity: newIdle < 60 ? `${newIdle} seconds ago` : `${Math.floor(newIdle / 60)} min ${newIdle % 60} sec ago`,
+          needsNudge: newIdle > 60 && !t.chatbotOffered,
+        };
+      }));
+    }, 5000);
+    return () => clearInterval(interval);
+  }, []);
+
+  function logAction(action: AuditLogEntry['action'], recordCount: number = 1, details?: string) {
+    setAuditLog(prev => [{id:'log-'+Date.now()+'-'+Math.random().toString(36).slice(2,6),timestamp:new Date().toLocaleString('en-MY',{hour12:false}),action,user:role==='Manager'?'ahmad.wardi@utp.edu.my':'executive@utp.edu.my',recordCount,details},...prev].slice(0,50));
+  }
+
+  function getOrCreateSOP(d: Donation): SOPState {
+    if (sopStates[d.id]) return sopStates[d.id];
+    const type = getSOPType(d);
+    return { type, steps: makeSOPSteps(type), financeVerification: { requested: false }, resolution: {} };
+  }
+
+  function updateSOP(txnId: string, next: SOPState) {
+    setSopStates(prev => ({ ...prev, [txnId]: next }));
+    /* §Auto-add to Ledger of Record when ALL steps complete + not yet locked.
+       Previously, completing the RECORD step only updated the SOP state but
+       did not create an entry in the LOR — the user had to separately click
+       "Lock & Push to Record Management". Now, when the workflow completes
+       (RECORD step done), we auto-create an LOR entry so the transaction
+       shows up immediately in the LOR tab. */
+    const allStepsComplete = next.steps.length > 0 && next.steps.every(s => s.completed);
+    if (allStepsComplete && !lockedRecords[txnId]) {
+      const ts = next.recordedAt ?? new Date().toLocaleString('en-MY',{hour12:false});
+      const user = role === 'Manager' ? 'ahmad.wardi@utp.edu.my' : 'executive@utp.edu.my';
+      setLockedRecords(prev => prev[txnId] ? prev : ({ ...prev, [txnId]: { lockedAt: ts, lockedBy: user } }));
+      /* §Audit log entry — distinguish auto-lock (on workflow complete)
+         from manual lock via "Lock & Push to Record Management". */
+      logAction('lock_record', 1, `Auto-locked on workflow completion (RECORD step done) — pushed to LOR`);
     }
-    logAction(format==='csv'?'export_csv':'export_pdf',sortedFiltered.length);
-    setExportOpen(false);
-    alert(`Wireframe: ${format.toUpperCase()} export triggered for ${sortedFiltered.length} donations. Action logged.`);
   }
 
-  const baseFiltered = donations.filter(d => {
-    const year=Number(d.date.split('-')[0]); const month=Number(d.date.split('-')[1])-1;
-    if(timeFilter==='current'){if(year!==2026)return false; if(d.financeStatus==='Refunded')return false;} else {if(year>=2026)return false;}
-    if(timeFilter==='past'&&yearFilter!=='all'&&String(year)!==yearFilter) return false;
-    if(monthFilter!=='all'&&String(month)!==monthFilter) return false;
-    if(selectedCatFilters.length>0){const hz=selectedCatFilters.includes('Zakat');const nc=selectedCatFilters.filter(c=>c!=='Zakat');if(hz&&d.isZakat){}else if(nc.length>0){if(!nc.includes(d.category))return false; if(d.isZakat&&!hz)return false;}else{if(!d.isZakat)return false;}}
-    if(search){const q=search.toLowerCase();const hay=`${d.id} ${d.donor} ${d.email} ${d.campaign} ${d.receipt}`.toLowerCase();if(!hay.includes(q))return false;}
-    if(showAffectedOnly){if(d.gatewayStatus!=='Fail'&&d.serverStatus==='Online')return false;}
-    return true;
-  });
-
-  const taskFiltered = baseFiltered.filter(d => {
-    if (!taskFilter) return true;
-    if (taskFilter === 'pending') return d.gatewayStatus === 'Pending' || d.financeStatus === 'Pending Finance';
-    if (taskFilter === 'failed') return d.gatewayStatus === 'Fail' || d.financeStatus === 'Failed';
-    if (taskFilter === 'affected') return d.gatewayStatus === 'Fail' || d.serverStatus !== 'Online';
-    if (taskFilter === 'fixed') return !!lockedRecords[d.id];
-    if (taskFilter === 'live') return false; // task filter for live is on Live tab only
-    return true;
-  });
-
-  const sortedFiltered = [...taskFiltered].sort((a,b) => {
-    if(sortBy==='priority'){const prio=(d:Donation)=>{if(d.gatewayStatus==='Fail'||d.financeStatus==='Failed')return 0;if(d.gatewayStatus==='Pending'||d.financeStatus==='Pending Finance')return 1;if(d.financeStatus==='Refunded')return 3;return 2;};const pa=prio(a),pb=prio(b);if(pa!==pb)return pa-pb;}
-    const dtA=`${a.date}T${a.time}`;const dtB=`${b.date}T${b.time}`;return dtB<dtA?-1:dtB>dtA?1:0;
-  });
-
-  const totalPages = Math.ceil(sortedFiltered.length / PAGE_SIZE);
-  const visible = viewAll ? sortedFiltered : sortedFiltered.slice((currentPage-1)*PAGE_SIZE, currentPage*PAGE_SIZE);
-  const showPagination = !viewAll && totalPages > 1;
-
-  const lockedDonations = donations.filter(d => !!lockedRecords[d.id]);
-  // §LOR: filter locked donations by year + search query for the LOR tab
-  const lockedDonationsFiltered = lockedDonations.filter(d => {
-    if (lorYearFilter !== 'all' && String(Number(d.date.split('-')[0])) !== lorYearFilter) return false;
-    if (lorSearch) {
-      const q = lorSearch.toLowerCase();
-      const hay = `${d.id} ${d.donor} ${d.email ?? ''} ${d.campaign} ${d.receipt} ${d.category}`.toLowerCase();
-      if (!hay.includes(q)) return false;
-    }
-    return true;
-  });
-
-  // §Task sidebar counts — including Live (active sessions) per user spec.
-  const allCurrent = donations.filter(d => Number(d.date.split('-')[0])===2026);
-  const pendingCount = allCurrent.filter(d => d.gatewayStatus==='Pending'||d.financeStatus==='Pending Finance').length;
-  const failedCount = allCurrent.filter(d => d.gatewayStatus==='Fail'||d.financeStatus==='Failed').length;
-  const affectedCount = donations.filter(d => d.gatewayStatus==='Fail'||d.serverStatus!=='Online').length;
-  const openFollowUps = Object.values(followUpStates).filter(f => f.status==='UNASSIGNED'||f.status==='ASSIGNED'||f.status==='IN_PROGRESS'||f.status==='WAITING').length;
-  const taxReceiptsPending = allCurrent.filter(d => d.gatewayStatus==='Pass'&&d.financeStatus==='Confirmed').filter(d => {const tw=taxWorkflows[d.id];return d.taxExemptionRequested && (!tw || !tw.receiptIssued);}).length;
-  const fixedCount = Object.keys(lockedRecords).length;
-  const liveActiveCount = liveTxns.filter(t => !['completed','failed','abandoned'].includes(t.stage)).length;
-
-  const selectedDonationRaw = caseTxnId ? donations.find(d => d.id===caseTxnId) : null;
-  const selectedDonation = selectedDonationRaw ? {...selectedDonationRaw, lockedRecord: !!lockedRecords[selectedDonationRaw.id], lockedAt: lockedRecords[selectedDonationRaw.id]?.lockedAt, lockedBy: lockedRecords[selectedDonationRaw.id]?.lockedBy} : null;
-  const reassignDonation = reassignTxnId ? donations.find(d => d.id===reassignTxnId) : null;
-  const selectedFollowUp = caseTxnId ? (followUpStates[caseTxnId] ?? {status:'UNASSIGNED' as FollowUpStatus,priority:'normal' as FollowUpPriority,owner:'',reason:'payment_failure' as FollowUpReason,dueDate:'',internalNote:'',contacted:false,contactedDate:'',adminNotes:'',taxExemptionRequested:false,taxReceiptEmailedToUs:false,activity:[]}) : null;
-  const selectedReconciliation = caseTxnId ? (reconciliationStates[caseTxnId] ?? { steps: DEFAULT_RECONCILIATION_STEPS.map(s => ({...s})) }) : null;
-  const selectedTaxWorkflow = caseTxnId ? (taxWorkflows[caseTxnId] ?? { receiptEmailedToUs: false, sentToFinance: false, financeReverted: false, receiptIssued: false }) : null;
-  const refundDonation = refundTxnId ? donations.find(d => d.id === refundTxnId) : null;
-
-  function updateFollowUp(txnId: string, updates: Partial<FollowUpState>) {
-    if (lockedRecords[txnId] && !('activity' in updates && Object.keys(updates).length === 1)) {
-      alert('This record is locked and cannot be amended.');
-      return;
-    }
-    setFollowUpStates(prev => ({...prev, [txnId]: {...(prev[txnId] ?? {status:'UNASSIGNED',priority:'normal',owner:'',reason:'payment_failure',dueDate:'',internalNote:'',contacted:false,contactedDate:'',adminNotes:'',taxExemptionRequested:false,taxReceiptEmailedToUs:false,activity:[]}), ...updates}}));
+  function logActivityFor(txnId: string, text: string) {
+    const action: AuditLogEntry['action'] =
+      text.toLowerCase().includes('finance') ? 'finance_verification' :
+      text.toLowerCase().includes('authorise') ? 'authorise' :
+      text.toLowerCase().includes('resolve') ? 'resolve' :
+      text.toLowerCase().includes('record') ? 'record' :
+      text.toLowerCase().includes('save') ? 'save_progress' :
+      text.toLowerCase().includes('push to finance') ? 'push_to_finance' :
+      text.toLowerCase().includes('push to record') ? 'push_to_record' :
+      text.toLowerCase().includes('finance response') ? 'finance_response' :
+      text.toLowerCase().includes('email') ? 'send_email' :
+      text.toLowerCase().includes('link') ? 'link_email' :
+      'verify';
+    logAction(action, 1, text);
+    // eslint-disable-next-line no-console
+    console.log(`[SOP ${txnId}] ${text}`);
   }
-  function updateReconciliation(txnId: string, newState: ReconciliationState) {
-    setReconciliationStates(prev => ({...prev, [txnId]: newState}));
-  }
-  function updateTaxWorkflow(txnId: string, w: TaxReceiptWorkflow) {
-    setTaxWorkflows(prev => ({...prev, [txnId]: w}));
-  }
-  function isFailOrPending(d: Donation) { return d.gatewayStatus==='Fail'||d.gatewayStatus==='Pending'||d.financeStatus==='Failed'||d.financeStatus==='Pending Finance'; }
 
   function lockRecord(txnId: string) {
     if (lockedRecords[txnId]) { alert('This record is already locked.'); return; }
     if (!confirm('Push this transaction to Record Management as a fixed record? This action is IRREVERSIBLE — the core transaction data will become immutable.')) return;
     const ts = new Date().toLocaleString('en-MY',{hour12:false});
-    setLockedRecords(prev => ({...prev, [txnId]: {lockedAt: ts, lockedBy: 'admin@utp.edu.my'}}));
+    setLockedRecords(prev => ({...prev, [txnId]: {lockedAt: ts, lockedBy: role==='Manager'?'ahmad.wardi@utp.edu.my':'executive@utp.edu.my'}}));
     logAction('lock_record', 1);
-    setFollowUpStates(prev => {
-      const existing = prev[txnId] ?? {status:'UNASSIGNED' as FollowUpStatus,priority:'normal' as FollowUpPriority,owner:'',reason:'payment_failure' as FollowUpReason,dueDate:'',internalNote:'',contacted:false,contactedDate:'',adminNotes:'',taxExemptionRequested:false,taxReceiptEmailedToUs:false,activity:[]};
-      return {...prev, [txnId]: {...existing, activity: [...existing.activity, {id:'act-'+Date.now(), timestamp:ts, actor:'admin', action:'Record locked — pushed to Record Management as fixed record'}]}};
-    });
     alert('Wireframe: Transaction pushed to Record Management. Core data is now immutable.');
   }
 
-  function bulkAssign(owner: string, priority: FollowUpPriority, reason: FollowUpReason, dueDate: string, note: string) {
-    setFollowUpStates(prev => {
-      const next = {...prev};
-      const ts = new Date().toLocaleString('en-MY',{hour12:false});
-      selectedTxnIds.forEach(id => {
-        const existing = next[id] ?? {status:'UNASSIGNED' as FollowUpStatus,priority:'normal' as FollowUpPriority,owner:'',reason:'payment_failure' as FollowUpReason,dueDate:'',internalNote:'',contacted:false,contactedDate:'',adminNotes:'',taxExemptionRequested:false,taxReceiptEmailedToUs:false,activity:[]};
-        next[id] = {
-          ...existing,
-          status: 'ASSIGNED',
-          priority,
-          owner,
-          reason,
-          dueDate,
-          internalNote: note,
-          activity: [...existing.activity, {id:'act-'+Date.now()+'-'+Math.random().toString(36).slice(2,6), timestamp:ts, actor:owner, action:`Assigned to ${owner}`}],
-        };
+  function processRefund(txnId: string) {
+    const sop = getOrCreateSOP(donations.find(d=>d.id===txnId)!);
+    if (!sop.resolution.outcome || sop.resolution.outcome !== 'B_refund_requested') { alert('Resolve step must reach outcome B (refund requested) first.'); return; }
+    if (role !== 'Manager') { alert('Only Manager can process refunds.'); return; }
+    if (!confirm('Process refund for this transaction? Finance will be notified and the transaction will be marked as resolved.')) return;
+    const ts = new Date().toLocaleString('en-MY',{hour12:false});
+    setSopStates(prev => ({
+      ...prev,
+      [txnId]: {
+        ...sop,
+        steps: sop.steps.map(s => {
+          if (s.id === 'resolve') return { ...s, completed: true, status: 'Resolved — refund processed' };
+          if (s.id === 'record') return { ...s, completed: true, status: 'Recorded — refund posted' };
+          return s;
+        }),
+        recordedAt: ts,
+        auditTrail: { ...(sop.auditTrail ?? { sopType: sop.type }), recordedBy: 'ahmad.wardi@utp.edu.my', recordedAt: ts, recordedRole: role, resolvedBy: 'ahmad.wardi@utp.edu.my', resolvedAt: ts, resolvedRole: role },
+      },
+    }));
+    logAction('refund_processed', 1);
+    alert('Wireframe: Refund processed. Finance notified. Transaction marked as resolved.');
+  }
+
+  function issueReceipt(txnId: string) {
+    const sop = getOrCreateSOP(donations.find(d=>d.id===txnId)!);
+    if (role !== 'Manager') { alert('Only Manager can issue tax-deductible receipts.'); return; }
+    const ts = new Date().toLocaleString('en-MY',{hour12:false});
+    const donation = donations.find(d=>d.id===txnId)!;
+    const receiptNo = `RCP-${donation.date.split('-')[0]}-${donation.id.split('-').slice(-1)[0]}`;
+    setSopStates(prev => ({
+      ...prev,
+      [txnId]: {
+        ...sop,
+        receiptIssued: true,
+        receiptNumber: receiptNo,
+        recordedAt: ts,
+        receiptEmailSentAt: ts,
+        steps: sop.steps.map(s => s.id === 'record' ? { ...s, completed: true, status: 'Recorded — receipt issued + emailed' } : s),
+        auditTrail: { ...(sop.auditTrail ?? { sopType: sop.type }), receiptIssued: true, receiptNumber: receiptNo, receiptIssuedAt: ts, receiptEmailSentAt: ts, receiptEmailSentTo: donation.email, recordedBy: 'ahmad.wardi@utp.edu.my', recordedAt: ts, recordedRole: role },
+      },
+    }));
+    logAction('issue_receipt', 1);
+  }
+
+  function saveProgress(txnId: string) {
+    const sop = getOrCreateSOP(donations.find(d=>d.id===txnId)!);
+    const ts = new Date().toLocaleString('en-MY',{hour12:false});
+    const user = role==='Manager'?'ahmad.wardi@utp.edu.my':'executive@utp.edu.my';
+    setSopStates(prev => ({ ...prev, [txnId]: { ...sop, savedAt: ts, savedBy: user } }));
+    logAction('save_progress', 1, `Saved SOP state for ${txnId}`);
+    logActivityFor(txnId, 'Progress saved — can leave and return');
+    alert('Wireframe: Progress saved. You can leave and come back to this transaction.');
+  }
+
+  function pushToFinance(txnId: string) {
+    if (financePool.has(txnId)) { alert('Transaction is already in the Finance pool.'); return; }
+    const sop = getOrCreateSOP(donations.find(d=>d.id===txnId)!);
+    const ts = new Date().toLocaleString('en-MY',{hour12:false});
+    setSopStates(prev => ({ ...prev, [txnId]: { ...sop, pushedToFinanceAt: ts, verifySubstate: sop.verifySubstate ?? 'Pending Finance Validation' } }));
+    setFinancePool(prev => new Set([...prev, txnId]));
+    logAction('push_to_finance', 1, `Pushed ${txnId} to Finance pool`);
+    logActivityFor(txnId, 'Pushed to Finance Pool — awaiting Finance validation');
+  }
+
+  function pushToRecord(txnId: string) {
+    if (recordPool.has(txnId)) { alert('Transaction is already in the Record pool.'); return; }
+    const sop = getOrCreateSOP(donations.find(d=>d.id===txnId)!);
+    const ts = new Date().toLocaleString('en-MY',{hour12:false});
+    setSopStates(prev => ({ ...prev, [txnId]: { ...sop, pushedToRecordAt: ts } }));
+    setRecordPool(prev => new Set([...prev, txnId]));
+    logAction('push_to_record', 1, `Pushed ${txnId} to Record pool`);
+    logActivityFor(txnId, 'Pushed to Record Pool — ready for batch recording');
+  }
+
+  function batchValidateFinance() {
+    if (financePool.size === 0) return;
+    const ts = new Date().toLocaleString('en-MY',{hour12:false});
+    const ids = Array.from(financePool);
+    setSopStates(prev => {
+      const next = { ...prev };
+      ids.forEach(id => {
+        if (next[id]) {
+          next[id] = {
+            ...next[id],
+            verifySubstate: 'Finance Validated',
+            financeRespondedAt: ts,
+            financeVerification: { ...next[id].financeVerification, result: 'Confirmed', verifiedBy: 'finance.officer@utp.edu.my', verifiedAt: ts, responseLoggedAt: ts },
+          };
+        }
       });
       return next;
     });
-    alert(`Wireframe: Assigned ${selectedTxnIds.size} transaction(s) to ${owner}.`);
-    setSelectedTxnIds(new Set());
+    setFinancePool(new Set());
+    logAction('finance_verification', ids.length, `Batch-validated ${ids.length} transactions from Finance pool`);
+    alert(`Wireframe: Batch-validated ${ids.length} transactions. They are now Finance Validated and can proceed.`);
   }
 
-  function reassignFollowUp(txnId: string, newOwner: string, note: string) {
-    setFollowUpStates(prev => {
-      const ts = new Date().toLocaleString('en-MY',{hour12:false});
-      const existing = prev[txnId] ?? {status:'ASSIGNED' as FollowUpStatus,priority:'normal' as FollowUpPriority,owner:'',reason:'payment_failure' as FollowUpReason,dueDate:'',internalNote:'',contacted:false,contactedDate:'',adminNotes:'',taxExemptionRequested:false,taxReceiptEmailedToUs:false,activity:[]};
-      return {...prev, [txnId]: {...existing, owner: newOwner, status:'ASSIGNED', activity:[...existing.activity, {id:'act-'+Date.now(), timestamp:ts, actor:newOwner, action:`Reassigned to ${newOwner}${note?` — ${note}`:''}`}]}};
+  function batchRecord() {
+    if (recordPool.size === 0) return;
+    const ts = new Date().toLocaleString('en-MY',{hour12:false});
+    const ids = Array.from(recordPool);
+    setSopStates(prev => {
+      const next = { ...prev };
+      ids.forEach(id => {
+        const d = donations.find(x => x.id === id);
+        if (next[id] && d) {
+          const isTaxReceipt = next[id].type.endsWith('02');
+          const receiptNo = isTaxReceipt ? `RCP-${d.date.split('-')[0]}-${d.id.split('-').slice(-1)[0]}` : d.receipt;
+          next[id] = {
+            ...next[id],
+            receiptIssued: true,
+            receiptNumber: receiptNo,
+            recordedAt: ts,
+            receiptEmailSentAt: isTaxReceipt ? ts : undefined,
+            steps: next[id].steps.map(s => s.id === 'record' ? { ...s, completed: true, status: 'Recorded' } : s),
+            auditTrail: { ...(next[id].auditTrail ?? { sopType: next[id].type }), receiptIssued: isTaxReceipt, receiptNumber: receiptNo, receiptIssuedAt: isTaxReceipt ? ts : undefined, receiptEmailSentAt: isTaxReceipt ? ts : undefined, receiptEmailSentTo: isTaxReceipt ? d.email : undefined, recordedBy: role==='Manager'?'ahmad.wardi@utp.edu.my':'executive@utp.edu.my', recordedAt: ts, recordedRole: role },
+          };
+        }
+      });
+      return next;
     });
-    alert(`Wireframe: Reassigned transaction to ${newOwner}.`);
+    /* §Auto-lock all batch-recorded transactions — pushes them to the
+       Ledger of Record. The updateSOP function already auto-locks when
+       all steps complete, but we need to lock these directly since
+       batchRecord bypasses updateSOP. */
+    const user = role === 'Manager' ? 'ahmad.wardi@utp.edu.my' : 'executive@utp.edu.my';
+    setLockedRecords(prev => {
+      const next = { ...prev };
+      ids.forEach(id => { if (!next[id]) next[id] = { lockedAt: ts, lockedBy: user }; });
+      return next;
+    });
+    setRecordPool(new Set());
+    logAction('record', ids.length, `Batch-recorded ${ids.length} transactions from Record pool`);
+    alert(`Wireframe: Batch-recorded ${ids.length} transactions. All pushed to Ledger of Record.`);
   }
+
+  /* §Record one transaction — finalises a single transaction from the
+     Record pool: marks the RECORD step complete + auto-locks (pushes
+     to Ledger of Record). Per user spec: the Record Pool dropdown
+     should support both batch-record and record-one-at-a-time. */
+  function recordOne(txnId: string) {
+    if (!recordPool.has(txnId)) { alert('Transaction is not in the Record pool.'); return; }
+    const d = donations.find(x => x.id === txnId);
+    if (!d) return;
+    const sop = getOrCreateSOP(d);
+    const ts = new Date().toLocaleString('en-MY',{hour12:false});
+    const isTaxReceipt = sop.type.endsWith('02');
+    const receiptNo = isTaxReceipt ? `RCP-${d.date.split('-')[0]}-${d.id.split('-').slice(-1)[0]}` : d.receipt;
+    setSopStates(prev => ({
+      ...prev,
+      [txnId]: {
+        ...sop,
+        receiptIssued: true,
+        receiptNumber: receiptNo,
+        recordedAt: ts,
+        receiptEmailSentAt: isTaxReceipt ? ts : undefined,
+        steps: sop.steps.map(s => s.id === 'record' ? { ...s, completed: true, status: 'Recorded' } : s),
+        auditTrail: { ...(sop.auditTrail ?? { sopType: sop.type }), receiptIssued: isTaxReceipt, receiptNumber: receiptNo, receiptIssuedAt: isTaxReceipt ? ts : undefined, receiptEmailSentAt: isTaxReceipt ? ts : undefined, receiptEmailSentTo: isTaxReceipt ? d.email : undefined, recordedBy: role==='Manager'?'ahmad.wardi@utp.edu.my':'executive@utp.edu.my', recordedAt: ts, recordedRole: role },
+      },
+    }));
+    /* §Auto-lock — push to Ledger of Record. */
+    const user = role === 'Manager' ? 'ahmad.wardi@utp.edu.my' : 'executive@utp.edu.my';
+    setLockedRecords(prev => prev[txnId] ? prev : ({ ...prev, [txnId]: { lockedAt: ts, lockedBy: user } }));
+    setRecordPool(prev => { const n = new Set(prev); n.delete(txnId); return n; });
+    logAction('record', 1, `Recorded transaction ${txnId} from Record pool — pushed to LOR`);
+    alert(`Wireframe: Recorded transaction ${txnId}. Pushed to Ledger of Record.`);
+  }
+
+  function pickUpEmail(emailId: string) {
+    const ts = new Date().toLocaleString('en-MY',{hour12:false});
+    setEmails(prev => prev.map(e => e.id === emailId ? { ...e, pickedUpBy: role === 'Manager' ? 'Ahmad Wardi' : 'Sara Ahmad', status: e.status === 'New' ? 'In Progress' : e.status, read: true, audit: [...(e.audit ?? []), { ts, by: role === 'Manager' ? 'Ahmad Wardi' : 'Sara Ahmad', action: 'Picked up' }] } : e));
+    logAction('verify', 1, `Picked up email ${emailId} from shared pool`);
+  }
+
+  function linkEmail(emailId: string, txnId: string) {
+    const ts = new Date().toLocaleString('en-MY',{hour12:false});
+    setEmails(prev => prev.map(e => e.id === emailId ? { ...e, linkedTxnId: txnId, status: 'Linked', audit: [...(e.audit ?? []), { ts, by: role === 'Manager' ? 'Ahmad Wardi' : 'Sara Ahmad', action: `Linked to txn ${txnId}` }] } : e));
+    const sop = getOrCreateSOP(donations.find(d=>d.id===txnId)!);
+    setSopStates(prev => ({ ...prev, [txnId]: { ...sop, linkedEmailIds: [...(sop.linkedEmailIds ?? []), emailId] } }));
+    logAction('link_email', 1, `Linked email ${emailId} to transaction ${txnId}`);
+    logActivityFor(txnId, `Email ${emailId} linked to this transaction`);
+    /* §No longer auto-switch to Task Management tab — the side-by-side
+       modal stays open so the user can see the email added to the
+       "Linked Emails" list on the right and continue dragging more
+       emails if needed. The user can close the modal manually when
+       done. */
+    setLinkingEmailId(null);
+  }
+
+  /* §Unlink an email from a transaction — reverses linkEmail. Removes the
+     emailId from the txn's linkedEmailIds and clears the email's linkedTxnId
+     + reverts its status back to 'In Progress' (so it re-enters the
+     Fundraising Mail queue). */
+  function unlinkEmail(emailId: string, txnId: string) {
+    const ts = new Date().toLocaleString('en-MY',{hour12:false});
+    setEmails(prev => prev.map(e => e.id === emailId ? { ...e, linkedTxnId: undefined, status: 'In Progress', audit: [...(e.audit ?? []), { ts, by: role === 'Manager' ? 'Ahmad Wardi' : 'Sara Ahmad', action: `Unlinked from txn ${txnId}` }] } : e));
+    const sop = getOrCreateSOP(donations.find(d=>d.id===txnId)!);
+    setSopStates(prev => ({ ...prev, [txnId]: { ...sop, linkedEmailIds: (sop.linkedEmailIds ?? []).filter(id => id !== emailId) } }));
+    logAction('link_email', 1, `Unlinked email ${emailId} from transaction ${txnId}`);
+    logActivityFor(txnId, `Email ${emailId} unlinked from this transaction`);
+  }
+
+  function resolveEmail(emailId: string) {
+    const ts = new Date().toLocaleString('en-MY',{hour12:false});
+    setEmails(prev => prev.map(e => e.id === emailId ? { ...e, status: 'Resolved', audit: [...(e.audit ?? []), { ts, by: role === 'Manager' ? 'Ahmad Wardi' : 'Sara Ahmad', action: 'Resolved' }] } : e));
+    logAction('record', 1, `Email ${emailId} marked resolved`);
+  }
+
+  function markEmailUnresolved(emailId: string) {
+    const ts = new Date().toLocaleString('en-MY',{hour12:false});
+    setEmails(prev => prev.map(e => e.id === emailId ? { ...e, status: 'In Progress', audit: [...(e.audit ?? []), { ts, by: role === 'Manager' ? 'Ahmad Wardi' : 'Sara Ahmad', action: 'Reopened' }] } : e));
+  }
+
+  function toggleEmailRead(emailId: string) {
+    setEmails(prev => prev.map(e => e.id === emailId ? { ...e, read: !e.read } : e));
+  }
+
+  function toggleEmailFollowUp(emailId: string) {
+    setEmails(prev => prev.map(e => e.id === emailId ? { ...e, followUp: !e.followUp } : e));
+  }
+
+  function assignEmail(emailId: string, staffName: string) {
+    const ts = new Date().toLocaleString('en-MY',{hour12:false});
+    /* §Empty string means "unassign" — clear the assignee field */
+    if (!staffName) {
+      setEmails(prev => prev.map(e => e.id === emailId ? { ...e, assignee: undefined, audit: [...(e.audit ?? []), { ts, by: role === 'Manager' ? 'Ahmad Wardi' : 'Sara Ahmad', action: 'Unassigned' }] } : e));
+      return;
+    }
+    setEmails(prev => prev.map(e => e.id === emailId ? { ...e, assignee: staffName, audit: [...(e.audit ?? []), { ts, by: role === 'Manager' ? 'Ahmad Wardi' : 'Sara Ahmad', action: `Assigned to ${staffName}` }] } : e));
+  }
+
+  function updateEmailNotes(emailId: string, notes: EmailNote[]) {
+    setEmails(prev => prev.map(e => e.id === emailId ? { ...e, notes } : e));
+  }
+
+  function replyEmail(emailId: string, text: string) {
+    const ts = new Date().toLocaleString('en-MY',{hour12:false});
+    setEmails(prev => prev.map(e => e.id === emailId ? { ...e, hasReplied: true, status: e.status === 'New' ? 'In Progress' : e.status, audit: [...(e.audit ?? []), { ts, by: role === 'Manager' ? 'Ahmad Wardi' : 'Sara Ahmad', action: `Replied: "${text.slice(0, 50)}${text.length > 50 ? '…' : ''}"` }] } : e));
+    logAction('send_email', 1, `Reply sent for email ${emailId}`);
+  }
+
+  function forwardEmail(emailId: string, to: string) {
+    const ts = new Date().toLocaleString('en-MY',{hour12:false});
+    setEmails(prev => prev.map(e => e.id === emailId ? { ...e, forwarded: true, audit: [...(e.audit ?? []), { ts, by: role === 'Manager' ? 'Ahmad Wardi' : 'Sara Ahmad', action: `Forwarded to ${to}` }] } : e));
+    logAction('send_email', 1, `Email ${emailId} forwarded to ${to}`);
+  }
+
+  function statusChangeEmail(emailId: string, status: MailStatus) {
+    const ts = new Date().toLocaleString('en-MY',{hour12:false});
+    setEmails(prev => prev.map(e => e.id === emailId ? { ...e, status, audit: [...(e.audit ?? []), { ts, by: role === 'Manager' ? 'Ahmad Wardi' : 'Sara Ahmad', action: `Status → ${status}` }] } : e));
+  }
+
+  function validateOne(txnId: string) {
+    const ts = new Date().toLocaleString('en-MY',{hour12:false});
+    setSopStates(prev => {
+      const cur = prev[txnId];
+      if (!cur) return prev;
+      return { ...prev, [txnId]: {
+        ...cur,
+        verifySubstate: 'Finance Validated',
+        financeRespondedAt: ts,
+        financeVerification: { ...cur.financeVerification, result: 'Confirmed', verifiedBy: 'finance.officer@utp.edu.my', verifiedAt: ts, responseLoggedAt: ts },
+      }};
+    });
+    setFinancePool(prev => { const n = new Set(prev); n.delete(txnId); return n; });
+    logAction('finance_verification', 1, `Validated ${txnId} from Finance pool`);
+  }
+
+  function delegateToExecutive(txnId: string, executiveName: string) {
+    setDelegations(prev => ({ ...prev, [txnId]: { delegatedTo: executiveName, piiReleasedFields: prev[txnId]?.piiReleasedFields ?? new Set<PIIField>() } }));
+    logAction('verify', 1, `Delegated txn ${txnId} to ${executiveName}`);
+    logActivityFor(txnId, `Delegated to ${executiveName} — PII fields released: ${Array.from(delegations[txnId]?.piiReleasedFields ?? new Set<PIIField>()).map(f => PII_FIELD_LABELS[f]).join(', ') || 'none'}`);
+  }
+
+  /* §Per-field PII apply — Manager picks WHICH fields to release (Set of
+     PIIField). Withheld fields show masked to the Executive. */
+  function applyPIIFields(txnId: string, fields: Set<PIIField>) {
+    if (role !== 'Manager') { alert('Only Manager can release PII.'); return; }
+    setDelegations(prev => {
+      const cur = prev[txnId] ?? { delegatedTo: '', piiReleasedFields: new Set<PIIField>() };
+      return { ...prev, [txnId]: { ...cur, piiReleasedFields: new Set(fields) } };
+    });
+    logAction('release_decryption', 1, `PII fields updated for txn ${txnId}: ${Array.from(fields).map(f => PII_FIELD_LABELS[f]).join(', ') || 'none'}`);
+  }
+
+  /* §Step More Info — Manager adds a shared detail (note / evidence /
+     screenshot reference) to a step. Visible to all roles. */
+  function addSharedDetail(txnId: string, stepId: SOPStepId, text: string) {
+    if (!text.trim()) return;
+    setSharedDetails(prev => {
+      const cur = prev[txnId]?.[stepId] ?? [];
+      return { ...prev, [txnId]: { ...prev[txnId], [stepId]: [...cur, text.trim()] } };
+    });
+    logActivityFor(txnId, `Shared detail added to ${stepId} step: ${text.trim().slice(0, 60)}`);
+  }
+
+  /* §Executive sends a "Request More Details" back to the Manager. Fires
+     a toast + stores the request so the Manager sees a "Pending Detail
+     Requests" badge in the table row + the request in the step's More Info. */
+  function requestMoreDetails(txnId: string, stepId: SOPStepId, text: string) {
+    if (!text.trim()) return;
+    const ts = new Date().toLocaleString('en-MY',{hour12:false});
+    const req: DetailRequest = { stepId, text: text.trim(), ts };
+    setPendingDetailRequests(prev => ({ ...prev, [txnId]: [...(prev[txnId] ?? []), req] }));
+    setToast({ id: 'toast-' + Date.now(), text: `Request sent to Manager: ${text.trim()}` });
+    logActivityFor(txnId, `Detail request sent to Manager for ${stepId} step: ${text.trim().slice(0, 60)}`);
+  }
+
+  /* §Toggle the More Info panel open/closed for a step in a txn. */
+  function toggleStepMoreInfo(txnId: string, stepId: SOPStepId) {
+    setStepMoreInfoOpen(prev => {
+      const cur = new Set(prev[txnId] ?? []);
+      if (cur.has(stepId)) cur.delete(stepId); else cur.add(stepId);
+      return { ...prev, [txnId]: cur };
+    });
+  }
+
+  /* §Resolve a pending detail request (Manager acknowledges). */
+  function resolveDetailRequest(txnId: string, request: DetailRequest) {
+    setPendingDetailRequests(prev => {
+      const cur = (prev[txnId] ?? []).filter(r => !(r.text === request.text && r.ts === request.ts && r.stepId === request.stepId));
+      return { ...prev, [txnId]: cur };
+    });
+  }
+
+  /* §Import from Outlook (mock) — adds a mock email to the inbox. */
+  function importFromOutlook() {
+    const ts = new Date().toLocaleString('en-MY',{hour12:false});
+    const id = 'EM-OUT-' + Date.now().toString().slice(-6);
+    const newEmail: Email = {
+      id,
+      from: 'outlook.import@example.com',
+      fromName: 'Outlook Import',
+      to: 'giving@utp.edu.my',
+      subject: '[Imported from Outlook] Donation inquiry',
+      date: ts,
+      body: 'This email was imported from Outlook (mock). Donor is inquiring about a recent donation and requested follow-up.',
+      status: 'New',
+      read: false,
+      followUp: false,
+      audit: [{ ts, by: 'system', action: 'Imported from Outlook' }],
+    };
+    setEmails(prev => [newEmail, ...prev]);
+    setToast({ id: 'toast-' + Date.now(), text: `Imported 1 email from Outlook (mock): "${newEmail.subject}"` });
+    logAction('send_email', 1, `Imported email ${id} from Outlook (mock)`);
+  }
+
+  /* §Auto-dismiss toasts after 4 seconds. */
+  useEffect(() => {
+    if (!toast) return;
+    const t = setTimeout(() => setToast(null), 4000);
+    return () => clearTimeout(t);
+  }, [toast]);
+
+  /* §Link the currently-open email to a txn — called from the expanded
+     transaction row when an email is open (mock drag-drop / click-to-link). */
+  function linkOpenEmailToTxn(txnId: string) {
+    if (!openEmailId) return;
+    linkEmail(openEmailId, txnId);
+  }
+
+  function offerChatbot(liveId: string) {
+    setLiveTxns(prev => prev.map(t => t.id === liveId ? { ...t, chatbotOffered: true } : t));
+  }
+
+  /* §Multi-chat window system — user can open up to 10 chat windows
+     simultaneously. Each window polls like a WhatsApp chat (mock donor
+     replies every few seconds). The windows render as floating popups
+     arranged in a grid in the bottom-right corner. */
+  const [liveChatWindows, setLiveChatWindows] = useState<string[]>([]);
+  function openLiveChat(liveId: string) {
+    /* §Enforce max 10 chat windows per user spec. */
+    if (liveChatWindows.length >= 10) {
+      alert(`Maximum 10 chat windows reached. Close one of the open windows before opening a new chat.`);
+      return;
+    }
+    if (liveChatWindows.includes(liveId)) {
+      /* §Already open — focus it (mock: just don't open a duplicate). */
+      return;
+    }
+    setLiveChatWindows(prev => [...prev, liveId]);
+  }
+  function closeLiveChat(liveId: string) {
+    setLiveChatWindows(prev => prev.filter(id => id !== liveId));
+  }
+  function assistLiveTxn(liveId: string) {
+    setLiveTxns(prev => prev.map(t => t.id === liveId ? { ...t, assisted: true } : t));
+  }
+  function acquireLiveDonation(liveId: string) {
+    setLiveTxns(prev => prev.map(t => t.id === liveId ? { ...t, donationAcquired: true, stage: 'completed' } : t));
+  }
+
+  function delegateLiveTxn(liveId: string, staffName: string) {
+    setLiveTxns(prev => prev.map(t => t.id === liveId ? { ...t, delegatedTo: staffName } : t));
+  }
+
+  function toggleEncrypt() { setEncryptMode(prev => { const n = !prev; logAction(n?'encrypt':'decrypt', sortedFiltered.length); return n; }); }
 
   function resetFilters() {
     setTimeFilter('current');
@@ -1908,932 +5224,1117 @@ export function WFDonationLedger() {
     setViewAll(false);
     setCurrentPage(1);
     setTaskFilter(null);
-    // §LOR filters are also cleared so "Reset to all" is the single global reset.
     setLorYearFilter('all');
     setLorSearch('');
   }
 
-  const hasActiveFilters = timeFilter !== 'current' || yearFilter !== 'all' || monthFilter !== 'all' || selectedCatFilters.length > 0 || search !== '' || showAffectedOnly || sortBy !== 'priority' || taskFilter !== null || lorYearFilter !== 'all' || lorSearch !== '';
+  const hasActiveFilters = timeFilter !== 'current' || yearFilter !== 'all' || monthFilter !== 'all' || selectedCatFilters.length > 0 || search !== '' || showAffectedOnly || sortBy !== 'priority' || taskFilter !== null || sopFilter !== 'ALL' || lorYearFilter !== 'all' || lorSearch !== '';
 
-  function addManualDonation(newDonation: Donation, staffName: string) {
-    setDonations(prev => [newDonation, ...prev]);
-    const ts = new Date().toLocaleString('en-MY',{hour12:false});
-    setFollowUpStates(prev => ({
-      ...prev,
-      [newDonation.id]: {
-        status: 'CLOSED' as FollowUpStatus,
-        priority: 'normal' as FollowUpPriority,
-        owner: staffName,
-        reason: 'donor_query' as FollowUpReason,
-        dueDate: '',
-        internalNote: `Manual donation added by ${staffName}`,
-        contacted: false,
-        contactedDate: '',
-        adminNotes: '',
-        taxExemptionRequested: newDonation.taxExemptionRequested ?? false,
-        taxReceiptEmailedToUs: false,
-        activity: [{id:'act-'+Date.now(), timestamp:ts, actor:staffName, action:`Manual donation added by ${staffName}`}],
-      },
-    }));
-    logAction('lock_record', 1);
-    alert(`Wireframe: Manual donation added.\nTXN ID: ${newDonation.id}\nAmount: RM ${newDonation.amount.toLocaleString()}\nStaff: ${staffName}`);
-  }
+  /* §Base filter — applies time + category + search + affected + YUTP/TAZU */
+  const baseFiltered = donations.filter(d => {
+    const year=Number(d.date.split('-')[0]); const month=Number(d.date.split('-')[1])-1;
+    if(timeFilter==='current'){if(year!==2026)return false; if(d.financeStatus==='Refunded')return false;} else {if(year>=2026)return false;}
+    if(timeFilter==='past'&&yearFilter!=='all'&&String(year)!==yearFilter) return false;
+    if(monthFilter!=='all'&&String(month)!==monthFilter) return false;
+    if(selectedCatFilters.length>0){const hz=selectedCatFilters.includes('Zakat');const nc=selectedCatFilters.filter(c=>c!=='Zakat');if(hz&&d.isZakat){}else if(nc.length>0){if(!nc.includes(d.category))return false; if(d.isZakat&&!hz)return false;}else{if(!d.isZakat)return false;}}
+    if(search){const q=search.toLowerCase();const hay=`${d.id} ${d.donor} ${d.email} ${d.campaign} ${d.receipt}`.toLowerCase();if(!hay.includes(q))return false;}
+    if(showAffectedOnly){if(d.gatewayStatus!=='Fail'&&d.serverStatus==='Online')return false;}
+    // §YUTP/TAZU filter
+    if (sopFilter === 'YUTP' && (d.txnType === 'ZKT' || d.isZakat)) return false;
+    if (sopFilter === 'TAZU' && !(d.txnType === 'ZKT' || d.isZakat)) return false;
+    return true;
+  });
 
-  function bulkFinalise() {
-    if (selectedTxnIds.size === 0) return;
-    if (!confirm(`Push ${selectedTxnIds.size} transaction(s) to Record Management as fixed records? This action is IRREVERSIBLE.`)) return;
-    const ts = new Date().toLocaleString('en-MY',{hour12:false});
-    setLockedRecords(prev => {
-      const next = {...prev};
-      selectedTxnIds.forEach(id => { next[id] = {lockedAt: ts, lockedBy: 'admin@utp.edu.my'}; });
-      return next;
-    });
-    logAction('lock_record', selectedTxnIds.size);
-    alert(`Wireframe: ${selectedTxnIds.size} transaction(s) pushed to Record Management as fixed records.`);
-    setSelectedTxnIds(new Set());
-  }
+  /* §Sub-tab filter — only active when mainTab === 'tasks' */
+  const tabFiltered = mainTab === 'tasks' ? baseFiltered.filter(d => {
+    const sop = getOrCreateSOP(d);
+    const tab = getTabForSOPState(sop);
+    if (subTab === 'verify') return tab === 'verify';
+    if (subTab === 'authorise') return role === 'Manager' && tab === 'authorise';
+    if (subTab === 'resolve') return tab === 'resolve';
+    return false;
+  }) : [];
 
-  function bulkPullBack() {
-    const lockedSelected = Array.from(selectedTxnIds).filter(id => lockedRecords[id]);
-    if (lockedSelected.length === 0) { alert('No locked records selected. Select locked records to pull back.'); return; }
-    if (!confirm(`Pull back ${lockedSelected.length} locked record(s) to main record for reconciliation?`)) return;
-    const ts = new Date().toLocaleString('en-MY',{hour12:false});
-    setLockedRecords(prev => {
-      const next = {...prev};
-      lockedSelected.forEach(id => { delete next[id]; });
-      return next;
-    });
-    setFollowUpStates(prev => {
-      const next = {...prev};
-      lockedSelected.forEach(id => {
-        if (next[id]) {
-          next[id] = {...next[id], status: 'IN_PROGRESS' as FollowUpStatus, activity: [...next[id].activity, {id:'act-'+Date.now(), timestamp:ts, actor:'admin', action:'Pulled back to main record for reconciliation'}]};
-        }
-      });
-      return next;
-    });
-    alert(`Wireframe: ${lockedSelected.length} record(s) pulled back to main record for reconciliation.`);
-    setSelectedTxnIds(new Set());
-  }
+  /* §Task filter (sidebar) — applied on top of the tab filter */
+  const taskFiltered = tabFiltered.filter(d => {
+    if (!taskFilter) return true;
+    if (taskFilter === 'pending') return d.gatewayStatus === 'Pending' || d.financeStatus === 'Pending Finance';
+    if (taskFilter === 'failed') return d.gatewayStatus === 'Fail' || d.financeStatus === 'Failed';
+    if (taskFilter === 'affected') return d.gatewayStatus === 'Fail' || d.serverStatus !== 'Online';
+    if (taskFilter === 'tax') return !!d.taxExemptionRequested;
+    return true;
+  });
 
-  function releaseDecryptionSingle(txnId: string) {
-    if (decryptionReleased[txnId]) return;
-    const ts = new Date().toLocaleString('en-MY',{hour12:false});
-    setDecryptionReleased(prev => ({...prev, [txnId]: true}));
-    setFollowUpStates(prev => {
-      const existing = prev[txnId] ?? {status:'UNASSIGNED' as FollowUpStatus,priority:'normal' as FollowUpPriority,owner:'',reason:'payment_failure' as FollowUpReason,dueDate:'',internalNote:'',contacted:false,contactedDate:'',adminNotes:'',taxExemptionRequested:false,taxReceiptEmailedToUs:false,activity:[]};
-      return {...prev, [txnId]: {...existing, activity: [...existing.activity, {id:'act-'+Date.now()+'-'+Math.random().toString(36).slice(2,6), timestamp:ts, actor:'admin', action:'Decryption released by admin — PII can be unencrypted'}]}};
-    });
-    logAction('release_decryption', 1);
-  }
-  function revokeDecryptionSingle(txnId: string) {
-    if (!decryptionReleased[txnId]) return;
-    const ts = new Date().toLocaleString('en-MY',{hour12:false});
-    setDecryptionReleased(prev => ({...prev, [txnId]: false}));
-    setFollowUpStates(prev => {
-      const existing = prev[txnId] ?? {status:'UNASSIGNED' as FollowUpStatus,priority:'normal' as FollowUpPriority,owner:'',reason:'payment_failure' as FollowUpReason,dueDate:'',internalNote:'',contacted:false,contactedDate:'',adminNotes:'',taxExemptionRequested:false,taxReceiptEmailedToUs:false,activity:[]};
-      return {...prev, [txnId]: {...existing, activity: [...existing.activity, {id:'act-'+Date.now()+'-'+Math.random().toString(36).slice(2,6), timestamp:ts, actor:'admin', action:'Decryption revoked by admin — PII re-masked'}]}};
-    });
-    logAction('revoke_decryption', 1);
-  }
+  const sortedFiltered = [...taskFiltered].sort((a,b) => {
+    if(sortBy==='priority'){const prio=(d:Donation)=>{const sop=getOrCreateSOP(d);if(!sop.steps[0].completed)return 0;const cur=getCurrentStepId(sop);if(cur==='authorise'||cur==='resolve')return 1;return 2;};const pa=prio(a),pb=prio(b);if(pa!==pb)return pa-pb;}
+    const dtA=`${a.date}T${a.time}`;const dtB=`${b.date}T${b.time}`;return dtB<dtA?-1:dtB>dtA?1:0;
+  });
 
-  /* §Process refund — callable when reconciliation Step 3 = Approved.
-     Advances Step 4 status to 'Transaction resolved' + marks follow-up as
-     RESOLVED. Mirrors the staff dashboard's processRefund function. */
-  function processRefund(txnId: string) {
-    const rec = reconciliationStates[txnId];
-    if (!rec) { alert('Open the reconciliation workflow for this transaction first.'); return; }
-    const step3 = rec.steps.find(s => s.id === 3);
-    if (!step3 || step3.status !== 'Approved') { alert('Refund can only be processed after Step 3 (Approved) reaches Approved status.'); return; }
-    if (!confirm('Process refund for this transaction? Finance and staff will be notified, and the transaction will be marked as resolved.')) return;
-    const ts = new Date().toLocaleString('en-MY',{hour12:false});
-    setReconciliationStates(prev => ({
-      ...prev,
-      [txnId]: {
-        ...rec,
-        steps: rec.steps.map(s => {
-          if (s.id === 3) return { ...s, completed: true };
-          if (s.id === 4) return { ...s, completed: true, status: 'Transaction resolved' };
-          return s;
-        }),
-      },
-    }));
-    setFollowUpStates(prev => {
-      const existing = prev[txnId] ?? {status:'UNASSIGNED' as FollowUpStatus,priority:'normal' as FollowUpPriority,owner:'',reason:'payment_failure' as FollowUpReason,dueDate:'',internalNote:'',contacted:false,contactedDate:'',adminNotes:'',taxExemptionRequested:false,taxReceiptEmailedToUs:false,activity:[]};
-      return {...prev, [txnId]: {...existing, status: 'RESOLVED' as FollowUpStatus, activity: [...existing.activity, {id:'act-'+Date.now(), timestamp:ts, actor:'admin', action:'Refund processed — Finance and staff notified, transaction resolved'}]}};
-    });
-    logAction('refund_processed', 1);
-    alert('Wireframe: Refund processed. Finance + staff notified. Transaction marked as resolved.');
-    setRefundTxnId(null);
-    setShowRefund(false);
-  }
+  const totalPages = Math.ceil(sortedFiltered.length / PAGE_SIZE);
+  const visible = viewAll ? sortedFiltered : sortedFiltered.slice((currentPage-1)*PAGE_SIZE, currentPage*PAGE_SIZE);
+  const showPagination = !viewAll && totalPages > 1;
 
-  /* §Issue tax receipt — sets workflow.receiptIssued = true + logs. */
-  function issueReceipt(txnId: string) {
-    const tw = taxWorkflows[txnId] ?? { receiptEmailedToUs: false, sentToFinance: false, financeReverted: false, receiptIssued: false };
-    setTaxWorkflows(prev => ({...prev, [txnId]: { ...tw, receiptIssued: true }}));
-    const ts = new Date().toLocaleString('en-MY',{hour12:false});
-    setFollowUpStates(prev => {
-      const existing = prev[txnId] ?? {status:'UNASSIGNED' as FollowUpStatus,priority:'normal' as FollowUpPriority,owner:'',reason:'payment_failure' as FollowUpReason,dueDate:'',internalNote:'',contacted:false,contactedDate:'',adminNotes:'',taxExemptionRequested:false,taxReceiptEmailedToUs:false,activity:[]};
-      return {...prev, [txnId]: {...existing, activity: [...existing.activity, {id:'act-'+Date.now(), timestamp:ts, actor:'admin', action:'Tax receipt issued to donor'}]}};
-    });
-    logAction('issue_receipt', 1);
-    alert('Wireframe: Tax receipt issued to donor. Transaction marked as resolved.');
-    setCaseTxnId(null);
-  }
+  /* Sidebar task items — for the current active sub-tab + YUTP/TAZU filter */
+  const verifyCount = baseFiltered.filter(d => getTabForSOPState(getOrCreateSOP(d)) === 'verify').length;
+  const authoriseCount = baseFiltered.filter(d => getTabForSOPState(getOrCreateSOP(d)) === 'authorise').length;
+  const resolveCount = baseFiltered.filter(d => getTabForSOPState(getOrCreateSOP(d)) === 'resolve').length;
+  const pendingFinanceCount = baseFiltered.filter(d => d.financeStatus === 'Pending Finance').length;
+  const failedCount = baseFiltered.filter(d => d.gatewayStatus === 'Fail' || d.financeStatus === 'Failed').length;
+  const affectedCount = baseFiltered.filter(d => d.gatewayStatus === 'Fail' || d.serverStatus !== 'Online').length;
+  const taxPendingCount = baseFiltered.filter(d => d.taxExemptionRequested && !sopStates[d.id]?.receiptIssued).length;
+  const zakatCount = donations.filter(d => d.txnType === 'ZKT' || d.isZakat).length;
+  const yutpCount = donations.filter(d => !(d.txnType === 'ZKT' || d.isZakat)).length;
+  const newMailCount = emails.filter(e => e.status === 'New').length;
 
-  /* §Open case drawer — sets the focus to a particular section so the
-     drawer scrolls to it on open (e.g., 'reconcile' for failed txns,
-     'tax' for tax-receipt-pending txns). */
-  function openCase(txnId: string, focus?: 'reconcile' | 'tax') {
-    setCaseTxnId(txnId);
-    setCaseFocus(focus ?? null);
-  }
-
-  const encryptCount = auditLog.filter(e=>e.action==='encrypt').length;
-  const decryptCount = auditLog.filter(e=>e.action==='decrypt').length;
-  const exportCsvCount = auditLog.filter(e=>e.action==='export_csv').length;
-  const exportPdfCount = auditLog.filter(e=>e.action==='export_pdf').length;
-  const exportPiiCount = auditLog.filter(e=>e.action==='export_pii').length;
-  const releaseDecryptionCount = auditLog.filter(e=>e.action==='release_decryption').length;
-  const revokeDecryptionCount = auditLog.filter(e=>e.action==='revoke_decryption').length;
-  const refundProcessedCount = auditLog.filter(e=>e.action==='refund_processed').length;
-  const issueReceiptCount = auditLog.filter(e=>e.action==='issue_receipt').length;
-
-  const taxRequestedCount = donations.filter(d => d.taxExemptionRequested).length;
-  const taxIssuedCount = Object.values(taxWorkflows).filter(w => w.receiptIssued).length;
-
-  /* §Task sidebar items — including Live (active live sessions) per user spec */
   const taskItems: TaskItem[] = [
-    { key: 'pending', label: 'Pending', count: pendingCount, color: 'text-amber-600', bgColor: 'bg-amber-100', borderColor: 'border-amber-300', onClick: () => { setTopTab('current'); resetFilters(); setTimeFilter('current'); setSortBy('priority'); setTaskFilter('pending'); } },
-    { key: 'failed', label: 'Failed', count: failedCount, color: 'text-red-600', bgColor: 'bg-red-100', borderColor: 'border-red-300', onClick: () => { setTopTab('current'); resetFilters(); setTimeFilter('current'); setSortBy('priority'); setTaskFilter('failed'); } },
-    { key: 'affected', label: 'Affected', count: affectedCount, color: 'text-red-600', bgColor: 'bg-red-100', borderColor: 'border-red-300', onClick: () => { setTopTab('current'); resetFilters(); setShowAffectedOnly(true); setTaskFilter('affected'); setTimeout(()=>{ document.getElementById('ledger-table')?.scrollIntoView({behavior:'smooth',block:'start'}); }, 100); } },
-    { key: 'followups', label: 'Follow-ups', count: openFollowUps, color: 'text-blue-600', bgColor: 'bg-blue-100', borderColor: 'border-blue-300', onClick: () => { setTopTab('followups'); setTaskFilter(null); } },
-    { key: 'tax', label: 'Tax pending', count: taxReceiptsPending, color: 'text-blue-600', bgColor: 'bg-blue-100', borderColor: 'border-blue-300', onClick: () => { setTopTab('followups'); setTaskFilter(null); } },
-    { key: 'fixed', label: 'Fixed', count: fixedCount, color: 'text-gray-700', bgColor: 'bg-gray-100', borderColor: 'border-gray-300', onClick: () => { setTopTab('record'); setTaskFilter(null); } },
-    { key: 'live', label: 'Live', count: liveActiveCount, color: 'text-gray-700', bgColor: 'bg-gray-100', borderColor: 'border-gray-300', onClick: () => { setTopTab('live'); setTaskFilter(null); } },
+    { key: 'pending', label: 'Pending Finance', count: pendingFinanceCount, color: 'text-amber-600', bgColor: 'bg-amber-100', borderColor: 'border-amber-300', onClick: () => { setTaskFilter('pending'); } },
+    { key: 'failed', label: 'Failed gateway', count: failedCount, color: 'text-red-600', bgColor: 'bg-red-100', borderColor: 'border-red-300', onClick: () => { setTaskFilter('failed'); } },
+    { key: 'affected', label: 'Affected', count: affectedCount, color: 'text-red-600', bgColor: 'bg-red-100', borderColor: 'border-red-300', onClick: () => { setShowAffectedOnly(true); setTaskFilter('affected'); } },
+    { key: 'tax', label: 'Tax receipt pending', count: taxPendingCount, color: 'text-blue-600', bgColor: 'bg-blue-100', borderColor: 'border-blue-300', onClick: () => { setTaskFilter('tax'); } },
   ];
 
-  const showSidebar = topTab === 'current' || topTab === 'record' || topTab === 'followups';
+  const lockedDonations = donations.filter(d => !!lockedRecords[d.id]);
+  const lockedDonationsFiltered = lockedDonations.filter(d => {
+    if (lorYearFilter !== 'all' && String(Number(d.date.split('-')[0])) !== lorYearFilter) return false;
+    if (lorSearch) {
+      const q = lorSearch.toLowerCase();
+      const hay = `${d.id} ${d.donor} ${d.email ?? ''} ${d.campaign} ${d.receipt} ${d.category}`.toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  });
+
+  const financePoolTxns = donations.filter(d => financePool.has(d.id)).map(d => ({ id: d.id, donor: d.donor, amount: d.amount, date: d.date }));
+  const recordPoolTxns = donations.filter(d => recordPool.has(d.id)).map(d => ({ id: d.id, donor: d.donor, amount: d.amount, date: d.date }));
+
+  const allCollapsed = kpiCollapsed && campaignPerformanceCollapsed;
+  function toggleAll() { if (allCollapsed) { setKpiCollapsed(false); setCampaignPerformanceCollapsed(false); } else { setKpiCollapsed(true); setCampaignPerformanceCollapsed(true); } }
+
+  /* Sub-tabs config under Task Management */
+  const subTabsConfig = [
+    { id: 'verify' as SubTabId, label: 'Verify', count: verifyCount, icon: (cls?: string) => <CheckIcon className={cls ?? 'w-3.5 h-3.5'}/> },
+    ...(role === 'Manager' ? [{ id: 'authorise' as SubTabId, label: 'Authorise', count: authoriseCount, icon: (cls?: string) => <ShieldIcon className={cls ?? 'w-3.5 h-3.5'}/> }] : []),
+    { id: 'resolve' as SubTabId, label: 'Resolve', count: resolveCount, icon: (cls?: string) => <AlertTriangleIcon className={cls ?? 'w-3.5 h-3.5'}/> },
+  ];
+
+  /* §Change 6 — Live tab added between Mail and Tasks */
+  const liveCount = liveTxns.filter(t => t.stage !== 'completed' && t.stage !== 'failed' && t.stage !== 'abandoned').length;
+  const mainTabsConfig: { id: MainTabId; label: string; icon: (cls?: string) => JSX.Element; badge?: number }[] = [
+    { id: 'performance', label: 'Performance Dashboard', icon: (cls?: string) => <ActivityIcon className={cls ?? 'w-3.5 h-3.5'}/> },
+    { id: 'mail', label: 'Fundraising Mail', icon: (cls?: string) => <InboxIcon className={cls ?? 'w-3.5 h-3.5'}/>, badge: newMailCount },
+    { id: 'tasks', label: 'Task Management', icon: (cls?: string) => <ListIcon className={cls ?? 'w-3.5 h-3.5'}/> },
+    { id: 'lor', label: 'LOR', icon: (cls?: string) => <LockIcon className={cls ?? 'w-3.5 h-3.5'}/>, badge: lockedDonations.length },
+    { id: 'live', label: 'Live', icon: (cls?: string) => <BroadcastIcon className={cls ?? 'w-3.5 h-3.5'}/>, badge: liveCount },
+    { id: 'faq', label: 'FAQ', icon: (cls?: string) => <HelpIcon className={cls ?? 'w-3.5 h-3.5'}/> },
+  ];
+
+  const openEmail = openEmailId ? emails.find(e => e.id === openEmailId) : undefined;
 
   return (
     <div className="space-y-4">
-      {/* HEADER + toolbar */}
-      <div className="flex items-center gap-3 flex-wrap">
+      {/* §Standardized top navigation header — combines the welcome
+          banner (Good morning + Online + date), YUTP/TAZU filter, and
+          gear icon into one row. Audit Log is moved into the gear menu.
+          Per user spec: "combine the good morning user live status date
+          and the gear and yutp/tazu move the log into the gear." */}
+      <div className="flex items-center gap-3 flex-wrap border rounded-lg p-3 bg-card">
+        {/* §LEFT — BACK-END badge + title */}
         <Badge variant="outline" className="text-xs font-mono bg-amber-50 border-amber-300 text-amber-700">BACK-END</Badge>
-        <h2 className="text-lg font-semibold text-foreground flex items-center gap-2">Fund-Raising Ledger {topTab==='live' && <LiveDot/>}</h2>
-        <Badge variant="secondary" className="text-xs hidden md:inline">DP003 · GC005 · GC012 · GC014 · GC015 · GC017</Badge>
+        <h2 className="text-lg font-semibold text-foreground flex items-center gap-2">Fund-Raising Ledger</h2>
+
+        {/* §CENTER — Welcome + Online + date (inline, no separate card) */}
+        <div className="flex items-center gap-2 min-w-0">
+          {role === 'Manager'
+            ? <ShieldIcon className="w-4 h-4 text-purple-700 flex-shrink-0"/>
+            : <UserIcon className="w-4 h-4 text-blue-700 flex-shrink-0"/>}
+          <span className="text-[12px] font-semibold text-foreground truncate">
+            Good morning, {role === 'Manager' ? 'Ahmad Wardi' : 'Sara Ahmad'}
+          </span>
+          <span className="text-[10px] font-mono text-muted-foreground hidden sm:inline">(admin-{role === 'Manager' ? '005' : '001'} · {role})</span>
+          <Badge variant="outline" className="text-[10px] bg-white inline-flex items-center gap-1 flex-shrink-0">
+            <span className="relative inline-flex items-center justify-center w-1.5 h-1.5">
+              <span className="absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75 animate-ping"/>
+              <span className="relative inline-flex rounded-full h-1 w-1 bg-emerald-500"/>
+            </span>
+            Online
+          </Badge>
+          <Badge variant="outline" className="text-[10px] bg-white flex-shrink-0 hidden md:inline-flex">
+            {new Date().toLocaleDateString('en-MY', { day: 'numeric', month: 'long', year: 'numeric' })}
+          </Badge>
+        </div>
+
+        {/* §RIGHT — YUTP/TAZU filter + Reset + Gear (with Audit Log moved into gear) */}
         <div className="ml-auto flex items-center gap-2">
+          {/* §YUTP/TAZU filter toggle */}
+          <div className="flex border rounded-md overflow-hidden" title="Filter by YUTP (general donations) or TAZU (zakat-specific) staff">
+            <button onClick={()=>setSopFilter('ALL')} className={`px-2.5 py-1 text-[11px] ${sopFilter==='ALL'?'bg-gray-700 text-white font-medium':'bg-white text-muted-foreground hover:bg-muted/50'}`}>All</button>
+            <button onClick={()=>setSopFilter('YUTP')} className={`px-2.5 py-1 text-[11px] border-l ${sopFilter==='YUTP'?'bg-blue-600 text-white font-medium':'bg-white text-muted-foreground hover:bg-muted/50'}`}>YUTP</button>
+            <button onClick={()=>setSopFilter('TAZU')} className={`px-2.5 py-1 text-[11px] border-l ${sopFilter==='TAZU'?'bg-amber-600 text-white font-medium':'bg-white text-muted-foreground hover:bg-muted/50'}`}>TAZU</button>
+          </div>
           {hasActiveFilters && (
-            <Button variant="outline" size="sm" className="text-[11px] h-8" onClick={resetFilters} title="Clear all filters and return to the default view">
+            <Button variant="outline" size="sm" className="text-[11px] h-8" onClick={resetFilters} title="Clear all filters">
               <svg className="w-3 h-3 mr-1" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg>
-              Reset to all
+              Reset
             </Button>
           )}
-          <Button size="sm" className="text-[11px] h-8 bg-blue-600 hover:bg-blue-700 text-white" onClick={()=>setShowManualEntryModal(true)} title="Add a new donation manually">
-            <svg className="w-3 h-3 mr-1" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
-            Add Donation
-          </Button>
-          {/* §Gear/settings button — moved to FAR RIGHT of the header bar (was
-              previously in the tab bar where it got covered by the sidebar +
-              filter card). Dropdown exposes tab show/hide + Audit Log. */}
-          <div className="relative flex-shrink-0" ref={tabsMenuRef}>
-            <Button variant="outline" size="sm" className="text-[11px] h-8" onClick={()=>setTabsMenuOpen(o=>!o)} title="Manage tabs + Audit Log">
-              <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
-              <ChevronDownIcon className="w-3 h-3 ml-0.5"/>
-            </Button>
-            {tabsMenuOpen && (
-              <div className="absolute right-0 top-full mt-1 z-50 w-56 border rounded-md bg-white shadow-lg p-2 space-y-1">
-                <div className="text-[11px] font-medium text-muted-foreground uppercase tracking-wide px-1 pb-1 border-b">Tabs & Audit Log</div>
-                <div className="flex items-center gap-2 px-2 py-1 text-[11px] text-muted-foreground">
-                  <input type="checkbox" checked disabled className="w-3 h-3 accent-gray-700"/>
-                  <span className="flex-1">Current Ledger <span className="text-[11px]">(always)</span></span>
+          {/* §Gear icon — opens dropdown with: user switcher, page
+              navigation, Audit Log (moved here from the header), and
+              Account Management link. Per user spec: "move the log into
+              the gear." */}
+          <div className="relative">
+            <button
+              type="button"
+              onClick={()=>setGearMenuOpen(o=>!o)}
+              className="p-1.5 border rounded-md hover:bg-muted/40 text-foreground"
+              title={`Account: ${role === 'Manager' ? 'Ahmad Wardi' : 'Sara Ahmad'} — click to switch user, navigate, view audit log, or manage access`}
+            >
+              <GearIcon className="w-4 h-4"/>
+            </button>
+            {gearMenuOpen && (
+              <div className="absolute right-0 top-full mt-1 z-50 w-72 border rounded-md bg-white shadow-lg">
+                {/* §Signed-in user card */}
+                <div className="p-3 border-b bg-muted/20">
+                  <div className="text-[12px] font-semibold flex items-center gap-1.5">
+                    {role === 'Manager' ? <ShieldIcon className="w-3.5 h-3.5 text-purple-700"/> : <UserIcon className="w-3.5 h-3.5 text-blue-700"/>}
+                    {role === 'Manager' ? 'Ahmad Wardi' : 'Sara Ahmad'}
+                  </div>
+                  <div className="text-[10px] text-muted-foreground font-mono mt-0.5">{role === 'Manager' ? 'ahmad.wardi@utp.edu.my' : 'sara.ahmad@utp.edu.my'} · {role}</div>
+                  <div className="text-[10px] text-muted-foreground mt-0.5">Admin ID: admin-{role === 'Manager' ? '005' : '001'}</div>
                 </div>
-                <div className="flex items-center gap-2 px-2 py-1 text-[11px] text-muted-foreground">
-                  <input type="checkbox" checked disabled className="w-3 h-3 accent-gray-700"/>
-                  <span className="flex-1">Ledger of Record (LOR) <span className="text-[11px]">(always)</span></span>
+                {/* §Switch account */}
+                <div className="p-2 border-b">
+                  <div className="text-[10px] text-muted-foreground px-1 pb-1">Switch user account</div>
+                  <div className="grid grid-cols-2 gap-1">
+                    <button onClick={()=>{ setRole('Executive'); setGearMenuOpen(false); }} className={`px-2 py-1.5 text-[11px] rounded border transition-colors ${role==='Executive' ? 'bg-gray-700 text-white border-gray-700' : 'border-gray-300 hover:bg-muted/40 bg-white'}`}>
+                      <UserIcon className="w-3 h-3 inline mr-1"/>
+                      <div>
+                        <div className="font-medium">Sara Ahmad</div>
+                        <div className={`text-[9px] ${role==='Executive' ? 'text-white/80' : 'text-muted-foreground'}`}>Executive</div>
+                      </div>
+                    </button>
+                    <button onClick={()=>{ setRole('Manager'); setGearMenuOpen(false); }} className={`px-2 py-1.5 text-[11px] rounded border transition-colors text-left ${role==='Manager' ? 'bg-gray-700 text-white border-gray-700' : 'border-gray-300 hover:bg-muted/40 bg-white'}`}>
+                      <ShieldIcon className="w-3 h-3 inline mr-1"/>
+                      <div>
+                        <div className="font-medium">Ahmad Wardi</div>
+                        <div className={`text-[9px] ${role==='Manager' ? 'text-white/80' : 'text-muted-foreground'}`}>Manager</div>
+                      </div>
+                    </button>
+                  </div>
                 </div>
-                {/* §Live is no longer a toggleable tab — it's always accessible
-                    via the "Live Monitor (N)" button on the right side of the
-                    tab bar. Removed from the gear dropdown per spec. */}
-                <div className="border-t my-0.5"/>
-                <div className="flex items-center gap-2 px-2 py-1 text-[11px] text-muted-foreground">
-                  <input type="checkbox" checked disabled className="w-3 h-3 accent-gray-700"/>
-                  <span className="flex-1">Live Monitor <span className="text-[11px]">(always — button)</span></span>
+                {/* §Page navigation + Audit Log (moved into gear menu) */}
+                <div className="p-2 border-b">
+                  <div className="text-[10px] text-muted-foreground px-1 pb-1">Navigate to</div>
+                  <div className="space-y-0.5">
+                    <button onClick={()=>{ setGearMenuOpen(false); navigateTo('contribution-backend'); }} className="w-full text-left px-2 py-1.5 hover:bg-muted/30 text-[11px] rounded flex items-center gap-1.5">
+                      <svg className="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M9 8h6"/><path d="M9 12h6"/><path d="M9 16h4"/></svg>
+                      Contribution Management
+                    </button>
+                    <button onClick={()=>{ setGearMenuOpen(false); navigateTo('compliance'); }} className="w-full text-left px-2 py-1.5 hover:bg-muted/30 text-[11px] rounded flex items-center gap-1.5">
+                      <ShieldIcon className="w-3 h-3"/>
+                      Compliance & Data Governance
+                    </button>
+                    <button onClick={()=>{ setGearMenuOpen(false); navigateTo('reports'); }} className="w-full text-left px-2 py-1.5 hover:bg-muted/30 text-[11px] rounded flex items-center gap-1.5">
+                      <svg className="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><polyline points="3 17 9 11 13 15 21 7"/><polyline points="14 7 21 7 21 14"/></svg>
+                      Reports & Analytics
+                    </button>
+                    <button onClick={()=>{ setGearMenuOpen(false); navigateTo('account-management'); }} className="w-full text-left px-2 py-1.5 hover:bg-muted/30 text-[11px] rounded flex items-center gap-1.5">
+                      <UserIcon className="w-3 h-3"/>
+                      Account Management
+                      <Badge variant="outline" className="text-[9px] ml-auto border-purple-300 text-purple-700 bg-purple-50">admin only</Badge>
+                    </button>
+                    {/* §Audit Log — moved from the header into the gear menu */}
+                    <button onClick={()=>{ setGearMenuOpen(false); setShowAuditLog(true); }} className="w-full text-left px-2 py-1.5 hover:bg-muted/30 text-[11px] rounded flex items-center gap-1.5">
+                      <FileTextIcon className="w-3 h-3"/>
+                      Audit Log
+                    </button>
+                  </div>
                 </div>
-                {(['followups'] as const).map(t => (
-                  <label key={t} className="flex items-center gap-2 px-2 py-1 rounded cursor-pointer text-[11px] hover:bg-muted/50">
-                    <input type="checkbox" checked={visibleTabs.has(t)} onChange={e=>{ setVisibleTabs(prev=>{ const next=new Set(prev); if(e.target.checked) next.add(t); else next.delete(t); return next; }); if(topTab===t && !e.target.checked) setTopTab('current'); }} className="w-3 h-3 accent-gray-700"/>
-                    <span className="flex-1">{t === 'followups' ? 'Follow-up' : 'Live'}</span>
-                  </label>
-                ))}
-                <div className="border-t my-0.5"/>
-                <button onClick={()=>{ setShowAuditLog(true); setTabsMenuOpen(false); }} className="w-full flex items-center gap-2 px-2 py-1.5 rounded text-[11px] hover:bg-muted/50 text-left">
-                  <FileTextIcon className="w-3.5 h-3.5"/>
-                  <span className="flex-1">Show Audit Log</span>
-                  <Badge variant="secondary" className="text-[11px] bg-gray-100 text-gray-700 border-0">{auditLog.length}</Badge>
-                </button>
+                {/* §Access hint */}
+                <div className="p-2 bg-muted/10">
+                  <div className="text-[10px] text-muted-foreground leading-relaxed">
+                    <strong className="text-foreground">Account Management:</strong> Admin has full rights to delegate dashboard/ledger access as Manager or Executive, plus Contribution Management + Compliance & Data Governance pages.
+                  </div>
+                </div>
               </div>
             )}
           </div>
         </div>
       </div>
 
-      {/* UPTIME STATUS BAR */}
-      <UptimeBar adminUptime={adminUptime} affectedCount={affectedCount} onViewAffected={()=>{ setTopTab('current'); resetFilters(); setShowAffectedOnly(true); setTaskFilter('affected'); setTimeout(()=>{ document.getElementById('ledger-table')?.scrollIntoView({behavior:'smooth',block:'start'}); }, 100); }} />
-
-      {/* ============================================================ */}
-      {/* ADMIN DASHBOARD MERGE — KPI tiles + Campaign Performance      */}
-      {/* table + Channel Attribution sidebar. Always visible above    */}
-      {/* the tabs per spec (Task 6).                                  */}
-      {/* ============================================================ */}
-
-      {/* A. KPI TILES */}
-      <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3">
-        {LEDGER_KPI_TILES.map(tile => (
-          <Card key={tile.label} className="border-dashed">
-            <CardContent className="p-4">
-              <div className="text-[10px] text-muted-foreground">{tile.label}</div>
-              <div className="text-xl font-bold text-foreground">{tile.value}</div>
-              {tile.progress !== undefined ? (
-                <Progress value={tile.progress} className="h-1.5 mt-2"/>
-              ) : (
-                tile.sub && <div className={`text-[9px] ${tile.subCls || 'text-muted-foreground'}`}>{tile.sub}</div>
-              )}
-            </CardContent>
-          </Card>
-        ))}
-      </div>
-
-      {/* B + C. Campaign Performance Management table + Channel Attribution sidebar */}
-      <div className="grid md:grid-cols-3 gap-4">
-        {/* B. Campaign Performance Management — full width (2 of 3 columns) */}
-        <div className="md:col-span-2">
-          <Card className="border-dashed">
-            <CardHeader className="pb-2">
-              <div className="flex items-center justify-between gap-2 flex-wrap">
-                <div>
-                  <CardTitle className="text-sm">Campaign Performance Management</CardTitle>
-                  <p className="text-[10px] text-muted-foreground">GC012 — Progress-to-goal, donor acquisition/retention, source attribution, gift-size trends, time-to-goal projection</p>
-                </div>
-                <Badge variant="outline" className="text-[9px]">Appendix C Table</Badge>
-              </div>
-            </CardHeader>
-            <CardContent className="p-0">
-              <div className="overflow-x-auto">
-                <table className="w-full text-[10px]">
-                  <thead>
-                    <tr className="border-b bg-muted/30">
-                      <th className="text-left p-2 font-medium w-6"></th>
-                      <th className="text-left p-2 font-medium">Campaign</th>
-                      <th className="text-right p-2 font-medium">Raised</th>
-                      <th className="text-right p-2 font-medium">Goal</th>
-                      <th className="text-center p-2 font-medium">%</th>
-                      <th className="text-right p-2 font-medium">Donors</th>
-                      <th className="text-center p-2 font-medium">NPS</th>
-                      <th className="text-center p-2 font-medium">Status</th>
-                      <th className="text-right p-2 font-medium">Est. Days to Goal</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {LEDGER_CAMPAIGNS.map(c => {
-                      const pct = Math.round(c.raised / c.goal * 100);
-                      const isExpanded = expandedCampaign === c.id;
-                      return (
-                        <Fragment key={c.id}>
-                          <tr className={`border-b hover:bg-muted/20 cursor-pointer ${isExpanded ? 'bg-muted/30' : ''}`} onClick={()=>setExpandedCampaign(isExpanded ? null : c.id)} title={isExpanded ? 'Click to collapse details' : 'Click to expand donor acquisition / retention / source attribution'}>
-                            <td className="p-2 text-center">
-                              <svg className={`w-3 h-3 text-muted-foreground transition-transform inline ${isExpanded ? 'rotate-90' : ''}`} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><polyline points="9 18 15 12 9 6"/></svg>
-                            </td>
-                            <td className="p-2 font-medium max-w-[200px] truncate">{c.name}</td>
-                            <td className="p-2 text-right">RM {c.raised.toLocaleString()}</td>
-                            <td className="p-2 text-right text-muted-foreground">RM {c.goal.toLocaleString()}</td>
-                            <td className="p-2 text-center"><div className="flex items-center gap-1"><Progress value={pct} className="w-12 h-1.5"/><span className="font-mono">{pct}%</span></div></td>
-                            <td className="p-2 text-right">{c.donors}</td>
-                            <td className="p-2 text-center"><Badge variant={c.id === 'C001' ? 'default' : 'secondary'} className="text-[9px]">{c.nps}</Badge></td>
-                            <td className="p-2 text-center"><Badge variant={c.status === 'Completed' ? 'secondary' : 'outline'} className="text-[9px]">{c.status}</Badge></td>
-                            <td className="p-2 text-right text-muted-foreground">{c.estDaysToGoal}</td>
-                          </tr>
-                          {isExpanded && (
-                            <tr className="bg-muted/10">
-                              <td colSpan={9} className="p-3 border-t">
-                                <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-[10px]">
-                                  {/* Donor acquisition */}
-                                  <div className="border rounded p-2 bg-white">
-                                    <div className="font-semibold text-muted-foreground uppercase mb-1.5">Donor Acquisition</div>
-                                    <div className="space-y-1">
-                                      <div className="flex justify-between"><span className="text-muted-foreground">New donors</span><span className="font-semibold text-emerald-600">{c.acquisition.newDonors}</span></div>
-                                      <div className="flex justify-between"><span className="text-muted-foreground">Returning donors</span><span className="font-semibold">{c.acquisition.returningDonors}</span></div>
-                                      <div className="flex justify-between"><span className="text-muted-foreground">Churn rate</span><span className="font-semibold text-amber-700">{c.acquisition.churnRate}</span></div>
-                                    </div>
-                                  </div>
-                                  {/* Retention */}
-                                  <div className="border rounded p-2 bg-white">
-                                    <div className="font-semibold text-muted-foreground uppercase mb-1.5">Retention</div>
-                                    <div className="space-y-1.5">
-                                      <div className="flex justify-between"><span className="text-muted-foreground">Retention rate</span><span className="font-semibold">{c.retention.rate}</span></div>
-                                      <div className="flex items-center gap-1 text-[10px]">
-                                        <span className="text-muted-foreground">Trend:</span>
-                                        {c.retention.trend === 'up' && <Badge variant="secondary" className="text-[9px] bg-emerald-100 text-emerald-700 border-0">↑ Up</Badge>}
-                                        {c.retention.trend === 'down' && <Badge variant="secondary" className="text-[9px] bg-red-100 text-red-700 border-0">↓ Down</Badge>}
-                                        {c.retention.trend === 'flat' && <Badge variant="secondary" className="text-[9px] bg-gray-100 text-gray-700 border-0">→ Flat</Badge>}
-                                      </div>
-                                      <div className="text-[9px] text-muted-foreground leading-tight">End date: {c.endDate}</div>
-                                    </div>
-                                  </div>
-                                  {/* Source attribution */}
-                                  <div className="border rounded p-2 bg-white">
-                                    <div className="font-semibold text-muted-foreground uppercase mb-1.5">Source Attribution</div>
-                                    <div className="space-y-1.5">
-                                      {c.sources.map(s => (
-                                        <div key={s.channel} className="flex items-center gap-1.5">
-                                          <span className="text-[10px] w-28 truncate">{s.channel}</span>
-                                          <div className="flex-1 h-1.5 bg-muted rounded-full overflow-hidden"><div className="h-full bg-emerald-500 rounded-full" style={{ width: `${s.pct}%` }}/></div>
-                                          <span className="text-[9px] text-muted-foreground w-7 text-right">{s.pct}%</span>
-                                        </div>
-                                      ))}
-                                    </div>
-                                  </div>
-                                </div>
-                              </td>
-                            </tr>
-                          )}
-                        </Fragment>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-            </CardContent>
-          </Card>
-        </div>
-
-        {/* C. Channel / Source Attribution — collapsible sidebar (1 of 3 columns) */}
-        <div>
-          <Card className="border-dashed">
-            <CardContent className="p-0">
-              <button type="button" onClick={()=>setChannelsOpen(o=>!o)} className="w-full flex items-center justify-between p-3 hover:bg-muted/30" title={channelsOpen ? 'Collapse channel attribution' : 'Expand channel attribution'}>
-                <div>
-                  <h4 className="text-xs font-semibold">Channel / Source Attribution</h4>
-                  <p className="text-[9px] text-muted-foreground">GC012 — Which page, email, or campaign drove the gift</p>
-                </div>
-                <ChevronDownIcon className={`w-3.5 h-3.5 text-muted-foreground transition-transform ${channelsOpen ? 'rotate-180' : ''}`}/>
+      {/* §MAIN TABS — Performance Dashboard | Fundraising Mail | Task Management ▾ | LOR */}
+      <div className="flex items-center gap-1 border-b overflow-x-auto flex-wrap">
+        {mainTabsConfig.map(t => {
+          const isActive = mainTab === t.id;
+          const isTaskGroup = t.id === 'tasks';
+          return (
+            <Fragment key={t.id}>
+              <button
+                onClick={() => {
+                  if (isTaskGroup) {
+                    // §Pooled tab group — expand/collapse to show 3 sub-tabs
+                    setTaskGroupExpanded(prev => {
+                      const nextExpanded = !prev;
+                      if (!nextExpanded && mainTab === 'tasks') {
+                        // collapse: jump to mail
+                        setMainTab('mail');
+                      } else if (nextExpanded) {
+                        setMainTab('tasks');
+                      }
+                      return nextExpanded;
+                    });
+                  } else {
+                    setMainTab(t.id);
+                    if (t.id !== 'tasks') setTaskGroupExpanded(false);
+                  }
+                  setTaskFilter(null);
+                }}
+                className={`px-4 py-2 text-[11px] font-medium border-b-2 transition-colors whitespace-nowrap inline-flex items-center gap-1.5 ${isActive ? 'border-gray-700 text-gray-700' : 'border-transparent text-muted-foreground hover:text-foreground'}`}
+                title={isTaskGroup ? 'Pooled tab group — click to expand Verify / Authorise / Resolve sub-tabs' : `Switch to ${t.label}`}
+              >
+                {t.icon('w-3.5 h-3.5 inline -mt-0.5')} {t.label}
+                {/* §Change 2 — Task Management chevron: right when collapsed,
+                    down when expanded. Sub-tabs slide in from the left. */}
+                {isTaskGroup && (
+                  taskGroupExpanded
+                    ? <ChevronDownIcon className="w-2.5 h-2.5 transition-transform"/>
+                    : <ChevronRightIcon className="w-2.5 h-2.5 transition-transform"/>
+                )}
+                {t.badge !== undefined && t.badge > 0 && (
+                  <Badge variant="secondary" className={`text-[11px] border-0 ${isActive ? 'bg-gray-100 text-gray-700' : 'bg-muted'}`}>{t.badge}</Badge>
+                )}
               </button>
-              {channelsOpen && (
-                <div className="px-3 pb-3 space-y-2 border-t pt-3">
-                  {LEDGER_CHANNELS.map(ch => (
-                    <div key={ch.channel} className="flex items-center gap-2">
-                      <span className="text-[10px] w-32 truncate">{ch.channel}</span>
-                      <div className="flex-1 h-2 bg-muted rounded-full overflow-hidden"><div className="h-full bg-emerald-500 rounded-full" style={{ width: `${ch.pct}%` }}/></div>
-                      <span className="text-[9px] text-muted-foreground w-8 text-right">{ch.pct}%</span>
-                    </div>
+              {/* §Sub-tabs for Task Management — appear inline when expanded */}
+              {isTaskGroup && taskGroupExpanded && (
+                <div className="inline-flex items-center gap-0.5 ml-1 pl-2 border-l">
+                  {subTabsConfig.map(st => (
+                    <button
+                      key={st.id}
+                      onClick={(e) => { e.stopPropagation(); setMainTab('tasks'); setSubTab(st.id); setTaskFilter(null); }}
+                      className={`px-2.5 py-1.5 text-[10px] font-medium rounded-md border transition-colors whitespace-nowrap inline-flex items-center gap-1 ${mainTab === 'tasks' && subTab === st.id ? 'bg-gray-100 border-gray-400 text-gray-700' : 'border-transparent text-muted-foreground hover:bg-muted/50'}`}
+                      title={`Switch to ${st.label} sub-tab`}
+                    >
+                      {st.icon('w-3 h-3 inline -mt-0.5')} {st.label}
+                      <Badge variant="secondary" className={`text-[10px] border-0 ${mainTab === 'tasks' && subTab === st.id ? 'bg-gray-200 text-gray-700' : 'bg-muted'}`}>{st.count}</Badge>
+                    </button>
                   ))}
-                  <Separator className="my-2"/>
-                  <div className="text-[9px] text-muted-foreground leading-relaxed">
-                    Aggregated across all campaigns. Click a campaign row in the table to see per-campaign source attribution.
-                  </div>
                 </div>
               )}
-            </CardContent>
-          </Card>
+            </Fragment>
+          );
+        })}
+        <div className="ml-auto flex items-center gap-2 text-[10px] text-muted-foreground px-2">
+          <span>YUTP <strong className="text-blue-700">{yutpCount}</strong></span>
+          <span>·</span>
+          <span>TAZU <strong className="text-amber-700">{zakatCount}</strong></span>
         </div>
       </div>
 
-      {/* TABS — below the uptime bar.
-          §Restructured per spec: Current Ledger | Ledger of Record (LOR) |
-          Follow-up. Live is no longer a main tab — it's accessible via the
-          "Live Monitor (N)" button on the right side of the tab bar. */}
-      <div className="flex items-center gap-2 border-b overflow-x-auto">
-        <button onClick={()=>{setTopTab('current'); setTaskFilter(null);}} className={`px-4 py-2 text-[11px] font-medium border-b-2 transition-colors whitespace-nowrap ${topTab==='current'?'border-gray-700 text-gray-700':'border-transparent text-muted-foreground hover:text-foreground'}`}>
-          <ClipboardIcon className="w-3.5 h-3.5 inline mr-1 -mt-0.5"/> Current Ledger
-          <Badge variant="secondary" className={`ml-1.5 text-[11px] ${topTab==='current'?'bg-gray-100 text-gray-700':'bg-muted'}`}>{donations.filter(d => Number(d.date.split('-')[0])===2026 && d.financeStatus!=='Refunded').length}</Badge>
-        </button>
-        <button onClick={()=>{setTopTab('record'); setTaskFilter(null);}} className={`px-4 py-2 text-[11px] font-medium border-b-2 transition-colors whitespace-nowrap ${topTab==='record'?'border-gray-700 text-gray-700':'border-transparent text-muted-foreground hover:text-foreground'}`}>
-          <LockIcon className="w-3.5 h-3.5 inline mr-1 -mt-0.5"/> Ledger of Record (LOR)
-          <Badge variant="secondary" className={`ml-1.5 text-[11px] ${topTab==='record'?'bg-gray-100 text-gray-700':'bg-muted'}`}>{fixedCount}</Badge>
-        </button>
-        {visibleTabs.has('followups') && (
-          <button onClick={()=>{setTopTab('followups'); setTaskFilter(null);}} className={`px-4 py-2 text-[11px] font-medium border-b-2 transition-colors whitespace-nowrap ${topTab==='followups'?'border-gray-700 text-gray-700':'border-transparent text-muted-foreground hover:text-foreground'}`}>
-            <BellIcon className="w-3.5 h-3.5 inline mr-1 -mt-0.5"/> Follow-up
-            <Badge variant="secondary" className={`ml-1.5 text-[11px] ${topTab==='followups'?'bg-gray-100 text-gray-700':'bg-muted'}`}>{openFollowUps}</Badge>
-          </button>
-        )}
-        {/* §Live Monitor button — replaces the old Live main tab. Pushed to
-            the right side of the tab bar with ml-auto. Clicking opens the live
-            transaction monitor view (topTab='live'). */}
-        <button onClick={()=>setTopTab('live')} className={`ml-auto px-3 py-1.5 my-1 text-[11px] font-medium border rounded-md inline-flex items-center gap-1.5 hover:bg-muted/30 whitespace-nowrap ${topTab==='live'?'bg-blue-50 border-blue-300 text-blue-700':'border-gray-300 text-gray-700'}`} title="Open the live transaction monitor">
-          <BroadcastIcon className="w-3.5 h-3.5"/>
-          Live Monitor
-          <Badge variant="secondary" className={`text-[11px] border-0 ${liveActiveCount>0?'bg-amber-100 text-amber-700':'bg-gray-100 text-gray-700'}`}>{liveActiveCount}</Badge>
-        </button>
-      </div>
+      {/* §OneUptime monitoring — always visible at top (below header, above tabs).
+          Per user spec: "refer to the old previous file add it as part of
+          the Performance Management for both executive and fundraising ledger". */}
+      <OneUptimeMonitoring/>
 
-      {/* MAIN CONTENT — sidebar + main area. Mobile: stacked (sidebar above), md+: side-by-side */}
-      <div className="flex flex-col md:flex-row gap-4">
-        {showSidebar && <TaskSidebar items={taskItems} activeFilter={taskFilter}/>}
+      {/* §PERFORMANCE DASHBOARD TAB — KPI tiles + Campaign Performance table
+          (Change 9 — was always-visible, now a tab) */}
+      {mainTab === 'performance' && (
+        <Fragment>
+          {/* §Collapse / Expand All toggle */}
+          <div className="flex items-center justify-end mb-2">
+            <button type="button" onClick={toggleAll} className="inline-flex items-center gap-1.5 px-2.5 py-1 text-[10px] font-medium text-muted-foreground border rounded-md hover:bg-muted/30" title={allCollapsed ? 'Expand KPI + Campaign' : 'Collapse KPI + Campaign'}>
+              <ChevronDownIcon className={`w-3 h-3 transition-transform ${allCollapsed ? '' : 'rotate-180'}`}/>
+              {allCollapsed ? 'Expand All' : 'Collapse All'}
+            </button>
+          </div>
 
-        <div className="flex-1 min-w-0 space-y-4">
-          {/* ============================================================ */}
-          {/* CURRENT LEDGER TAB                                            */}
-          {/* ============================================================ */}
-          {topTab === 'current' && (
-            <>
-              {/* FILTER CARD */}
-              <Card className="border-dashed">
-                <CardHeader className="pb-2">
-                  <div className="flex items-center justify-between gap-2 flex-wrap">
-                    <div>
-                      <CardTitle className="text-sm">Filter Donations</CardTitle>
-                      <p className="text-[11px] text-muted-foreground">Filter by time, category, and search.</p>
-                    </div>
-                    {/* §Single filter-status badge — replaces the old red "Filtered:"
-                        banner + "Task filter active:" notification. Click the small
-                        Clear button to drop just the active task/affected filter. */}
-                    {(showAffectedOnly || taskFilter) && (
-                      <div className="inline-flex items-center gap-1.5 px-2 py-1 bg-amber-50 border border-amber-200 rounded-md text-[11px] text-amber-800">
-                        <AlertTriangleIcon className="w-3 h-3"/>
-                        <span><strong>Active filter:</strong> {showAffectedOnly ? 'Affected only' : taskFilter === 'pending' ? 'Pending only' : taskFilter === 'failed' ? 'Failed only' : taskFilter === 'affected' ? 'Affected only' : taskFilter ? `${taskFilter} only` : ''}</span>
-                        <button onClick={()=>{ setShowAffectedOnly(false); setTaskFilter(null); }} className="ml-1 text-amber-700 underline font-medium hover:text-amber-900" title="Clear the active task/affected filter">
-                          <span className="inline-flex items-center gap-0.5">Clear <CloseIcon className="w-2.5 h-2.5"/></span>
+          {/* A. KPI TILES */}
+          <Card className="border-dashed mb-4">
+            <button type="button" onClick={() => setKpiCollapsed(o => !o)} className="w-full flex items-center justify-between p-3 hover:bg-muted/30" title={kpiCollapsed ? 'Expand KPI tiles' : 'Collapse KPI tiles'}>
+              <div className="flex items-center gap-2">
+                <h4 className="text-xs font-semibold">Fund-Raising KPI Tiles</h4>
+                <Badge variant="outline" className="text-[9px]">6 metrics · click any tile to expand breakdown inline</Badge>
+              </div>
+              <ChevronDownIcon className={`w-3.5 h-3.5 text-muted-foreground transition-transform ${kpiCollapsed ? '' : 'rotate-180'}`}/>
+            </button>
+            {!kpiCollapsed && (
+              <CardContent className="p-3 pt-0 border-t">
+                <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3">
+                  {LEDGER_KPI_TILES.map(tile => {
+                    const isExpanded = kpiBreakdownTile === tile.label;
+                    return (
+                      <Fragment key={tile.label}>
+                        <button
+                          type="button"
+                          onClick={()=>setKpiBreakdownTile(isExpanded ? null : tile.label)}
+                          className={`border rounded-md p-4 bg-white text-left transition-colors cursor-pointer ${isExpanded ? 'border-blue-500 ring-2 ring-blue-200 bg-blue-50/30' : 'hover:border-blue-400 hover:bg-blue-50/30'}`}
+                          title={isExpanded ? `Click to collapse ${tile.label} breakdown` : `Click to expand ${tile.label} breakdown inline`}
+                        >
+                          <div className="text-[10px] text-muted-foreground flex items-center justify-between">
+                            <span>{tile.label}</span>
+                            {/* §Chevron: right-pointing when collapsed, down when expanded */}
+                            {isExpanded
+                              ? <ChevronDownIcon className="w-2.5 h-2.5 text-blue-600"/>
+                              : <ChevronRightIcon className="w-2.5 h-2.5 text-muted-foreground"/>}
+                          </div>
+                          <div className="text-xl font-bold text-foreground">{tile.value}</div>
+                          {tile.progress !== undefined
+                            ? <Progress value={tile.progress} className="h-1.5 mt-2"/>
+                            : tile.sub && <div className={`text-[9px] ${tile.subCls || 'text-muted-foreground'}`}>{tile.sub}</div>}
+                          <div className="text-[9px] text-muted-foreground mt-1.5 italic">{isExpanded ? 'Click to collapse ↑' : 'Click to expand breakdown →'}</div>
                         </button>
-                      </div>
-                    )}
-                  </div>
-                </CardHeader>
-                <CardContent className="space-y-3">
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <div className="relative" ref={categoryFilterRef}>
-                      <button onClick={()=>setCategoryFilterOpen(o=>!o)} className={`px-2.5 py-1 rounded-md text-[11px] border transition-colors inline-flex items-center gap-1 ${categoryFilterOpen||selectedCatFilters.length>0?'bg-gray-50 border-gray-400 text-gray-700':'hover:bg-muted/50'}`} title="Filter by one or more categories">
-                        <svg className="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"/></svg>
-                        Filter
-                        {selectedCatFilters.length>0?<span className="ml-1 inline-flex items-center justify-center w-3.5 h-3.5 rounded-full bg-gray-700 text-white text-[11px] font-bold">{selectedCatFilters.length}</span>:<span className="ml-1 text-[11px] text-muted-foreground normal-case">All</span>}
-                        <ChevronDownIcon className={`w-2.5 h-2.5 transition-transform ${categoryFilterOpen?'rotate-180':''}`}/>
-                      </button>
-                      {categoryFilterOpen && (
-                        <div className="absolute left-0 top-full mt-1 z-50 w-56 border rounded-md bg-white shadow-lg p-2 space-y-1">
-                          <div className="flex items-center justify-between px-1 pb-1 border-b"><span className="text-[11px] font-medium text-muted-foreground uppercase tracking-wide">Filter by category</span><button onClick={()=>setSelectedCatFilters([])} className="text-[11px] text-blue-600 underline">Clear</button></div>
-                          <div className="max-h-56 overflow-y-auto space-y-0.5">
-                            <label className={`flex items-center gap-2 px-2 py-1 rounded cursor-pointer text-[11px] hover:bg-muted/50 ${selectedCatFilters.length===0?'bg-gray-50 font-medium':''}`}><input type="checkbox" checked={selectedCatFilters.length===0} onChange={()=>setSelectedCatFilters([])} className="w-3 h-3 accent-gray-700"/><span className="flex-1">All Categories</span>{selectedCatFilters.length===0&&<span className="text-[11px] text-gray-700">default</span>}</label>
-                            <div className="border-t my-0.5"/>
-                            {ledgerCategories.map(cat => <label key={cat} className={`flex items-center gap-2 px-2 py-1 rounded cursor-pointer text-[11px] hover:bg-muted/50 ${selectedCatFilters.includes(cat)?'bg-gray-50':''}`}><input type="checkbox" checked={selectedCatFilters.includes(cat)} onChange={()=>setSelectedCatFilters(prev=>prev.includes(cat)?prev.filter(x=>x!==cat):[...prev,cat])} className="w-3 h-3 accent-gray-700"/><span className="flex-1">{cat}</span>{cat==='Zakat'&&<span className="text-[11px] text-amber-600">tag</span>}</label>)}
-                          </div>
-                        </div>
-                      )}
-                    </div>
-                    {ledgerCategories.map(cat => <button key={cat} onClick={()=>setSelectedCatFilters(prev=>prev.length===1&&prev[0]===cat?[]:[cat])} className={`px-2.5 py-1 rounded-md text-[11px] border transition-colors ${selectedCatFilters.includes(cat)?'bg-gray-700 text-white border-gray-700':cat==='Zakat'?'hover:bg-amber-50 border-amber-300 text-amber-700':'hover:bg-muted/50'}`}>{cat}</button>)}
-                  </div>
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <div className="flex border rounded-md overflow-hidden">
-                      <button onClick={()=>setTimeFilter('current')} className={`px-3 py-1.5 text-[11px] transition-colors ${timeFilter==='current'?'bg-gray-700 text-white font-medium':'bg-white text-muted-foreground hover:bg-muted/50'}`}>Current</button>
-                      <button onClick={()=>setTimeFilter('past')} className={`px-3 py-1.5 text-[11px] transition-colors border-l ${timeFilter==='past'?'bg-gray-700 text-white font-medium':'bg-white text-muted-foreground hover:bg-muted/50'}`}>Past</button>
-                    </div>
-                    {timeFilter==='past' && <select value={yearFilter} onChange={e=>setYearFilter(e.target.value)} className="h-7 text-[11px] border rounded-md px-2 bg-white"><option value="all">All Years</option>{AVAILABLE_YEARS.filter(y=>Number(y)<2026).slice(0,5).map(y=><option key={y} value={y}>{y}</option>)}</select>}
-                    {timeFilter==='past' && <select value={monthFilter} onChange={e=>setMonthFilter(e.target.value)} className="h-7 text-[11px] border rounded-md px-2 bg-white"><option value="all">All Months</option>{MONTH_NAMES.map((m,i)=><option key={i} value={String(i)}>{m}</option>)}</select>}
-                    <select value={sortBy} onChange={e=>setSortBy(e.target.value as 'latest'|'priority')} className="h-7 text-[11px] border rounded-md px-2 bg-white" title="Sort order"><option value="priority">Priority (Fail/Pending first)</option><option value="latest">Latest transaction</option></select>
-                    <div className="relative flex-1 min-w-[120px]"><svg className="w-3.5 h-3.5 text-muted-foreground absolute left-2 top-1.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="11" cy="11" r="8"/><path d="M21 21l-4.35-4.35"/></svg><Input type="text" value={search} onChange={e=>setSearch(e.target.value)} className="h-7 text-[11px] pl-7" placeholder="Search TXN ID, donor, email, campaign, receipt..."/></div>
-                    {sortedFiltered.length > 6 && <button onClick={()=>setViewAll(v=>!v)} className="px-2.5 py-1 h-7 rounded-md text-[11px] border border-gray-300 text-gray-700 hover:bg-gray-50 inline-flex items-center gap-1 font-medium">{viewAll?'View less':'View more'}<ChevronDownIcon className={`w-2.5 h-2.5 transition-transform ${viewAll?'rotate-180':''}`}/></button>}
-                  </div>
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <button onClick={toggleEncrypt} className={`px-2.5 py-1 h-7 rounded-md text-[11px] border inline-flex items-center gap-1 font-medium transition-colors ${encryptMode?'bg-amber-100 border-amber-400 text-amber-700':'bg-gray-100 border-gray-400 text-gray-700'}`} title={encryptMode?'Donor names + emails are masked. Click to decrypt.':'Donor names + emails are visible. Click to encrypt.'}><LockIcon className="w-3 h-3"/>{encryptMode?'Decrypt':'Encrypt'}</button>
-                    <div className="relative" ref={exportRef}>
-                      <button onClick={()=>setExportOpen(o=>!o)} className="px-2.5 py-1 h-7 rounded-md text-[11px] border border-blue-300 text-blue-700 hover:bg-blue-50 inline-flex items-center gap-1 font-medium" title="Export filtered donations"><svg className="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>Export<ChevronDownIcon className={`w-2.5 h-2.5 transition-transform ${exportOpen?'rotate-180':''}`}/></button>
-                      {exportOpen && (
-                        <div className="absolute right-0 top-full mt-1 z-50 w-56 border rounded-md bg-white shadow-lg p-1 space-y-0.5">
-                          <button onClick={()=>handleExport('csv')} className="w-full flex items-center gap-2 px-2 py-1.5 rounded text-[11px] hover:bg-muted/50 text-left"><svg className="w-3 h-3 text-gray-700" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg><span className="flex-1">Export as CSV</span><span className="text-[11px] text-muted-foreground">{sortedFiltered.length} rows</span></button>
-                          <button onClick={()=>handleExport('pdf')} className="w-full flex items-center gap-2 px-2 py-1.5 rounded text-[11px] hover:bg-muted/50 text-left"><svg className="w-3 h-3 text-red-600" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg><span className="flex-1">Export as PDF</span><span className="text-[11px] text-muted-foreground">{sortedFiltered.length} rows</span></button>
-                          <div className="border-t my-0.5"/>
-                          <button onClick={()=>handleExport('pii')} disabled={encryptMode} className={`w-full flex items-center gap-2 px-2 py-1.5 rounded text-[11px] text-left ${encryptMode?'opacity-50 cursor-not-allowed':'hover:bg-red-50 text-red-700'}`} title={encryptMode?'Disable encryption (Decrypt toggle) first to enable full PII export':''}>
-                            <svg className="w-3 h-3 text-red-600" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
-                            <span className="flex-1">Export full PII details <span className="text-[11px] text-muted-foreground">(admin only)</span></span>
-                          </button>
-                          {encryptMode && <div className="px-2 py-1 text-[11px] text-amber-700 bg-amber-50 rounded">Disable encryption (Decrypt toggle) to enable PII export.</div>}
-                          {!encryptMode && <div className="px-2 py-1 text-[11px] text-red-700 bg-red-50 rounded">This export contains unmasked PII data. Action will be logged.</div>}
-                        </div>
-                      )}
-                    </div>
-                    <span className="ml-auto text-[11px] text-muted-foreground hidden md:inline">{encryptMode?'PII encrypted':'PII visible'} · Sort: {sortBy==='priority'?'Priority':'Latest'} · Tax: {taxRequestedCount} requested, {taxIssuedCount} issued</span>
-                  </div>
-                  <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t">
-                    <span className="text-[11px] font-medium text-muted-foreground uppercase tracking-wide">Active filters:</span>
-                    <Badge variant="secondary" className="text-[11px] bg-blue-100 text-blue-700 border-0">{timeFilter==='current'?'Current':'Past'}</Badge>
-                    {timeFilter==='past'&&yearFilter!=='all'&&<Badge variant="secondary" className="text-[11px] bg-blue-100 text-blue-700 border-0">Year: {yearFilter}</Badge>}
-                    {monthFilter!=='all'&&<Badge variant="secondary" className="text-[11px] bg-blue-100 text-blue-700 border-0">Month: {MONTH_NAMES[Number(monthFilter)]}</Badge>}
-                    {selectedCatFilters.length>0?selectedCatFilters.map(cat=><Badge key={cat} variant="secondary" className={`text-[11px] border-0 ${cat==='Zakat'?'bg-amber-100 text-amber-700':'bg-gray-100 text-gray-700'}`}>{cat}</Badge>):<Badge variant="secondary" className="text-[11px] bg-gray-100 text-gray-700 border-0">All Categories</Badge>}
-                    {search&&<Badge variant="secondary" className="text-[11px] bg-gray-200 text-gray-700 border-0">Search: &quot;{search}&quot;</Badge>}
-                    {encryptMode&&<Badge variant="secondary" className="text-[11px] bg-amber-100 text-amber-700 border-0">PII Encrypted</Badge>}
-                    {showAffectedOnly&&<Badge variant="secondary" className="text-[11px] bg-red-100 text-red-700 border-0">Affected Only</Badge>}
-                    {taskFilter&&<Badge variant="secondary" className="text-[11px] bg-blue-100 text-blue-700 border-0">Task: {taskFilter}</Badge>}
-                    <span className="ml-auto text-[11px] text-muted-foreground">{sortedFiltered.length} matching donations</span>
-                  </div>
-                </CardContent>
-              </Card>
-
-              {/* BULK-SELECT BANNER */}
-              {selectedTxnIds.size > 0 && (
-                <div className="p-2 bg-gray-50 border border-gray-200 rounded-lg flex items-center gap-2 text-[11px] text-gray-800 flex-wrap">
-                  <Badge variant="secondary" className="text-[11px] bg-gray-700 text-white border-0">{selectedTxnIds.size} selected</Badge>
-                  <Button size="sm" className="text-[11px] h-7 bg-gray-700 hover:bg-gray-800 text-white" onClick={()=>setShowAssignModal(true)}>Assign Follow-up</Button>
-                  <Button size="sm" className="text-[11px] h-7 bg-blue-600 hover:bg-blue-700 text-white" onClick={bulkFinalise} title="Push selected transactions to Record Management as fixed records (lock)">
-                    <LockIcon className="w-3 h-3 mr-1"/> Finalise (Lock)
-                  </Button>
-                  <Button size="sm" variant="outline" className="text-[11px] h-7 border-amber-300 text-amber-700 hover:bg-amber-50" onClick={bulkPullBack} title="Pull back locked records to main record for reconciliation (unlock)">
-                    <UnlockIcon className="w-3 h-3 mr-1"/> Pull back (Unlock)
-                  </Button>
-                  <Button size="sm" variant="outline" className="text-[11px] h-7 ml-auto" onClick={()=>setSelectedTxnIds(new Set())}>Clear selection</Button>
+                      </Fragment>
+                    );
+                  })}
                 </div>
-              )}
-
-              {/* LEDGER TABLE — 7-column redesign (per user spec).
-                  §Gateway + Finance merged into one stacked "Payment" cell.
-                  §Owner + Tax status merged into the Transaction cell.
-                  §Category/Campaign shown as small text inside Transaction cell. */}
-              <Card className="border-dashed" id="ledger-table">
-                <CardContent className="p-0">
-                  {sortedFiltered.length === 0 ? (
-                    <div className="border rounded-lg p-6 text-center text-[11px] text-muted-foreground">No donations found matching your filters.</div>
-                  ) : (
-                    <>
-                      <div className="overflow-x-auto">
-                        <table className="w-full text-[11px] min-w-[820px]">
-                          <thead>
-                            <tr className="border-b bg-muted/30">
-                              <th className="p-2 w-8">
-                                <input type="checkbox" checked={visible.length>0 && visible.filter(d=>!lockedRecords[d.id]).every(d=>selectedTxnIds.has(d.id)) && visible.some(d=>!lockedRecords[d.id])} onChange={e=>{const next=new Set(selectedTxnIds); if(e.target.checked){visible.forEach(d=>{if(!lockedRecords[d.id])next.add(d.id);});} else {visible.forEach(d=>next.delete(d.id));} setSelectedTxnIds(next);}} className="w-3 h-3 accent-gray-700" title="Select all unlocked rows on this page"/>
-                              </th>
-                              <th className="text-left p-2 font-medium">Transaction</th>
-                              <th className="text-right p-2 font-medium">Amount (RM)</th>
-                              <th className="text-left p-2 font-medium">Payment</th>
-                              <th className="text-center p-2 font-medium">Date/Time</th>
-                              <th className="text-center p-2 font-medium">Status</th>
-                              <th className="text-center p-2 font-medium">Actions</th>
-                            </tr>
-                          </thead>
-                          <tbody>
-                            {visible.map(d => {
-                              const fu = followUpStates[d.id];
-                              const rec = reconciliationStates[d.id];
-                              const isFP = isFailOrPending(d);
-                              const isConf = d.gatewayStatus==='Pass' && d.financeStatus==='Confirmed';
-                              const isLocked = !!lockedRecords[d.id];
-                              const step3Approved = rec?.steps.find(s => s.id === 3)?.status === 'Approved';
-                              const step4Resolved = rec?.steps.find(s => s.id === 4)?.status === 'Transaction resolved';
-                              const taxPending = d.taxExemptionRequested === true && !(taxWorkflows[d.id]?.receiptIssued);
-                              return (
-                                <tr key={d.id} className={`border-b hover:bg-muted/20 ${isFP?'bg-red-50/20':''} ${fu?.status==='RESOLVED'||fu?.status==='CLOSED'||step4Resolved?'bg-gray-50/20':''} ${isLocked?'bg-gray-50/10':''}`}>
-                                  <td className="p-2"><input type="checkbox" checked={selectedTxnIds.has(d.id)} disabled={isLocked} onChange={e=>{const next=new Set(selectedTxnIds); if(e.target.checked)next.add(d.id); else next.delete(d.id); setSelectedTxnIds(next);}} className="w-3 h-3 accent-gray-700" title={isLocked?'Record is locked — cannot be selected for bulk actions':''}/></td>
-                                  {/* Transaction cell — merged: ID + donor + donor type + zakat + recurring + decryption + owner + tax status + category/campaign */}
-                                  <td className="p-2">
-                                    <div className="flex items-center gap-1 flex-wrap">
-                                      <span className="font-mono text-[11px]">{d.id}</span>
-                                      {isLocked && <span title="Fixed Record — Locked" className="text-gray-700 inline-flex"><LockIcon className="w-3 h-3"/></span>}
-                                      {decryptionReleased[d.id] ? <span title="Decryption released" className="text-cyan-600 inline-flex"><UnlockIcon className="w-2.5 h-2.5"/></span> : <span title="Decryption not released by admin" className="text-muted-foreground inline-flex"><LockIcon className="w-2.5 h-2.5"/></span>}
-                                      {d.isZakat && <Badge variant="secondary" className="text-[11px] bg-amber-100 text-amber-700 border-0">ZKT</Badge>}
-                                      <DonorTypeBadge code={d.donorTypeCode}/>
-                                      {d.isRecurring && <RecurringIcon/>}
-                                      <TaxIcon requested={d.taxExemptionRequested ?? false} issued={taxWorkflows[d.id]?.receiptIssued ?? false}/>
-                                    </div>
-                                    <div className="flex items-center gap-1 mt-0.5 text-[11px]">
-                                      <PIIIcon/>
-                                      <span className="font-medium">{encryptMode ? maskName(d.donor) : d.donor}</span>
-                                    </div>
-                                    <div className="text-[11px] text-muted-foreground mt-0.5 truncate max-w-[260px]" title={`${d.category} · ${d.campaign}`}>{d.category} · {d.campaign}</div>
-                                    <div className="text-[11px] text-muted-foreground mt-0.5">Owner: {fu?.owner || <span className="italic">Unassigned</span>}</div>
-                                  </td>
-                                  <td className="p-2 text-right font-semibold align-top">{d.amount.toLocaleString()}</td>
-                                  {/* Payment cell — merged: Gateway + Finance stacked */}
-                                  <td className="p-2 align-top">
-                                    <div className="flex flex-col gap-1">
-                                      <Badge variant="secondary" className={`text-[11px] w-fit border-0 ${d.gatewayStatus==='Pass'?'bg-gray-100 text-gray-700':d.gatewayStatus==='Pending'?'bg-amber-100 text-amber-700':'bg-red-100 text-red-700'}`} title="Gateway status">GW · {d.gatewayStatus}</Badge>
-                                      <Badge variant="secondary" className={`text-[11px] w-fit border-0 ${d.financeStatus==='Confirmed'?'bg-gray-100 text-gray-700':d.financeStatus==='Pending Finance'?'bg-amber-100 text-amber-700':d.financeStatus==='Failed'?'bg-red-100 text-red-700':'bg-gray-200 text-gray-600'}`} title="Finance status">Fin · {d.financeStatus==='Pending Finance'?'Pending':d.financeStatus}</Badge>
-                                    </div>
-                                  </td>
-                                  <td className="p-2 text-center text-[11px] align-top">{d.date}<br/>{d.time}HRS</td>
-                                  <td className="p-2 text-center align-top">
-                                    {isFP ? (
-                                      <Badge variant="outline" className={`text-[11px] ${fu?.status==='RESOLVED'?'border-gray-300 text-gray-700 bg-gray-50':fu?.status==='CLOSED'?'border-gray-300 text-gray-700 bg-gray-50':fu?.status==='IN_PROGRESS'?'border-blue-300 text-blue-700 bg-blue-50':fu?.status==='WAITING'?'border-amber-300 text-amber-700 bg-amber-50':fu?.status==='OVERDUE'?'border-red-300 text-red-700 bg-red-50':fu?.status==='ASSIGNED'?'border-blue-300 text-blue-700 bg-blue-50':'border-red-300 text-red-700 bg-red-50'}`}>{fu?STATUS_LABELS[fu.status]:'Unassigned'}</Badge>
-                                    ) : isConf ? (
-                                      <Badge variant="outline" className={`text-[11px] ${taxWorkflows[d.id]?.receiptIssued?'border-gray-300 text-gray-700 bg-gray-50':d.taxExemptionRequested?'border-amber-300 text-amber-700 bg-amber-50':'border-gray-300 text-gray-500'}`}>{taxWorkflows[d.id]?.receiptIssued?'Receipt done':d.taxExemptionRequested?'Receipt pending':'—'}</Badge>
-                                    ) : <span className="text-muted-foreground text-[11px]">—</span>}
-                                  </td>
-                                  <td className="p-2 text-center align-top">
-                                    {/* §Status-reflective action buttons:
-                                        - Locked: "Locked" with lock icon (no action)
-                                        - Successful (Pass + Confirmed): "Move to Record" → opens drawer at reconcile section, allows admin to lock the record
-                                        - Failed/Pending (not yet step3Approved): "Reconcile" → opens drawer at Step 1
-                                        - Step 3 Approved (refund): "Refund" → opens refund modal
-                                        - Tax receipt pending (no step3Approved): "Issue Receipt" → opens drawer at tax section */}
-                                    <div className="flex items-center justify-center gap-1 flex-wrap">
-                                      {isLocked && (
-                                        <Button variant="ghost" size="sm" disabled className="text-[11px] h-7 px-2 text-muted-foreground cursor-not-allowed" title="Record is locked — fixed record in Record Management">
-                                          <LockIcon className="w-2.5 h-2.5 mr-0.5 inline"/> Locked
-                                        </Button>
-                                      )}
-                                      {!isLocked && isConf && !step3Approved && !taxPending && (
-                                        <Button variant="ghost" size="sm" className="text-[11px] h-7 px-2 text-gray-700 font-medium" onClick={()=>openCase(d.id, 'reconcile')} title="Move this transaction to permanent Record Management as a fixed record.">
-                                          Move to Record
-                                        </Button>
-                                      )}
-                                      {!isLocked && isFP && !step3Approved && (
-                                        <Button variant="ghost" size="sm" className={`text-[11px] h-7 px-2 ${fu?.status==='RESOLVED'||fu?.status==='CLOSED'?'text-gray-700':'text-red-600 font-medium'}`} onClick={()=>openCase(d.id, 'reconcile')} title="Open the Case Management drawer at Step 1 of the reconciliation workflow.">
-                                          {fu?.status==='RESOLVED'||fu?.status==='CLOSED'?'Resolved':'Reconcile'}
-                                        </Button>
-                                      )}
-                                      {!isLocked && step3Approved && !step4Resolved && (
-                                        <Button variant="ghost" size="sm" className="text-[11px] h-7 px-2 text-amber-700 font-medium" onClick={()=>{ setRefundTxnId(d.id); setShowRefund(true); }} title="Reconciliation Step 3 (Approved) reached — process refund">
-                                          Refund
-                                        </Button>
-                                      )}
-                                      {!isLocked && taxPending && !step3Approved && (
-                                        <Button variant="ghost" size="sm" className="text-[11px] h-7 px-2 text-blue-700 font-medium" onClick={()=>openCase(d.id, 'tax')} title="Issue the official tax exemption receipt to the donor.">
-                                          Issue Receipt
-                                        </Button>
-                                      )}
-                                      {!isLocked && !isFP && !isConf && !step3Approved && (
-                                        <Button variant="ghost" size="sm" className="text-[11px] h-7 px-2" onClick={()=>openCase(d.id, 'reconcile')} title="Open the Case Management drawer for this transaction.">
-                                          View
-                                        </Button>
-                                      )}
-                                    </div>
-                                  </td>
-                                </tr>
-                              );
-                            })}
-                          </tbody>
-                        </table>
-                      </div>
-                      <div className="p-2 border-t flex items-center justify-between gap-2 flex-wrap">
-                        <p className="text-[11px] text-muted-foreground">
-                          Showing {visible.length} of {sortedFiltered.length} matching donations.
-                          {!viewAll && sortedFiltered.length > 6 && (sortedFiltered.length - visible.length) > 0 && (<>{' '}<button onClick={()=>setViewAll(true)} className="text-gray-700 underline font-medium hover:text-gray-800">View more</button>{' '}to see all.</>)}
-                        </p>
-                        {showPagination && (
-                          <div className="flex items-center gap-1 flex-wrap">
-                            <button onClick={()=>setCurrentPage(p=>Math.max(1,p-1))} disabled={currentPage===1} className={`px-2 py-1 text-[11px] border rounded ${currentPage===1?'opacity-40 cursor-not-allowed':'hover:bg-muted/50'}`}><span className="inline-flex items-center gap-0.5"><ChevronLeftIcon className="w-2.5 h-2.5"/> Prev</span></button>
-                            {Array.from({length: totalPages}).slice(0, 10).map((_,i) => {
-                              const page = i+1;
-                              return <button key={page} onClick={()=>setCurrentPage(page)} className={`w-6 h-6 text-[11px] border rounded ${currentPage===page?'bg-gray-700 text-white border-gray-700':'hover:bg-muted/50'}`}>{page}</button>;
-                            })}
-                            {totalPages > 10 && <span className="text-[11px] text-muted-foreground px-1">...</span>}
-                            <button onClick={()=>setCurrentPage(p=>Math.min(totalPages,p+1))} disabled={currentPage===totalPages} className={`px-2 py-1 text-[11px] border rounded ${currentPage===totalPages?'opacity-40 cursor-not-allowed':'hover:bg-muted/50'}`}><span className="inline-flex items-center gap-0.5">Next <ChevronRightIcon className="w-2.5 h-2.5"/></span></button>
-                            <button onClick={()=>setViewAll(true)} className="px-2 py-1 text-[11px] border border-gray-300 text-gray-700 rounded hover:bg-gray-50 ml-2" title="Show all on one page">View all</button>
-                          </div>
-                        )}
-                      </div>
-                    </>
-                  )}
-                </CardContent>
-              </Card>
-            </>
-          )}
-
-          {/* ============================================================ */}
-          {/* LEDGER OF RECORD (LOR) TAB — was Record (Reconciled)          */}
-          {/* §Renamed per spec. Year filter dropdown + search bar added    */}
-          {/* at the top so admins can find locked records by year/query.   */}
-          {/* ============================================================ */}
-          {topTab === 'record' && (
-            <>
-              <Card className="border-dashed border-gray-200 bg-gray-50/20">
-                <CardContent className="p-3 space-y-3">
-                  <p className="text-[11px] text-muted-foreground leading-relaxed">
-                    <strong>Ledger of Record (LOR):</strong> All transactions pushed to Record Management as fixed records. Immutable — core data cannot be amended. Select rows + <strong>Pull back (Unlock)</strong> to unlock for further reconciliation.
-                  </p>
-                  {/* §LOR filters: Year dropdown + search bar */}
-                  <div className="flex items-center gap-2 flex-wrap pt-2 border-t">
-                    <span className="text-[11px] font-medium text-muted-foreground uppercase tracking-wide">LOR Filters:</span>
-                    <select value={lorYearFilter} onChange={e=>setLorYearFilter(e.target.value)} className="h-7 text-[11px] border rounded-md px-2 bg-white" title="Filter locked records by year">
-                      <option value="all">All Years</option>
-                      {AVAILABLE_YEARS.map(y=><option key={y} value={y}>{y}</option>)}
-                    </select>
-                    <div className="relative flex-1 min-w-[160px] max-w-[280px]">
-                      <svg className="w-3.5 h-3.5 text-muted-foreground absolute left-2 top-1.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="11" cy="11" r="8"/><path d="M21 21l-4.35-4.35"/></svg>
-                      <Input type="text" value={lorSearch} onChange={e=>setLorSearch(e.target.value)} className="h-7 text-[11px] pl-7" placeholder="Search locked records (TXN ID, donor, campaign, receipt, category)..."/>
-                    </div>
-                    {(lorYearFilter !== 'all' || lorSearch) && (
-                      <button onClick={()=>{ setLorYearFilter('all'); setLorSearch(''); }} className="text-[11px] text-blue-600 underline font-medium" title="Clear LOR filters">Clear</button>
-                    )}
-                    <span className="ml-auto text-[11px] text-muted-foreground">{lockedDonationsFiltered.length} of {lockedDonations.length} locked records</span>
-                  </div>
-                </CardContent>
-              </Card>
-
-              {selectedTxnIds.size > 0 && (
-                <div className="p-2 bg-gray-50 border border-gray-200 rounded-lg flex items-center gap-2 text-[11px] text-gray-800 flex-wrap">
-                  <Badge variant="secondary" className="text-[11px] bg-gray-700 text-white border-0">{selectedTxnIds.size} selected</Badge>
-                  <Button size="sm" variant="outline" className="text-[11px] h-7 border-amber-300 text-amber-700 hover:bg-amber-50" onClick={bulkPullBack} title="Pull back locked records to main record for reconciliation (unlock)">
-                    <UnlockIcon className="w-3 h-3 mr-1"/> Pull back (Unlock)
-                  </Button>
-                  <Button size="sm" variant="outline" className="text-[11px] h-7 ml-auto" onClick={()=>setSelectedTxnIds(new Set())}>Clear selection</Button>
-                </div>
-              )}
-
-              <Card className="border-dashed">
-                <CardContent className="p-0">
-                  {lockedDonationsFiltered.length === 0 ? (
-                    <div className="border rounded-lg p-6 text-center text-[11px] text-muted-foreground">
-                      {lockedDonations.length === 0
-                        ? <>No reconciled records yet. Use <strong>Move to Record</strong> on the Current Ledger tab to push reconciled or completed transactions to Record Management.</>
-                        : <>No locked records match the current Year filter or search query. Try clearing the LOR filters.</>}
-                    </div>
-                  ) : (
-                    <>
-                      <div className="overflow-x-auto">
-                        <table className="w-full text-[11px] min-w-[640px]">
-                          <thead>
-                            <tr className="border-b bg-muted/30">
-                              <th className="p-2 w-8"><input type="checkbox" checked={lockedDonationsFiltered.length>0 && lockedDonationsFiltered.every(d=>selectedTxnIds.has(d.id))} onChange={e=>{const next=new Set(selectedTxnIds); if(e.target.checked){lockedDonationsFiltered.forEach(d=>next.add(d.id));} else {lockedDonationsFiltered.forEach(d=>next.delete(d.id));} setSelectedTxnIds(next);}} className="w-3 h-3 accent-gray-700" title="Select all locked records"/></th>
-                              <th className="text-left p-2 font-medium">Transaction ID</th>
-                              <th className="text-left p-2 font-medium">Donor</th>
-                              <th className="text-right p-2 font-medium">Amount (RM)</th>
-                              <th className="text-left p-2 font-medium">Category</th>
-                              <th className="text-left p-2 font-medium">Campaign</th>
-                              <th className="text-center p-2 font-medium">Date/Time</th>
-                              <th className="text-center p-2 font-medium">Locked At</th>
-                              <th className="text-center p-2 font-medium">Locked By</th>
-                              <th className="text-center p-2 font-medium">Actions</th>
-                            </tr>
-                          </thead>
-                          <tbody>
-                            {lockedDonationsFiltered.map(d => {
-                              const lockInfo = lockedRecords[d.id];
-                              return (
-                                <tr key={d.id} className="border-b hover:bg-muted/20 bg-gray-50/10">
-                                  <td className="p-2"><input type="checkbox" checked={selectedTxnIds.has(d.id)} onChange={e=>{const next=new Set(selectedTxnIds); if(e.target.checked)next.add(d.id); else next.delete(d.id); setSelectedTxnIds(next);}} className="w-3 h-3 accent-gray-700"/></td>
-                                  <td className="p-2 font-mono text-[11px]"><div className="flex items-center gap-1">{d.id}<span title="Fixed Record — Locked" className="text-gray-700"><LockIcon className="w-3 h-3 inline"/></span></div><div className="flex items-center gap-1 mt-0.5">{d.isZakat&&<Badge variant="secondary" className="text-[11px] bg-amber-100 text-amber-700 border-0">ZKT</Badge>}<DonorTypeBadge code={d.donorTypeCode}/>{d.isRecurring&&<RecurringIcon/>}</div></td>
-                                  <td className="p-2">{encryptMode?maskName(d.donor):d.donor}</td>
-                                  <td className="p-2 text-right font-semibold">{d.amount.toLocaleString()}</td>
-                                  <td className="p-2"><Badge variant="outline" className="text-[11px]">{d.category}</Badge></td>
-                                  <td className="p-2 max-w-[120px] truncate" title={d.campaign}>{d.campaign}</td>
-                                  <td className="p-2 text-center text-[11px]">{d.date}<br/>{d.time}HRS</td>
-                                  <td className="p-2 text-center text-[11px] font-mono">{lockInfo?.lockedAt ?? '—'}</td>
-                                  <td className="p-2 text-center text-[11px]">{lockInfo?.lockedBy ?? '—'}</td>
-                                  <td className="p-2 text-center">
-                                    <Button variant="ghost" size="sm" disabled className="text-[11px] h-6 px-2 text-muted-foreground cursor-not-allowed" title="Record is locked — fixed record in Record Management">
-                                      <LockIcon className="w-2.5 h-2.5 mr-0.5 inline"/> Locked
-                                    </Button>
-                                  </td>
-                                </tr>
-                              );
-                            })}
-                          </tbody>
-                        </table>
-                      </div>
-                      <p className="text-[11px] text-muted-foreground p-2 border-t">Showing {lockedDonationsFiltered.length} of {lockedDonations.length} locked record{lockedDonations.length===1?'':'s'} in Record Management.</p>
-                    </>
-                  )}
-                </CardContent>
-              </Card>
-            </>
-          )}
-
-          {/* ============================================================ */}
-          {/* FOLLOW-UP TAB                                                 */}
-          {/* ============================================================ */}
-          {topTab === 'followups' && (
-            <Card className="border-dashed">
-              <CardHeader className="pb-2"><CardTitle className="text-sm">Follow-up Case Management</CardTitle><p className="text-[11px] text-muted-foreground">All transactions with active follow-ups. Click a row to open the Case Management drawer.</p></CardHeader>
-              <CardContent className="p-0">
+                {/* §Inline breakdown — shows below the grid when a tile
+                    is selected. Renders the breakdown rows + "View full
+                    list" button. Per user spec: "the fund raising KPI
+                    tiles expand not open modal pop up". */}
                 {(() => {
-                  const followupTxns = donations.filter(d => {
-                    const fu = followUpStates[d.id];
-                    return fu && (fu.status === 'UNASSIGNED' || fu.status === 'ASSIGNED' || fu.status === 'IN_PROGRESS' || fu.status === 'WAITING' || fu.status === 'OVERDUE');
-                  });
-                  if (followupTxns.length === 0) return <div className="border rounded-lg p-6 text-center text-[11px] text-muted-foreground">No active follow-ups. Assign follow-ups from the Current Ledger tab to see them here.</div>;
+                  const tile = LEDGER_KPI_TILES.find(t => t.label === kpiBreakdownTile);
+                  if (!tile) return null;
+                  const toneCls: Record<string, string> = {
+                    blue: 'border-blue-300 text-blue-700 bg-blue-50/60',
+                    amber: 'border-amber-300 text-amber-700 bg-amber-50/60',
+                    emerald: 'border-emerald-300 text-emerald-700 bg-emerald-50/60',
+                    gray: 'border-gray-300 text-gray-700 bg-gray-50/60',
+                    red: 'border-red-300 text-red-700 bg-red-50/60',
+                  };
                   return (
-                    <div className="overflow-x-auto">
-                      <table className="w-full text-[11px] min-w-[760px]">
-                        <thead><tr className="border-b bg-muted/30">
-                          <th className="text-left p-2 font-medium">Transaction ID</th>
-                          <th className="text-left p-2 font-medium">Donor</th>
-                          <th className="text-right p-2 font-medium">Amount</th>
-                          <th className="text-left p-2 font-medium">Owner</th>
-                          <th className="text-center p-2 font-medium">Status</th>
-                          <th className="text-center p-2 font-medium">Priority</th>
-                          <th className="text-left p-2 font-medium">Due</th>
-                          <th className="text-center p-2 font-medium">Actions</th>
-                        </tr></thead>
-                        <tbody>
-                          {followupTxns.map(d => {
-                            const fu = followUpStates[d.id]!;
-                            const rec = reconciliationStates[d.id];
-                            const step3Approved = rec?.steps.find(s => s.id === 3)?.status === 'Approved';
-                            const taxPending = d.taxExemptionRequested === true && !(taxWorkflows[d.id]?.receiptIssued);
-                            return (
-                              <tr key={d.id} className={`border-b hover:bg-muted/20 ${fu.status==='OVERDUE'?'bg-red-50/20':''}`}>
-                                <td className="p-2 font-mono text-[11px]">{d.id}</td>
-                                <td className="p-2">{encryptMode ? maskName(d.donor) : d.donor}</td>
-                                <td className="p-2 text-right font-semibold">{d.amount.toLocaleString()}</td>
-                                <td className="p-2 text-[11px]">{fu.owner || <span className="text-muted-foreground italic">—</span>}</td>
-                                <td className="p-2 text-center"><Badge variant="outline" className={`text-[11px] ${fu.status==='OVERDUE'?'border-red-300 text-red-700 bg-red-50':fu.status==='IN_PROGRESS'?'border-blue-300 text-blue-700 bg-blue-50':fu.status==='WAITING'?'border-amber-300 text-amber-700 bg-amber-50':fu.status==='ASSIGNED'?'border-blue-300 text-blue-700 bg-blue-50':'border-gray-300'}`}>{STATUS_LABELS[fu.status]}</Badge></td>
-                                <td className="p-2 text-center"><Badge variant="outline" className={`text-[11px] ${fu.priority==='urgent'?'border-red-300 text-red-700':fu.priority==='high'?'border-amber-300 text-amber-700':''}`}>{fu.priority}</Badge></td>
-                                <td className="p-2 text-[11px]">{fu.dueDate || '—'}</td>
-                                <td className="p-2 text-center">
-                                  <div className="flex items-center justify-center gap-1 flex-wrap">
-                                    <Button variant="ghost" size="sm" className="text-[11px] h-6 px-2" onClick={()=>openCase(d.id, 'reconcile')}>Open</Button>
-                                    {step3Approved && <Button variant="ghost" size="sm" className="text-[11px] h-6 px-2 text-amber-600 font-medium" onClick={()=>{ setRefundTxnId(d.id); setShowRefund(true); }}>Refund</Button>}
-                                    {taxPending && <Button variant="ghost" size="sm" className="text-[11px] h-6 px-2 text-blue-700 font-medium" onClick={()=>openCase(d.id, 'tax')}>Issue Receipt</Button>}
+                    <div className="mt-3 border-t pt-3 space-y-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="text-[11px] font-semibold flex items-center gap-1.5">
+                          <ActivityIcon className="w-3 h-3"/>
+                          {tile.label} — Breakdown
+                        </div>
+                        <button onClick={()=>setKpiBreakdownTile(null)} className="text-[10px] text-muted-foreground hover:text-foreground" title="Close breakdown">✕ Close</button>
+                      </div>
+                      {/* §Breakdown rows — inline */}
+                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
+                        {tile.breakdown.map((b, i) => (
+                          <div key={i} className={`border rounded-md p-2 ${toneCls[b.tone] || toneCls.gray} flex items-center justify-between gap-2`}>
+                            <div className="flex-1 min-w-0">
+                              <div className="text-[11px] font-medium">{b.label}</div>
+                              {b.sub && <div className="text-[10px] opacity-80">{b.sub}</div>}
+                            </div>
+                            <div className="text-[14px] font-bold flex-shrink-0">{b.value}</div>
+                          </div>
+                        ))}
+                      </div>
+                      {/* §Expanded list hint + View full list button */}
+                      <div className="border-t pt-2 mt-2 flex items-center justify-between gap-2 flex-wrap">
+                        <div className="text-[10px] text-muted-foreground flex-1 min-w-0">{tile.expandedList}</div>
+                        <Button
+                          size="sm"
+                          className="text-[11px] h-7 bg-blue-600 hover:bg-blue-700 text-white flex-shrink-0"
+                          onClick={() => {
+                            setKpiBreakdownTile(null);
+                            if (tile.linkTo === 'tasks') {
+                              setMainTab('tasks');
+                            } else if (tile.linkTo === 'campaign') {
+                              setMainTab('performance');
+                              setCampaignPerformanceCollapsed(false);
+                            } else {
+                              setMainTab('tasks');
+                            }
+                          }}
+                        >
+                          <ArrowRightIcon className="w-3 h-3 mr-1"/> View full list
+                        </Button>
+                      </div>
+                    </div>
+                  );
+                })()}
+              </CardContent>
+            )}
+          </Card>
+
+          {/* B. Campaign Performance Management */}
+          <Card className="border-dashed">
+            <button type="button" onClick={() => setCampaignPerformanceCollapsed(o => !o)} className="w-full flex items-center justify-between p-3 hover:bg-muted/30" title={campaignPerformanceCollapsed ? 'Expand' : 'Collapse'}>
+              <div className="flex items-center gap-2 flex-wrap">
+                <h4 className="text-xs font-semibold">Campaign Performance Management</h4>
+                <p className="text-[10px] text-muted-foreground">GC012 — Progress-to-goal, donor acquisition/retention, source attribution, gift-size trends, time-to-goal projection</p>
+              </div>
+              <div className="flex items-center gap-2 flex-shrink-0">
+                <Badge variant="outline" className="text-[9px]">Appendix C Table</Badge>
+                <ChevronDownIcon className={`w-3.5 h-3.5 text-muted-foreground transition-transform ${campaignPerformanceCollapsed ? '' : 'rotate-180'}`}/>
+              </div>
+            </button>
+            {!campaignPerformanceCollapsed && (
+              <CardContent className="p-0 border-t">
+                <div className="overflow-x-auto">
+                  <table className="w-full text-[10px]">
+                    <thead>
+                      <tr className="border-b bg-muted/30">
+                        <th className="text-left p-2 font-medium w-6"></th>
+                        <th className="text-left p-2 font-medium">Campaign</th>
+                        <th className="text-right p-2 font-medium">Raised</th>
+                        <th className="text-right p-2 font-medium">Goal</th>
+                        <th className="text-center p-2 font-medium">%</th>
+                        <th className="text-right p-2 font-medium">Donors</th>
+                        <th className="text-center p-2 font-medium">NPS</th>
+                        <th className="text-center p-2 font-medium">Status</th>
+                        <th className="text-right p-2 font-medium">Est. Days to Goal</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {LEDGER_CAMPAIGNS.map(c => {
+                        const pct = Math.round(c.raised / c.goal * 100);
+                        const isExpanded = expandedCampaign === c.id;
+                        return (
+                          <Fragment key={c.id}>
+                            <tr className={`border-b hover:bg-muted/20 cursor-pointer ${isExpanded ? 'bg-muted/30' : ''}`} onClick={()=>setExpandedCampaign(isExpanded ? null : c.id)} title={isExpanded ? 'Click to collapse' : 'Click to expand donor acquisition / retention / source attribution'}>
+                              <td className="p-2 text-center">
+                                <ChevronRightIcon className={`w-3 h-3 text-muted-foreground transition-transform inline ${isExpanded ? 'rotate-90' : ''}`}/>
+                              </td>
+                              <td className="p-2 font-medium max-w-[200px] truncate">{c.name}</td>
+                              <td className="p-2 text-right">RM {c.raised.toLocaleString()}</td>
+                              <td className="p-2 text-right text-muted-foreground">RM {c.goal.toLocaleString()}</td>
+                              <td className="p-2 text-center"><div className="flex items-center gap-1"><Progress value={pct} className="w-12 h-1.5"/><span className="font-mono">{pct}%</span></div></td>
+                              <td className="p-2 text-right">{c.donors}</td>
+                              <td className="p-2 text-center"><Badge variant={c.id === 'C001' ? 'default' : 'secondary'} className="text-[9px]">{c.nps}</Badge></td>
+                              <td className="p-2 text-center"><Badge variant={c.status === 'Completed' ? 'secondary' : 'outline'} className="text-[9px]">{c.status}</Badge></td>
+                              <td className="p-2 text-right text-muted-foreground">{c.estDaysToGoal}</td>
+                            </tr>
+                            {isExpanded && (
+                              <tr className="bg-muted/10">
+                                <td colSpan={9} className="p-3 border-t">
+                                  <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-[10px]">
+                                    <div className="border rounded p-2 bg-white">
+                                      <div className="font-semibold text-muted-foreground uppercase mb-1.5">Donor Acquisition</div>
+                                      <div className="space-y-1">
+                                        <div className="flex justify-between"><span className="text-muted-foreground">New donors</span><span className="font-semibold text-emerald-600">{c.acquisition.newDonors}</span></div>
+                                        <div className="flex justify-between"><span className="text-muted-foreground">Returning donors</span><span className="font-semibold">{c.acquisition.returningDonors}</span></div>
+                                        <div className="flex justify-between"><span className="text-muted-foreground">Churn rate</span><span className="font-semibold text-amber-700">{c.acquisition.churnRate}</span></div>
+                                      </div>
+                                    </div>
+                                    <div className="border rounded p-2 bg-white">
+                                      <div className="font-semibold text-muted-foreground uppercase mb-1.5">Retention</div>
+                                      <div className="space-y-1.5">
+                                        <div className="flex justify-between"><span className="text-muted-foreground">Retention rate</span><span className="font-semibold">{c.retention.rate}</span></div>
+                                        <div className="flex items-center gap-1 text-[10px]">
+                                          <span className="text-muted-foreground">Trend:</span>
+                                          {c.retention.trend === 'up' && <Badge variant="secondary" className="text-[9px] bg-emerald-100 text-emerald-700 border-0">↑ Up</Badge>}
+                                          {c.retention.trend === 'down' && <Badge variant="secondary" className="text-[9px] bg-red-100 text-red-700 border-0">↓ Down</Badge>}
+                                          {c.retention.trend === 'flat' && <Badge variant="secondary" className="text-[9px] bg-gray-100 text-gray-700 border-0">→ Flat</Badge>}
+                                        </div>
+                                        <div className="text-[9px] text-muted-foreground leading-tight">End date: {c.endDate}</div>
+                                      </div>
+                                    </div>
+                                    <div className="border rounded p-2 bg-white">
+                                      <div className="font-semibold text-muted-foreground uppercase mb-1.5">Source Attribution</div>
+                                      <div className="space-y-1.5">
+                                        {c.sources.map(s => (
+                                          <div key={s.channel} className="flex items-center gap-1.5">
+                                            <span className="text-[10px] w-28 truncate">{s.channel}</span>
+                                            <div className="flex-1 h-1.5 bg-muted rounded-full overflow-hidden"><div className="h-full bg-emerald-500 rounded-full" style={{ width: `${s.pct}%` }}/></div>
+                                            <span className="text-[9px] text-muted-foreground w-7 text-right">{s.pct}%</span>
+                                          </div>
+                                        ))}
+                                      </div>
+                                    </div>
                                   </div>
                                 </td>
                               </tr>
+                            )}
+                          </Fragment>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              </CardContent>
+            )}
+          </Card>
+        </Fragment>
+      )}
+
+      {/* §FUNDRAISING MAIL TAB — full-width inbox + modal popup for the
+          opened email. The previous split-grid layout (col-span-2/3) was
+          too narrow on the inbox side, causing the search bar, campaign
+          dropdown, status filter tabs, and Resolve button to overlap with
+          the email read-view. Modal popup fixes the overlap by giving the
+          inbox the full width and overlaying the email detail on top. */}
+      {/* §Fundraising Mail tab — uses the same LinkEmailSideBySideModal
+          layout as the Task Manager mail icon, but in inline mode (not a
+          modal popup). Per user spec: "copy this email view as a whole
+          (left and right) aside from the title link email- transaction id
+          to the tab fundraising email."
+          The only difference: title is "Fundraising Mail" (not "Link Email
+          — Transaction ID"), no specific transaction context, and
+          onLinkEmail opens the email modal for viewing/linking. */}
+      {mainTab === 'mail' && (
+        <Fragment>
+          <LinkEmailSideBySideModal
+            open={true}
+            onClose={()=>{}}
+            donationId=""
+            donation={undefined}
+            poolEmails={emails}
+            linkedEmails={[]}
+            onLinkEmail={(emailId)=>{ const e = emails.find(em=>em.id===emailId); if (e) setOpenEmailId(e.id); }}
+            onOpenEmail={(email)=>setOpenEmailId(email.id)}
+            onUnlinkEmail={undefined}
+            onUploadFile={importFromOutlook}
+            onStatusChange={(emailId, status)=>statusChangeEmail(emailId, status)}
+            onAssign={(emailId, staffName)=>assignEmail(emailId, staffName)}
+            onUpdateNotes={(emailId, notes)=>updateEmailNotes(emailId, notes)}
+            staffList={STAFF_MEMBERS}
+            role={role}
+            donations={donations}
+            inline
+          />
+          {/* §Email detail modal — opens when an email is clicked for
+              full reply/forward/linking actions. */}
+          <EmailModal
+            open={!!openEmail}
+            onClose={()=>setOpenEmailId(null)}
+            title={openEmail?.subject}
+            subtitle={openEmail ? `${openEmail.fromName ?? openEmail.from} · ${openEmail.date}` : undefined}
+            wide
+          >
+            {openEmail && (
+              <EmailSidePanel
+                email={openEmail}
+                onClose={()=>setOpenEmailId(null)}
+                onLink={(txnId)=>{ linkEmail(openEmail.id, txnId); }}
+                onPickUp={()=>pickUpEmail(openEmail.id)}
+                onMarkResolved={()=>resolveEmail(openEmail.id)}
+                onMarkUnresolved={()=>markEmailUnresolved(openEmail.id)}
+                onToggleRead={()=>toggleEmailRead(openEmail.id)}
+                onToggleFollowUp={()=>toggleEmailFollowUp(openEmail.id)}
+                onAssign={(s)=>assignEmail(openEmail.id, s)}
+                onUpdateNotes={(n)=>updateEmailNotes(openEmail.id, n)}
+                onReply={(t)=>replyEmail(openEmail.id, t)}
+                onForward={(to)=>forwardEmail(openEmail.id, to)}
+                onStatusChange={(s)=>statusChangeEmail(openEmail.id, s)}
+                donations={donations}
+                role={role}
+                staffList={STAFF_MEMBERS}
+              />
+            )}
+          </EmailModal>
+        </Fragment>
+      )}
+
+      {/* §Change 6 — LIVE TAB */}
+      {mainTab === 'live' && (
+        <LiveTransactionsPanel
+          txns={liveTxns}
+          onOfferChatbot={offerChatbot}
+          onOpenChat={openLiveChat}
+          onDelegate={delegateLiveTxn}
+        />
+      )}
+
+      {/* §TASK MANAGEMENT TAB — sidebar + main area (only visible when tasks active).
+          §When an email is open (from the Fundraising Mail tab or this tab),
+          it now opens in a modal popup overlay (see EmailModal at the top of
+          the render). Previously it constrained the task table to col-span-3
+          which caused the action buttons to overlap; modal fixes that. */}
+      {mainTab === 'tasks' && (
+        <div className="flex flex-col md:flex-row gap-4">
+          <TaskSidebar items={taskItems} activeFilter={taskFilter}/>
+
+          <div className="flex-1 min-w-0 space-y-4">
+            {/* FILTER CARD (kept) */}
+            <Card className="border-dashed">
+              <CardHeader className="pb-2">
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <div>
+                    <CardTitle className="text-sm">Filter Donations</CardTitle>
+                    <p className="text-[11px] text-muted-foreground">Filter by time, category, search, and YUTP/TAZU scope.</p>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    {/* §Change 3 — Legend (now uses a table icon + actual SVG icons in the table) */}
+                    <LegendButton/>
+                    {/* §Change 9 — Finance Pool moved into the Filter card,
+                        positioned to the right of the Legend button */}
+                    <FinancePoolDropdown
+                      financePoolTxns={financePoolTxns}
+                      recordPoolTxns={recordPoolTxns}
+                      onOpen={()=>setShowFinancePool(o=>!o)}
+                      open={showFinancePool}
+                      setOpen={setShowFinancePool}
+                      onBatchValidate={batchValidateFinance}
+                      onBatchRecord={batchRecord}
+                      onValidateOne={validateOne}
+                    />
+                    {/* §Record Pool dropdown — separate from Finance Pool.
+                        Per user spec: "in Task management add Record Pool
+                        next to finance pool." Sits to the right of the
+                        Finance Pool dropdown. Shows transactions pushed to
+                        the Record pool (via the RECORD step's "Push to
+                        Record Pool" button). */}
+                    <RecordPoolDropdown
+                      recordPoolTxns={recordPoolTxns}
+                      onOpen={()=>setShowRecordPool(o=>!o)}
+                      open={showRecordPool}
+                      setOpen={setShowRecordPool}
+                      onBatchRecord={batchRecord}
+                      onRecordOne={recordOne}
+                    />
+                  </div>
+                </div>
+                {(showAffectedOnly || taskFilter) && (
+                  <div className="mt-2 inline-flex items-center gap-1.5 px-2 py-1 bg-amber-50 border border-amber-200 rounded-md text-[11px] text-amber-800">
+                    <AlertTriangleIcon className="w-3 h-3"/>
+                    <span><strong>Active filter:</strong> {showAffectedOnly ? 'Affected only' : taskFilter === 'pending' ? 'Pending only' : taskFilter === 'failed' ? 'Failed only' : taskFilter === 'affected' ? 'Affected only' : taskFilter === 'tax' ? 'Tax pending only' : taskFilter}</span>
+                    <button onClick={()=>{ setShowAffectedOnly(false); setTaskFilter(null); }} className="ml-1 text-amber-700 underline font-medium hover:text-amber-900"><span className="inline-flex items-center gap-0.5">Clear <CloseIcon className="w-2.5 h-2.5"/></span></button>
+                  </div>
+                )}
+              </CardHeader>
+              <CardContent className="space-y-3">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <div className="relative" ref={categoryFilterRef}>
+                    <button onClick={()=>setCategoryFilterOpen(o=>!o)} className={`px-2.5 py-1 rounded-md text-[11px] border transition-colors inline-flex items-center gap-1 ${categoryFilterOpen||selectedCatFilters.length>0?'bg-gray-50 border-gray-400 text-gray-700':'hover:bg-muted/50'}`} title="Filter by category">
+                      <svg className="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"/></svg>
+                      Filter
+                      {selectedCatFilters.length>0?<span className="ml-1 inline-flex items-center justify-center w-3.5 h-3.5 rounded-full bg-gray-700 text-white text-[11px] font-bold">{selectedCatFilters.length}</span>:<span className="ml-1 text-[11px] text-muted-foreground normal-case">All</span>}
+                      <ChevronDownIcon className={`w-2.5 h-2.5 transition-transform ${categoryFilterOpen?'rotate-180':''}`}/>
+                    </button>
+                    {categoryFilterOpen && (
+                      <div className="absolute left-0 top-full mt-1 z-50 w-56 border rounded-md bg-white shadow-lg p-2 space-y-1">
+                        <div className="flex items-center justify-between px-1 pb-1 border-b"><span className="text-[11px] font-medium text-muted-foreground uppercase tracking-wide">Filter by category</span><button onClick={()=>setSelectedCatFilters([])} className="text-[11px] text-blue-600 underline">Clear</button></div>
+                        <div className="max-h-56 overflow-y-auto space-y-0.5">
+                          <label className={`flex items-center gap-2 px-2 py-1 rounded cursor-pointer text-[11px] hover:bg-muted/50 ${selectedCatFilters.length===0?'bg-gray-50 font-medium':''}`}><input type="checkbox" checked={selectedCatFilters.length===0} onChange={()=>setSelectedCatFilters([])} className="w-3 h-3 accent-gray-700"/><span className="flex-1">All Categories</span></label>
+                          <div className="border-t my-0.5"/>
+                          {ledgerCategories.map(cat => <label key={cat} className={`flex items-center gap-2 px-2 py-1 rounded cursor-pointer text-[11px] hover:bg-muted/50 ${selectedCatFilters.includes(cat)?'bg-gray-50':''}`}><input type="checkbox" checked={selectedCatFilters.includes(cat)} onChange={()=>setSelectedCatFilters(prev=>prev.includes(cat)?prev.filter(x=>x!==cat):[...prev,cat])} className="w-3 h-3 accent-gray-700"/><span className="flex-1">{cat}</span>{cat==='Zakat'&&<span className="text-[11px] text-amber-600">tag</span>}</label>)}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                </div>
+                <div className="flex items-center gap-2 flex-wrap">
+                  <div className="flex border rounded-md overflow-hidden">
+                    <button onClick={()=>setTimeFilter('current')} className={`px-3 py-1.5 text-[11px] transition-colors ${timeFilter==='current'?'bg-gray-700 text-white font-medium':'bg-white text-muted-foreground hover:bg-muted/50'}`} title="Show current-year (2026) transactions">Current</button>
+                    <button onClick={()=>setTimeFilter('past')} className={`px-3 py-1.5 text-[11px] transition-colors border-l ${timeFilter==='past'?'bg-gray-700 text-white font-medium':'bg-white text-muted-foreground hover:bg-muted/50'}`} title="Show past-year transactions">Past</button>
+                  </div>
+                  {timeFilter==='past' && <select value={yearFilter} onChange={e=>setYearFilter(e.target.value)} className="h-7 text-[11px] border rounded-md px-2 bg-white" title="Filter by year"><option value="all">All Years</option>{AVAILABLE_YEARS.filter(y=>Number(y)<2026).slice(0,5).map(y=><option key={y} value={y}>{y}</option>)}</select>}
+                  {timeFilter==='past' && <select value={monthFilter} onChange={e=>setMonthFilter(e.target.value)} className="h-7 text-[11px] border rounded-md px-2 bg-white" title="Filter by month"><option value="all">All Months</option>{MONTH_NAMES.map((m,i)=><option key={i} value={String(i)}>{m}</option>)}</select>}
+                  <select value={sortBy} onChange={e=>setSortBy(e.target.value as 'latest'|'priority')} className="h-7 text-[11px] border rounded-md px-2 bg-white" title="Sort order"><option value="priority">Priority (Verify-first)</option><option value="latest">Latest transaction</option></select>
+                  <div className="relative flex-1 min-w-[120px]"><svg className="w-3.5 h-3.5 text-muted-foreground absolute left-2 top-1.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="11" cy="11" r="8"/><path d="M21 21l-4.35-4.35"/></svg><Input type="text" value={search} onChange={e=>setSearch(e.target.value)} className="h-7 text-[11px] pl-7" placeholder="Search TXN ID, donor, email, campaign, receipt..."/></div>
+                  {sortedFiltered.length > 6 && <button onClick={()=>setViewAll(v=>!v)} className="px-2.5 py-1 h-7 rounded-md text-[11px] border border-gray-300 text-gray-700 hover:bg-gray-50 inline-flex items-center gap-1 font-medium">{viewAll?'View less':'View more'}<ChevronDownIcon className={`w-2.5 h-2.5 transition-transform ${viewAll?'rotate-180':''}`}/></button>}
+                </div>
+                <div className="flex items-center gap-2 flex-wrap">
+                  <button onClick={toggleEncrypt} className={`px-2.5 py-1 h-7 rounded-md text-[11px] border inline-flex items-center gap-1 font-medium transition-colors ${encryptMode?'bg-amber-100 border-amber-400 text-amber-700':'bg-gray-100 border-gray-400 text-gray-700'}`} title={encryptMode?'Donor names + emails are masked. Click to decrypt.':'Donor names + emails are visible. Click to encrypt.'}><LockIcon className="w-3 h-3"/>{encryptMode?'Decrypt':'Encrypt'}</button>
+                  <span className="ml-auto text-[11px] text-muted-foreground">{encryptMode?'PII encrypted':'PII visible'} · Sort: {sortBy==='priority'?'Priority':'Latest'} · Tax: {donations.filter(d=>d.taxExemptionRequested).length} requested</span>
+                </div>
+              </CardContent>
+            </Card>
+
+            {/* LEDGER TABLE — with expandable rows */}
+            <Card className="border-dashed" id="ledger-table">
+              <CardContent className="p-0">
+                {sortedFiltered.length === 0 ? (
+                  <div className="border rounded-lg p-6 text-center text-[11px] text-muted-foreground">
+                    No transactions in this view. {subTab === 'authorise' && role !== 'Manager' ? 'Switch to Manager role to see the Authorise tab.' : 'Try adjusting filters or switching sub-tabs.'}
+                  </div>
+                ) : (
+                  <>
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-[11px] min-w-[820px]">
+                        <thead>
+                          <tr className="border-b bg-muted/30">
+                            <th className="p-2 w-8"></th>
+                            <th className="text-left p-2 font-medium">Transaction</th>
+                            <th className="text-right p-2 font-medium">Amount (RM)</th>
+                            <th className="text-left p-2 font-medium">Payment</th>
+                            <th className="text-center p-2 font-medium">Date/Time</th>
+                            <th className="text-center p-2 font-medium">SOP</th>
+                            <th className="text-center p-2 font-medium">Action</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {visible.map(d => {
+                            const sop = getOrCreateSOP(d);
+                            const currentStepId = getCurrentStepId(sop);
+                            const isException = sop.type.endsWith('03');
+                            const isZakat = sop.type.startsWith('TAZU');
+                            const isExpanded = expandedTxnId === d.id;
+                            const isLocked = !!lockedRecords[d.id];
+                            const allDone = sop.steps.every(s => s.completed);
+                            const actionLabel = subTab === 'verify' ? 'Verify' : subTab === 'authorise' ? 'Authorise' : 'Resolve';
+                            const linkedEmails = (sop.linkedEmailIds ?? []).map(id => emails.find(e => e.id === id)).filter(Boolean) as Email[];
+                            const txnPendingRequests = pendingDetailRequests[d.id] ?? [];
+                            const txnDelegation = delegations[d.id];
+                            return (
+                              <Fragment key={d.id}>
+                                <tr
+                                  className={`border-b hover:bg-muted/20 cursor-pointer ${isExpanded ? 'bg-muted/30' : ''} ${isException ? 'bg-red-50/20' : ''} ${isZakat ? 'bg-amber-50/10' : ''} ${allDone ? 'bg-emerald-50/10' : ''}`}
+                                  onClick={()=>setExpandedTxnId(isExpanded ? null : d.id)}
+                                  title={isExpanded ? 'Click to collapse' : 'Click to expand the SOP workflow'}
+                                >
+                                  <td className="p-2 text-center">
+                                    <ChevronRightIcon className={`w-3 h-3 text-muted-foreground transition-transform inline ${isExpanded ? 'rotate-90' : ''}`}/>
+                                  </td>
+                                  <td className="p-2">
+                                    <div className="flex items-center gap-1 flex-wrap">
+                                      <span className="font-mono text-[11px]" title={`Transaction ID: ${d.id}`}>{d.id}</span>
+                                      {isLocked && <span title="Record locked — pushed to Record Management" className="text-gray-700 inline-flex"><LockIcon className="w-3 h-3"/></span>}
+                                      {/* §Delegated-to-staff icon — shows when this txn has been
+                                          delegated to an Executive. Amber/blue person icon with
+                                          the delegated staff name as a tooltip. */}
+                                      {txnDelegation?.delegatedTo && (
+                                        <span className="inline-flex items-center text-blue-700 bg-blue-50 border border-blue-300 rounded px-0.5 py-0.5" title={`Delegated to: ${txnDelegation.delegatedTo}${txnDelegation.piiReleasedFields.size > 0 ? ` — PII released: ${Array.from(txnDelegation.piiReleasedFields).map(f => PII_FIELD_LABELS[f]).join(', ')}` : ' — PII withheld'}`}>
+                                          <svg className="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><polyline points="16 11 18 13 22 9"/></svg>
+                                        </span>
+                                      )}
+                                      {/* §Pending Detail Requests badge — visible to Manager
+                                          when this txn has unresolved detail requests from
+                                          Executive(s). */}
+                                      {txnPendingRequests.length > 0 && (
+                                        <Badge variant="outline" className="text-[9px] border-amber-300 text-amber-700 bg-amber-50 inline-flex items-center gap-0.5" title={`${txnPendingRequests.length} pending detail request(s) — open More Info on the relevant step in the expanded row`}>
+                                          <AlertTriangleIcon className="w-2.5 h-2.5"/> {txnPendingRequests.length} pending
+                                        </Badge>
+                                      )}
+                                      {d.isZakat && <Badge variant="secondary" className="text-[11px] bg-amber-100 text-amber-700 border-0" title="Zakat transaction">ZKT</Badge>}
+                                      {!d.isZakat && <Badge variant="secondary" className="text-[11px] bg-blue-50 text-blue-700 border-0" title="General donation">TXN</Badge>}
+                                      <DonorTypeBadge code={d.donorTypeCode}/>
+                                      {d.isRecurring && <RecurringIcon/>}
+                                      <TaxIcon requested={d.taxExemptionRequested ?? false} issued={!!sop.receiptIssued}/>
+                                    </div>
+                                    <div className="flex items-center gap-1 mt-0.5 text-[11px]">
+                                      <PIIIcon/>
+                                      <span className="font-medium" title={encryptMode ? `Encrypted (mask shown). Real name: ${d.donor}` : `Donor name: ${d.donor}`}>{encryptMode ? maskName(d.donor) : d.donor}</span>
+                                    </div>
+                                    <div className="text-[11px] text-muted-foreground mt-0.5 truncate max-w-[260px]" title={`${d.category} · ${d.campaign}`}>{d.category} · {d.campaign}</div>
+                                  </td>
+                                  <td className="p-2 text-right font-semibold align-top" title={`Amount: RM ${d.amount.toLocaleString()}`}>{d.amount.toLocaleString()}</td>
+                                  <td className="p-2 align-top" onClick={e=>e.stopPropagation()}>
+                                    <div className="flex flex-col gap-1">
+                                      {/* §Change 4 — GW Pass = green bar higher (operational), GW Fail = red bar lower (degraded/down).
+                                          Inline sparkline bars beside the badge resembling OneUptime. */}
+                                      <Badge variant="secondary" className={`text-[11px] w-fit border-0 inline-flex items-center gap-1 ${d.gatewayStatus==='Pass'?'bg-emerald-100 text-emerald-700':d.gatewayStatus==='Pending'?'bg-amber-100 text-amber-700':'bg-red-100 text-red-700'}`} title="Gateway status — click in expanded row to see server status window">
+                                        GW · {d.gatewayStatus}
+                                        <span className="inline-flex items-end gap-px h-2 ml-0.5">
+                                          {d.gatewayStatus === 'Pass' ? (
+                                            <>
+                                              <span className="w-0.5 h-1.5 bg-emerald-500 inline-block rounded-sm"/>
+                                              <span className="w-0.5 h-2 bg-emerald-500 inline-block rounded-sm"/>
+                                              <span className="w-0.5 h-1.5 bg-emerald-500 inline-block rounded-sm"/>
+                                            </>
+                                          ) : d.gatewayStatus === 'Pending' ? (
+                                            <>
+                                              <span className="w-0.5 h-1 bg-amber-500 inline-block rounded-sm"/>
+                                              <span className="w-0.5 h-1.5 bg-amber-500 inline-block rounded-sm"/>
+                                              <span className="w-0.5 h-1 bg-amber-500 inline-block rounded-sm"/>
+                                            </>
+                                          ) : (
+                                            <>
+                                              <span className="w-0.5 h-1.5 bg-red-500 inline-block rounded-sm"/>
+                                              <span className="w-0.5 h-0.5 bg-red-500 inline-block rounded-sm"/>
+                                              <span className="w-0.5 h-1 bg-red-500 inline-block rounded-sm"/>
+                                            </>
+                                          )}
+                                        </span>
+                                      </Badge>
+                                      <Badge variant="secondary" className={`text-[11px] w-fit border-0 ${d.financeStatus==='Confirmed'?'bg-gray-100 text-gray-700':d.financeStatus==='Pending Finance'?'bg-amber-100 text-amber-700':d.financeStatus==='Failed'?'bg-red-100 text-red-700':'bg-gray-200 text-gray-600'}`} title="Finance status">Fin · {d.financeStatus==='Pending Finance'?'Pending':d.financeStatus}</Badge>
+                                      {/* §Mail icon button — click opens the
+                                          LinkEmailSideBySideModal which shows the
+                                          pool mail (left) + drag-drop target
+                                          (right) side-by-side. Per user spec:
+                                          "Do the pool mail side by side with the
+                                          drag drop for email link." Lives on the
+                                          row-level mail button in the Payment
+                                          Details cell, NOT under Manager Controls
+                                          in the expanded row. */}
+                                      <button
+                                        type="button"
+                                        onClick={(e)=>{ e.stopPropagation(); setRowMailPopoverTxnId(d.id); }}
+                                        className={`inline-flex items-center gap-1 w-fit px-1.5 py-0.5 border rounded text-[10px] transition-colors ${
+                                          linkedEmails.length > 0
+                                            ? 'border-blue-300 bg-blue-50/60 text-blue-700 hover:bg-blue-100'
+                                            : 'border-gray-300 bg-gray-50/60 text-gray-400 hover:bg-gray-100'
+                                        }`}
+                                        title={linkedEmails.length > 0 ? `${linkedEmails.length} email(s) linked — click to open pool mail + drag-drop side-by-side` : 'No emails linked — click to open pool mail + drag-drop side-by-side'}
+                                      >
+                                        <MailIcon className="w-3 h-3"/>
+                                        <span>{linkedEmails.length > 0 ? `Mail (${linkedEmails.length})` : 'Mail'}</span>
+                                        <ChevronRightIcon className="w-2.5 h-2.5"/>
+                                      </button>
+                                    </div>
+                                  </td>
+                                  <td className="p-2 text-center text-[11px] align-top" title={`Date/time: ${d.date} ${d.time}HRS`}>{d.date}<br/>{d.time}HRS</td>
+                                  <td className="p-2 text-center align-top">
+                                    <Badge variant="outline" className={`text-[10px] font-mono ${isZakat ? 'border-amber-300 text-amber-700 bg-amber-50' : 'border-blue-300 text-blue-700 bg-blue-50'}`} title={`SOP type: ${SOP_TYPE_LABELS[sop.type]}`}>{sop.type}</Badge>
+                                    <div className="text-[9px] text-muted-foreground mt-0.5">{sop.steps.filter(s=>s.completed).length}/{sop.steps.length} done</div>
+                                  </td>
+                                  <td className="p-2 text-center align-top" onClick={e=>e.stopPropagation()}>
+                                    <div className="flex items-center justify-center gap-1 flex-wrap">
+                                      {allDone ? (
+                                        <Button variant="ghost" size="sm" disabled className="text-[11px] h-7 px-2 text-emerald-700 cursor-not-allowed" title="SOP workflow complete"><CheckIcon className="w-2.5 h-2.5 mr-0.5 inline"/> Done</Button>
+                                      ) : isLocked ? (
+                                        <Button variant="ghost" size="sm" disabled className="text-[11px] h-7 px-2 text-muted-foreground cursor-not-allowed" title="Record is locked"><LockIcon className="w-2.5 h-2.5 mr-0.5 inline"/> Locked</Button>
+                                      ) : (
+                                        <Button
+                                          variant="ghost"
+                                          size="sm"
+                                          className={`text-[11px] h-7 px-2 font-medium ${subTab==='authorise'?'text-blue-700':subTab==='resolve'?'text-amber-700':'text-gray-700'}`}
+                                          onClick={()=>setExpandedTxnId(isExpanded ? null : d.id)}
+                                          title={`Expand this row to ${actionLabel.toLowerCase()} the transaction`}
+                                        >
+                                          {actionLabel}
+                                        </Button>
+                                      )}
+                                    </div>
+                                  </td>
+                                </tr>
+                                {isExpanded && (
+                                  <tr>
+                                    <td colSpan={7} className="p-0">
+                                      <ExpandedRowContent
+                                        donation={d}
+                                        sop={sop}
+                                        role={role}
+                                        isLocked={isLocked}
+                                        onUpdateSOP={(next)=>updateSOP(d.id, next)}
+                                        onLogActivity={(text)=>logActivityFor(d.id, text)}
+                                        onIssueReceipt={()=>issueReceipt(d.id)}
+                                        onProcessRefund={()=>processRefund(d.id)}
+                                        onLockRecord={()=>lockRecord(d.id)}
+                                        onSaveProgress={()=>saveProgress(d.id)}
+                                        onPushToFinance={()=>pushToFinance(d.id)}
+                                        onPushToRecord={()=>pushToRecord(d.id)}
+                                        linkedEmails={linkedEmails}
+                                        emails={emails}
+                                        onOpenEmail={(email)=>setOpenEmailId(email.id)}
+                                        delegateInfo={delegations[d.id]}
+                                        onDelegate={(name)=>delegateToExecutive(d.id, name)}
+                                        onApplyPII={(fields)=>applyPIIFields(d.id, fields)}
+                                        piiReleasedFields={delegations[d.id]?.piiReleasedFields ?? new Set<PIIField>()}
+                                        pendingDetailRequests={txnPendingRequests}
+                                        sharedDetails={sharedDetails[d.id] ?? {}}
+                                        stepMoreInfoOpen={stepMoreInfoOpen[d.id] ?? new Set<SOPStepId>()}
+                                        onToggleStepMoreInfo={(stepId)=>toggleStepMoreInfo(d.id, stepId)}
+                                        onAddSharedDetail={(stepId, text)=>addSharedDetail(d.id, stepId, text)}
+                                        onRequestMoreDetails={(stepId, text)=>requestMoreDetails(d.id, stepId, text)}
+                                        onResolveDetailRequest={(req)=>resolveDetailRequest(d.id, req)}
+                                        openEmailSubject={openEmail?.subject}
+                                        onLinkOpenEmail={openEmail ? ()=>linkOpenEmailToTxn(d.id) : undefined}
+                                        onOpenLinkedEmailsModal={()=>setLinkedEmailsModalTxnId(d.id)}
+                                      />
+                                    </td>
+                                  </tr>
+                                )}
+                              </Fragment>
                             );
                           })}
                         </tbody>
                       </table>
                     </div>
-                  );
-                })()}
+                    <div className="p-2 border-t flex items-center justify-between gap-2 flex-wrap">
+                      <p className="text-[11px] text-muted-foreground">
+                        Showing {visible.length} of {sortedFiltered.length} transactions in <strong>{subTab}</strong> sub-tab.
+                        {!viewAll && sortedFiltered.length > 6 && (sortedFiltered.length - visible.length) > 0 && (<>{' '}<button onClick={()=>setViewAll(true)} className="text-gray-700 underline font-medium hover:text-gray-800">View more</button>{' '}to see all.</>)}
+                      </p>
+                      {showPagination && (
+                        <div className="flex items-center gap-1 flex-wrap">
+                          <button onClick={()=>setCurrentPage(p=>Math.max(1,p-1))} disabled={currentPage===1} className={`px-2 py-1 text-[11px] border rounded ${currentPage===1?'opacity-40 cursor-not-allowed':'hover:bg-muted/50'}`}><span className="inline-flex items-center gap-0.5"><ChevronLeftIcon className="w-2.5 h-2.5"/> Prev</span></button>
+                          {Array.from({length: totalPages}).slice(0, 10).map((_,i) => {
+                            const page = i+1;
+                            return <button key={page} onClick={()=>setCurrentPage(page)} className={`w-6 h-6 text-[11px] border rounded ${currentPage===page?'bg-gray-700 text-white border-gray-700':'hover:bg-muted/50'}`}>{page}</button>;
+                          })}
+                          {totalPages > 10 && <span className="text-[11px] text-muted-foreground px-1">...</span>}
+                          <button onClick={()=>setCurrentPage(p=>Math.min(totalPages,p+1))} disabled={currentPage===totalPages} className={`px-2 py-1 text-[11px] border rounded ${currentPage===totalPages?'opacity-40 cursor-not-allowed':'hover:bg-muted/50'}`}><span className="inline-flex items-center gap-0.5">Next <ChevronRightIcon className="w-2.5 h-2.5"/></span></button>
+                          <button onClick={()=>setViewAll(true)} className="px-2 py-1 text-[11px] border border-gray-300 text-gray-700 rounded hover:bg-gray-50 ml-2">View all</button>
+                        </div>
+                      )}
+                    </div>
+                  </>
+                )}
               </CardContent>
             </Card>
-          )}
-
-          {/* ============================================================ */}
-          {/* LIVE TAB                                                     */}
-          {/* ============================================================ */}
-          {topTab === 'live' && (
-            <>
-              <Card className="border-dashed border-blue-200">
-                <CardContent className="p-3">
-                  <p className="text-[11px] text-muted-foreground leading-relaxed">
-                    <strong>How this works:</strong> This tab monitors all in-progress donation transactions in real-time. When a donor appears stuck (idle &gt; 60 seconds), the system flags them for a nudge. Admin can offer a chatbot conversation — if the donor accepts, admin can delegate the chat to a staff member who continues the conversation, assists the donor through to completion, and records the outcome as <em>assisted</em> + <em>donation acquired</em>.
-                  </p>
-                </CardContent>
-              </Card>
-
-              <div className="flex border-b overflow-x-auto">
-                {([['all','All'],['active','Active'],['needs_nudge','Needs Nudge'],['completed','Completed']] as const).map(([id,label]) => (
-                  <button key={id} onClick={()=>setLiveFilter(id)} className={`px-4 py-2 text-[11px] font-medium border-b-2 transition-colors whitespace-nowrap ${liveFilter===id?'border-gray-700 text-gray-700':'border-transparent text-muted-foreground hover:text-foreground'}`}>
-                    {label}
-                    <Badge variant="secondary" className={`ml-1.5 text-[11px] ${liveFilter===id?'bg-gray-100 text-gray-700':'bg-muted'}`}>
-                      {id==='all'?liveTxns.length:id==='active'?liveActiveCount:id==='needs_nudge'?liveTxns.filter(t=>t.needsNudge||t.secondsIdle>60).length:liveTxns.filter(t=>t.stage==='completed'||t.donationAcquired).length}
-                    </Badge>
-                  </button>
-                ))}
-              </div>
-
-              <Card className="border-dashed">
-                <CardContent className="p-0">
-                  {(() => {
-                    const filtered = liveTxns.filter(t => {
-                      if (liveFilter === 'active') return !['completed','failed','abandoned'].includes(t.stage);
-                      if (liveFilter === 'needs_nudge') return t.needsNudge || t.secondsIdle > 60;
-                      if (liveFilter === 'completed') return t.stage === 'completed' || t.donationAcquired;
-                      return true;
-                    });
-                    if (filtered.length === 0) return <div className="border rounded-lg p-6 text-center text-[11px] text-muted-foreground">No live transactions in this view.</div>;
-                    return (
-                      <div className="overflow-x-auto">
-                        <table className="w-full text-[11px] min-w-[860px]">
-                          <thead>
-                            <tr className="border-b bg-muted/30">
-                              <th className="text-left p-2 font-medium">Session</th>
-                              <th className="text-left p-2 font-medium">Donor</th>
-                              <th className="text-right p-2 font-medium">Amount</th>
-                              <th className="text-left p-2 font-medium">Campaign</th>
-                              <th className="text-center p-2 font-medium">Stage</th>
-                              <th className="text-center p-2 font-medium">Idle</th>
-                              <th className="text-center p-2 font-medium">Server</th>
-                              <th className="text-center p-2 font-medium">Nudge</th>
-                              <th className="text-center p-2 font-medium">Assisted</th>
-                              <th className="text-center p-2 font-medium">Actions</th>
-                            </tr>
-                          </thead>
-                          <tbody>
-                            {filtered.map(t => (
-                              <tr key={t.id} className={`border-b hover:bg-muted/20 ${t.needsNudge&&t.stage!=='completed'?'bg-amber-50/30':''} ${t.stage==='completed'?'bg-gray-50/20':''} ${t.stage==='failed'?'bg-red-50/20':''}`}>
-                                <td className="p-2 font-mono text-[11px]"><div>{t.sessionId}</div><div className="text-[11px] text-muted-foreground">started {t.startedAt}</div></td>
-                                <td className="p-2"><div className="flex items-center gap-1">{t.isAlumni ? <Badge variant="outline" className="text-[11px] text-blue-600 border-blue-300">ALM</Badge> : <Badge variant="outline" className="text-[11px] text-gray-500">GST</Badge>}<span>{t.donor}</span></div></td>
-                                <td className="p-2 text-right font-semibold">{t.amount ? `RM ${t.amount.toLocaleString()}` : '—'}</td>
-                                <td className="p-2 max-w-[120px] truncate" title={t.campaign}>{t.campaign || <span className="text-muted-foreground">—</span>}</td>
-                                <td className="p-2 text-center">{liveStageBadge(t.stage)}</td>
-                                <td className="p-2 text-center"><span className={`${t.secondsIdle > 60 ? 'text-amber-600 font-medium' : 'text-muted-foreground'}`}>{t.lastActivity}</span>{t.secondsIdle > 60 && t.stage !== 'completed' && <div className="text-[11px] text-amber-600 inline-flex items-center gap-0.5"><AlertTriangleIcon className="w-2 h-2"/> idle</div>}</td>
-                                <td className="p-2 text-center"><Badge variant="outline" className={`text-[11px] ${t.serverStatus==='Online'?'border-gray-300 text-gray-700':'border-amber-300 text-amber-700'}`}>{t.serverStatus}</Badge></td>
-                                <td className="p-2 text-center">{t.chatbotAccepted ? <Badge variant="secondary" className="text-[11px] bg-gray-100 text-gray-700 border-0">Accepted</Badge> : t.chatbotOffered ? <Badge variant="secondary" className="text-[11px] bg-amber-100 text-amber-700 border-0">Offered</Badge> : t.needsNudge ? <Badge variant="secondary" className="text-[11px] bg-red-100 text-red-700 border-0">Needed</Badge> : <span className="text-muted-foreground text-[11px]">—</span>}</td>
-                                <td className="p-2 text-center">{t.assisted ? <Badge variant="secondary" className="text-[11px] bg-gray-100 text-gray-700 border-0"><span className="inline-flex items-center gap-0.5"><CheckIcon className="w-2 h-2"/> Assisted</span></Badge> : <span className="text-muted-foreground text-[11px]">—</span>}{t.donationAcquired && <div className="text-[11px] text-gray-700">+ acquired</div>}</td>
-                                <td className="p-2 text-center">
-                                  <div className="flex items-center justify-center gap-1 flex-wrap">
-                                    {t.needsNudge && !t.chatbotOffered && t.stage !== 'completed' && <Button variant="outline" size="sm" className="text-[11px] h-6 px-2 border-amber-300 text-amber-700" onClick={()=>updateLiveTxn(t.id, {chatbotOffered:true})}>Offer Chatbot</Button>}
-                                    {t.chatbotOffered && t.stage !== 'completed' && <Button variant="outline" size="sm" className="text-[11px] h-6 px-2 border-gray-300 text-gray-700" onClick={()=>setLiveChatTxnId(t.id)}>Open Chat</Button>}
-                                    {!t.delegatedTo && t.stage !== 'completed' && <Button variant="ghost" size="sm" className="text-[11px] h-6 px-2 text-blue-600" onClick={()=>setLiveDelegateTxnId(t.id)}>Delegate</Button>}
-                                    {t.delegatedTo && <Badge variant="outline" className="text-[11px] text-blue-700 border-blue-300">{t.delegatedTo}</Badge>}
-                                    {t.donationAcquired && !t.receiptIssued && <Button variant="outline" size="sm" className="text-[11px] h-6 px-2 border-blue-300 text-blue-700" onClick={()=>{updateLiveTxn(t.id,{receiptIssued:true});alert('Wireframe: Tax receipt issued.');}}>Issue Receipt</Button>}
-                                    {t.receiptIssued && <Badge variant="secondary" className="text-[11px] bg-gray-100 text-gray-700 border-0"><span className="inline-flex items-center gap-0.5"><CheckIcon className="w-2 h-2"/> Receipt</span></Badge>}
-                                  </div>
-                                </td>
-                              </tr>
-                            ))}
-                          </tbody>
-                        </table>
-                      </div>
-                    );
-                  })()}
-                </CardContent>
-              </Card>
-            </>
-          )}
+          </div>
+          {/* §Email side panel was previously rendered here in a constrained
+              col-span-2 column when an email was open. This caused layout
+              overlap with action buttons. The email now opens as a modal
+              popup overlay (see EmailModal at the top of the render). */}
         </div>
-      </div>
+      )}
 
-      {/* Audit Log modal — opened via gear dropdown */}
+      {/* §LOR TAB — Ledger of Record (locked records) */}
+      {mainTab === 'lor' && (
+        <Card className="border-dashed border-gray-200 bg-gray-50/20">
+          <CardHeader className="pb-2">
+            <CardTitle className="text-sm flex items-center gap-2"><LockIcon className="w-3.5 h-3.5"/> Ledger of Record (LOR) <Badge variant="secondary" className="text-[11px] bg-gray-100 text-gray-700 border-0">{lockedDonationsFiltered.length}</Badge></CardTitle>
+            <p className="text-[11px] text-muted-foreground">Transactions automatically locked when the SOP workflow completes (RECORD step done). Each entry is an immutable fixed record.</p>
+          </CardHeader>
+          <CardContent className="p-3 space-y-3">
+            <div className="flex items-center gap-2 flex-wrap">
+              <span className="text-[11px] font-medium text-muted-foreground uppercase tracking-wide">LOR Filters:</span>
+              <select value={lorYearFilter} onChange={e=>setLorYearFilter(e.target.value)} className="h-7 text-[11px] border rounded-md px-2 bg-white" title="Filter locked records by year">
+                <option value="all">All Years</option>
+                {AVAILABLE_YEARS.map(y=><option key={y} value={y}>{y}</option>)}
+              </select>
+              <div className="relative flex-1 min-w-[160px] max-w-[280px]">
+                <svg className="w-3.5 h-3.5 text-muted-foreground absolute left-2 top-1.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="11" cy="11" r="8"/><path d="M21 21l-4.35-4.35"/></svg>
+                <Input type="text" value={lorSearch} onChange={e=>setLorSearch(e.target.value)} className="h-7 text-[11px] pl-7" placeholder="Search locked records..."/>
+              </div>
+              {(lorYearFilter !== 'all' || lorSearch) && <button onClick={()=>{ setLorYearFilter('all'); setLorSearch(''); }} className="text-[11px] text-blue-600 underline font-medium">Clear</button>}
+            </div>
+            {lockedDonationsFiltered.length === 0 ? (
+              <div className="border rounded-lg p-4 text-center text-[11px] text-muted-foreground">
+                No locked records yet. Complete the SOP workflow (VERIFY → AUTHORISE/RESOLVE → RECORD) on a transaction — the entry is automatically added to this Ledger of Record once the RECORD step is done.
+              </div>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-[11px] min-w-[640px]">
+                  <thead>
+                    <tr className="border-b bg-muted/30">
+                      <th className="text-left p-2 font-medium">Transaction ID</th>
+                      <th className="text-left p-2 font-medium">Donor</th>
+                      <th className="text-right p-2 font-medium">Amount (RM)</th>
+                      <th className="text-left p-2 font-medium">Category</th>
+                      <th className="text-center p-2 font-medium">Locked At</th>
+                      <th className="text-center p-2 font-medium">Locked By</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {lockedDonationsFiltered.map(d => {
+                      const lockInfo = lockedRecords[d.id];
+                      return (
+                        <tr key={d.id} className="border-b hover:bg-muted/20 bg-gray-50/10">
+                          <td className="p-2 font-mono text-[11px]"><div className="flex items-center gap-1">{d.id}<span title="Fixed Record — Locked" className="text-gray-700"><LockIcon className="w-3 h-3 inline"/></span></div></td>
+                          <td className="p-2">{encryptMode?maskName(d.donor):d.donor}</td>
+                          <td className="p-2 text-right font-semibold">{d.amount.toLocaleString()}</td>
+                          <td className="p-2"><Badge variant="outline" className="text-[11px]">{d.category}</Badge></td>
+                          <td className="p-2 text-center text-[11px] font-mono">{lockInfo?.lockedAt ?? '—'}</td>
+                          <td className="p-2 text-center text-[11px]">{lockInfo?.lockedBy ?? '—'}</td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </CardContent>
+        </Card>
+      )}
+
+      {/* FAQ TAB — explains SOP + process with flowchart diagrams */}
+      {mainTab === 'faq' && (
+        <Card className="border-dashed">
+          <CardHeader className="pb-2">
+            <CardTitle className="text-sm flex items-center gap-2"><HelpIcon className="w-4 h-4"/> FAQ — Standard Operating Procedures</CardTitle>
+            <p className="text-[11px] text-muted-foreground">How transactions flow through the system. Roles, verification steps, and when Finance or DigIT involvement is required.</p>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            {/* SOP Overview Flowchart */}
+            <div className="border rounded-lg p-4 bg-muted/10">
+              <div className="text-[12px] font-semibold mb-3">SOP Flow Overview</div>
+              <div className="flex items-center gap-2 flex-wrap text-[11px]">
+                <Badge variant="outline" className="border-emerald-300 text-emerald-700 bg-emerald-50 px-3 py-1.5 text-[11px]">Verify</Badge>
+                <ArrowRightIcon className="w-4 h-4 text-muted-foreground"/>
+                <Badge variant="outline" className="border-blue-300 text-blue-700 bg-blue-50 px-3 py-1.5 text-[11px]">Authorise / Resolve</Badge>
+                <ArrowRightIcon className="w-4 h-4 text-muted-foreground"/>
+                <Badge variant="outline" className="border-gray-400 text-gray-700 bg-gray-50 px-3 py-1.5 text-[11px]">Record</Badge>
+              </div>
+              <p className="text-[10px] text-muted-foreground mt-2">All transactions follow: Verify first (confirm payment), then Authorise (for tax receipts) or Resolve (for exceptions), then Record (finalise in ledger).</p>
+            </div>
+
+            {/* YUTP SOPs */}
+            <div className="border rounded-lg p-4">
+              <div className="text-[12px] font-semibold mb-2 text-blue-700">YUTP — Donation Processing (Non-Zakat)</div>
+              <div className="space-y-3">
+                <div className="border-l-2 border-blue-300 pl-3">
+                  <div className="text-[11px] font-medium">YUTP-01: Donation Received — No Tax Receipt</div>
+                  <div className="text-[10px] text-muted-foreground mt-0.5">Process: <strong>Verify</strong> then <strong>Record</strong></div>
+                  <p className="text-[10px] text-muted-foreground mt-1">Executive or Manager reviews transaction, verifies payment against financial account. Finance verification may be requested if direct account access is unavailable. Upon verification, system records the donation.</p>
+                </div>
+                <div className="border-l-2 border-blue-300 pl-3">
+                  <div className="text-[11px] font-medium">YUTP-02: Donation Received — Tax Receipt Requested</div>
+                  <div className="text-[10px] text-muted-foreground mt-0.5">Process: <strong>Verify</strong> then <strong>Authorise</strong> then <strong>Record</strong></div>
+                  <p className="text-[10px] text-muted-foreground mt-1">Executive verifies transaction + tax receipt request. Submits to Manager for authorisation. Manager authorises receipt issuance. System generates receipt, emails donor, records receipt number, finalises transaction.</p>
+                </div>
+                <div className="border-l-2 border-red-300 pl-3">
+                  <div className="text-[11px] font-medium">YUTP-03: Payment Exception / Reconciliation</div>
+                  <div className="text-[10px] text-muted-foreground mt-0.5">Process: <strong>Verify</strong> then <strong>Resolve</strong> then <strong>Record</strong></div>
+                  <p className="text-[10px] text-muted-foreground mt-1">Applies when donor reports payment made but system doesn&apos;t reflect it. Executive reviews gateway response, server status, DigIT incident info. Contacts donor, records agreed outcome: (A) Donation retained, or (B) Refund requested. System records final resolution.</p>
+                </div>
+              </div>
+            </div>
+
+            {/* TAZU SOPs */}
+            <div className="border rounded-lg p-4">
+              <div className="text-[12px] font-semibold mb-2 text-amber-700">TAZU — Zakat Processing</div>
+              <p className="text-[10px] text-muted-foreground mb-3">TAZU users have authorised account access — no Finance verification dependency needed.</p>
+              <div className="space-y-3">
+                <div className="border-l-2 border-amber-300 pl-3">
+                  <div className="text-[11px] font-medium">TAZU-01: Zakat Received — No Tax Receipt</div>
+                  <div className="text-[10px] text-muted-foreground mt-0.5">Process: <strong>Verify</strong> then <strong>Record</strong></div>
+                  <p className="text-[10px] text-muted-foreground mt-1">Authorised Executive or Manager verifies payment against TAZU account directly. No Finance verification required. Upon verification, transaction is finalised.</p>
+                </div>
+                <div className="border-l-2 border-amber-300 pl-3">
+                  <div className="text-[11px] font-medium">TAZU-02: Zakat Received — Tax Receipt Requested</div>
+                  <div className="text-[10px] text-muted-foreground mt-0.5">Process: <strong>Verify</strong> then <strong>Authorise</strong> then <strong>Record</strong></div>
+                  <p className="text-[10px] text-muted-foreground mt-1">Executive verifies + submits to Manager. Manager authorises receipt. System generates receipt, emails donor, finalises.</p>
+                </div>
+                <div className="border-l-2 border-red-300 pl-3">
+                  <div className="text-[11px] font-medium">TAZU-03: Payment Exception</div>
+                  <div className="text-[10px] text-muted-foreground mt-0.5">Process: <strong>Verify</strong> then <strong>Resolve</strong> then <strong>Record</strong></div>
+                  <p className="text-[10px] text-muted-foreground mt-1">Authorised user verifies against TAZU account. If technical issue, system/DigIT info reviewed. Outcome: retain donation or refund.</p>
+                </div>
+              </div>
+            </div>
+
+            {/* Role matrix */}
+            <div className="border rounded-lg p-4">
+              <div className="text-[12px] font-semibold mb-2">Role Permissions</div>
+              <div className="text-[10px] text-muted-foreground mb-2"><strong>Executive</strong> = Verify / Process / Submit &nbsp;|&nbsp; <strong>Manager</strong> = Verify / Authorise / Resolve / Oversee</div>
+              <table className="w-full text-[10px]">
+                <thead><tr className="border-b bg-muted/30"><th className="text-left p-1.5 font-medium">Function</th><th className="text-center p-1.5 font-medium">Executive</th><th className="text-center p-1.5 font-medium">Manager</th></tr></thead>
+                <tbody className="divide-y">
+                  <tr><td className="p-1.5">View transaction</td><td className="text-center p-1.5 text-emerald-600">Yes</td><td className="text-center p-1.5 text-emerald-600">Yes</td></tr>
+                  <tr><td className="p-1.5">Perform verification</td><td className="text-center p-1.5 text-emerald-600">Yes</td><td className="text-center p-1.5 text-emerald-600">Yes</td></tr>
+                  <tr><td className="p-1.5">Request Finance verification</td><td className="text-center p-1.5 text-emerald-600">Yes</td><td className="text-center p-1.5 text-emerald-600">Yes</td></tr>
+                  <tr><td className="p-1.5">Submit tax receipt for authorisation</td><td className="text-center p-1.5 text-emerald-600">Yes</td><td className="text-center p-1.5 text-emerald-600">Yes</td></tr>
+                  <tr><td className="p-1.5">Authorise tax receipt</td><td className="text-center p-1.5 text-muted-foreground">No</td><td className="text-center p-1.5 text-emerald-600">Yes</td></tr>
+                  <tr><td className="p-1.5">Request refund</td><td className="text-center p-1.5 text-emerald-600">Yes</td><td className="text-center p-1.5 text-emerald-600">Yes</td></tr>
+                  <tr><td className="p-1.5">Approve refund</td><td className="text-center p-1.5 text-muted-foreground">No</td><td className="text-center p-1.5 text-emerald-600">Yes</td></tr>
+                  <tr><td className="p-1.5">Delegate task</td><td className="text-center p-1.5 text-muted-foreground">No</td><td className="text-center p-1.5 text-emerald-600">Yes</td></tr>
+                  <tr><td className="p-1.5">Release PII fields</td><td className="text-center p-1.5 text-muted-foreground">No</td><td className="text-center p-1.5 text-emerald-600">Yes</td></tr>
+                  <tr><td className="p-1.5">Finalise transaction</td><td className="text-center p-1.5 text-muted-foreground">Per SOP</td><td className="text-center p-1.5 text-emerald-600">Yes</td></tr>
+                </tbody>
+              </table>
+            </div>
+
+            {/* Finance Verification */}
+            <div className="border rounded-lg p-4">
+              <div className="text-[12px] font-semibold mb-2">Finance Verification Process</div>
+              <p className="text-[10px] text-muted-foreground leading-relaxed">When Finance verification is requested, the system generates an email with transaction details. Finance clicks &quot;Verify Payment in UTPCARES360&quot; and submits one of four outcomes:</p>
+              <ul className="text-[10px] text-muted-foreground mt-2 space-y-1 ml-4 list-disc">
+                <li><strong>Confirmed</strong> — Full amount received as stated</li>
+                <li><strong>Not Received</strong> — No payment found (remarks required)</li>
+                <li><strong>Amount Mismatch</strong> — Different amount received (amount + remarks required)</li>
+                <li><strong>Further Verification Required</strong> — Needs more investigation (remarks + upload required)</li>
+              </ul>
+              <p className="text-[10px] text-muted-foreground mt-2 leading-relaxed">The system records: verified by, date/time, verification result, and amount confirmed. For TAZU (Zakat) transactions, Finance verification is not required — the authorised user verifies directly against the TAZU account.</p>
+            </div>
+
+            {/* Legend */}
+            <div className="border rounded-lg p-4">
+              <div className="text-[12px] font-semibold mb-2">Icon Legend</div>
+              <table className="w-full text-[10px]">
+                <thead><tr className="border-b bg-muted/30"><th className="text-left p-1.5 font-medium">Icon</th><th className="text-left p-1.5 font-medium">Meaning</th></tr></thead>
+                <tbody className="divide-y">
+                  <tr><td className="p-1.5"><LockIcon className="w-3.5 h-3.5 inline"/></td><td className="p-1.5">Record locked — pushed to Record Management</td></tr>
+                  <tr><td className="p-1.5"><UnlockIcon className="w-3.5 h-3.5 inline"/></td><td className="p-1.5">Decryption released by admin</td></tr>
+                  <tr><td className="p-1.5"><span className="inline-block w-3.5 h-3.5 rounded-full border-2 border-amber-400"/></td><td className="p-1.5">Tax exemption requested — receipt pending</td></tr>
+                  <tr><td className="p-1.5"><CheckIcon className="w-3.5 h-3.5 text-gray-600 inline"/></td><td className="p-1.5">Tax exemption receipt issued</td></tr>
+                  <tr><td className="p-1.5"><span className="inline-block w-3.5 h-3.5 rounded-full border-2 border-gray-300"/></td><td className="p-1.5">No tax exemption requested</td></tr>
+                  <tr><td className="p-1.5"><RecurringIcon/></td><td className="p-1.5">Recurring donor</td></tr>
+                  <tr><td className="p-1.5"><PIIIcon/></td><td className="p-1.5">PII field — personally identifiable information</td></tr>
+                  <tr><td className="p-1.5"><UserIcon className="w-3.5 h-3.5 inline"/></td><td className="p-1.5">Delegated to staff</td></tr>
+                  <tr><td className="p-1.5"><MailIcon className="w-3.5 h-3.5 inline"/></td><td className="p-1.5">Email linked to transaction</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </CardContent>
+        </Card>
+      )}
+
+      {/* Audit Log modal */}
       {showAuditLog && (
         <div className="fixed inset-0 z-[80] flex items-center justify-center bg-black/50 backdrop-blur-sm p-4" onClick={()=>setShowAuditLog(false)}>
           <div className="bg-white rounded-xl shadow-2xl w-full max-w-4xl max-h-[85vh] overflow-y-auto" onClick={e=>e.stopPropagation()}>
@@ -2841,23 +6342,12 @@ export function WFDonationLedger() {
               <h3 className="text-sm font-bold flex items-center gap-2"><FileTextIcon className="w-4 h-4 text-blue-600"/> Audit Log</h3>
               <button onClick={()=>setShowAuditLog(false)} className="text-muted-foreground hover:text-foreground p-1"><CloseIcon className="w-4 h-4"/></button>
             </div>
-            <div className="p-4 space-y-4">
-              <div className="grid grid-cols-2 md:grid-cols-5 lg:grid-cols-9 gap-3">
-                <div className="border rounded-lg p-2 text-center"><div className="text-lg font-bold text-amber-600">{encryptCount}</div><div className="text-[11px] text-muted-foreground">Encrypt</div></div>
-                <div className="border rounded-lg p-2 text-center"><div className="text-lg font-bold text-gray-700">{decryptCount}</div><div className="text-[11px] text-muted-foreground">Decrypt</div></div>
-                <div className="border rounded-lg p-2 text-center"><div className="text-lg font-bold text-cyan-600">{releaseDecryptionCount}</div><div className="text-[11px] text-muted-foreground">Release dec.</div></div>
-                <div className="border rounded-lg p-2 text-center"><div className="text-lg font-bold text-orange-600">{revokeDecryptionCount}</div><div className="text-[11px] text-muted-foreground">Revoke dec.</div></div>
-                <div className="border rounded-lg p-2 text-center"><div className="text-lg font-bold text-blue-600">{exportCsvCount}</div><div className="text-[11px] text-muted-foreground">CSV</div></div>
-                <div className="border rounded-lg p-2 text-center"><div className="text-lg font-bold text-blue-600">{exportPdfCount}</div><div className="text-[11px] text-muted-foreground">PDF</div></div>
-                <div className="border rounded-lg p-2 text-center"><div className="text-lg font-bold text-red-600">{exportPiiCount}</div><div className="text-[11px] text-muted-foreground">PII</div></div>
-                <div className="border rounded-lg p-2 text-center"><div className="text-lg font-bold text-amber-600">{refundProcessedCount}</div><div className="text-[11px] text-muted-foreground">Refunds</div></div>
-                <div className="border rounded-lg p-2 text-center"><div className="text-lg font-bold text-blue-600">{issueReceiptCount}</div><div className="text-[11px] text-muted-foreground">Receipts</div></div>
-              </div>
-              {auditLog.length===0 ? <div className="border rounded-lg p-4 text-center text-[11px] text-muted-foreground">No audit entries yet.</div> : (
+            <div className="p-4">
+              {auditLog.length === 0 ? <div className="border rounded-lg p-4 text-center text-[11px] text-muted-foreground">No audit entries yet. Use the SOP workflow buttons to log actions.</div> : (
                 <div className="overflow-x-auto max-h-[400px] overflow-y-auto">
                   <table className="w-full text-[11px]">
-                    <thead className="sticky top-0 bg-muted/30"><tr className="border-b"><th className="text-left p-1.5 font-medium">Timestamp</th><th className="text-left p-1.5 font-medium">Action</th><th className="text-left p-1.5 font-medium">User</th><th className="text-right p-1.5 font-medium">Records</th></tr></thead>
-                    <tbody>{auditLog.map(e=><tr key={e.id} className="border-b hover:bg-muted/20"><td className="p-1.5 font-mono">{e.timestamp}</td><td className="p-1.5"><Badge variant="outline" className={`text-[11px] ${e.action==='encrypt'?'border-amber-300 text-amber-700':e.action==='decrypt'?'border-gray-300 text-gray-700':e.action==='release_decryption'?'border-cyan-300 text-cyan-700':e.action==='revoke_decryption'?'border-orange-300 text-orange-700':e.action==='export_pii'?'border-red-300 text-red-700':e.action==='refund_processed'?'border-amber-300 text-amber-700':e.action==='issue_receipt'?'border-blue-300 text-blue-700':'border-blue-300 text-blue-700'}`}>{e.action}</Badge></td><td className="p-1.5 font-mono text-muted-foreground">{e.user}</td><td className="p-1.5 text-right">{e.recordCount}</td></tr>)}</tbody>
+                    <thead className="sticky top-0 bg-muted/30"><tr className="border-b"><th className="text-left p-1.5 font-medium">Timestamp</th><th className="text-left p-1.5 font-medium">Action</th><th className="text-left p-1.5 font-medium">User</th><th className="text-right p-1.5 font-medium">Records</th><th className="text-left p-1.5 font-medium">Details</th></tr></thead>
+                    <tbody>{auditLog.map(e=><tr key={e.id} className="border-b hover:bg-muted/20"><td className="p-1.5 font-mono">{e.timestamp}</td><td className="p-1.5"><Badge variant="outline" className={`text-[11px] ${e.action==='verify'?'border-emerald-300 text-emerald-700':e.action==='authorise'?'border-blue-300 text-blue-700':e.action==='resolve'?'border-amber-300 text-amber-700':e.action==='record'?'border-emerald-300 text-emerald-700':e.action==='finance_verification'?'border-blue-300 text-blue-700':e.action==='refund_processed'?'border-amber-300 text-amber-700':e.action==='issue_receipt'?'border-blue-300 text-blue-700':e.action==='lock_record'?'border-gray-300 text-gray-700':e.action==='save_progress'?'border-blue-300 text-blue-700':e.action==='push_to_finance'?'border-amber-300 text-amber-700':e.action==='push_to_record'?'border-emerald-300 text-emerald-700':e.action==='send_email'?'border-blue-300 text-blue-700':e.action==='finance_response'?'border-blue-300 text-blue-700':e.action==='link_email'?'border-emerald-300 text-emerald-700':'border-blue-300 text-blue-700'}`}>{e.action}</Badge></td><td className="p-1.5 font-mono text-muted-foreground">{e.user}</td><td className="p-1.5 text-right">{e.recordCount}</td><td className="p-1.5 text-muted-foreground">{e.details ?? '—'}</td></tr>)}</tbody>
                   </table>
                 </div>
               )}
@@ -2866,87 +6356,116 @@ export function WFDonationLedger() {
         </div>
       )}
 
-      {/* Drawers + modals */}
-      {selectedDonation && selectedFollowUp && selectedReconciliation && selectedTaxWorkflow && (
-        <CaseManagementDrawer
-          donation={selectedDonation}
-          followUp={selectedFollowUp}
-          reconciliation={selectedReconciliation}
-          taxWorkflow={selectedTaxWorkflow}
-          onUpdate={(u)=>updateFollowUp(selectedDonation.id, u)}
-          onUpdateReconciliation={(newState)=>updateReconciliation(selectedDonation.id, newState)}
-          onUpdateTaxWorkflow={(w)=>updateTaxWorkflow(selectedDonation.id, w)}
-          onClose={()=>{setCaseTxnId(null); setCaseFocus(null);}}
-          onReassign={()=>{setReassignTxnId(selectedDonation.id);}}
-          onLockRecord={()=>lockRecord(selectedDonation.id)}
-          decryptionEnabled={decryptionReleased[selectedDonation.id] === true}
-          onReleaseDecryption={()=>releaseDecryptionSingle(selectedDonation.id)}
-          onRevokeDecryption={()=>revokeDecryptionSingle(selectedDonation.id)}
-          onApproveRefund={()=>{ setRefundTxnId(selectedDonation.id); setShowRefund(true); }}
-          onIssueReceipt={()=>issueReceipt(selectedDonation.id)}
-          defaultFocus={caseFocus}
-        />
-      )}
-      {showAssignModal && <AssignFollowUpModal selectedCount={selectedTxnIds.size} onAssign={bulkAssign} onClose={()=>setShowAssignModal(false)} />}
-      {reassignDonation && <ReassignModal onReassign={(newOwner,note)=>reassignFollowUp(reassignDonation.id,newOwner,note)} onClose={()=>setReassignTxnId(null)} />}
-      {showRefund && refundDonation && (
-        <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/50 backdrop-blur-sm p-4" onClick={()=>{setShowRefund(false); setRefundTxnId(null);}}>
-          <div className="bg-white rounded-xl shadow-2xl w-full max-w-lg max-h-[85vh] overflow-y-auto" onClick={e=>e.stopPropagation()}>
-            <div className="p-4 border-b flex items-center justify-between sticky top-0 bg-white">
-              <h3 className="text-sm font-bold">GC017 — Refund / Reversal</h3>
-              <button onClick={()=>{setShowRefund(false); setRefundTxnId(null);}} className="text-muted-foreground hover:text-foreground p-1"><CloseIcon className="w-4 h-4"/></button>
-            </div>
-            <div className="p-4 space-y-3">
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-[11px]">
-                <div><span className="text-muted-foreground">Transaction:</span> <span className="font-mono text-[11px]">{refundDonation.id}</span></div>
-                <div><span className="text-muted-foreground">Amount:</span> <strong>RM {refundDonation.amount.toLocaleString()}</strong></div>
-                <div><span className="text-muted-foreground">Donor:</span> {refundDonation.donor}</div>
-                <div><span className="text-muted-foreground">Campaign:</span> {refundDonation.campaign}</div>
-              </div>
-              <div className="border rounded-lg p-3 space-y-2 text-[11px]">
-                <h4 className="font-semibold">Reversal Impact Assessment</h4>
-                <div className="flex items-center gap-2"><Checkbox checked disabled/><span>Campaign total reduced by RM {refundDonation.amount.toLocaleString()}.</span></div>
-                <div className="flex items-center gap-2"><Checkbox checked disabled/><span>Receipt {refundDonation.receipt} will be marked VOID.</span></div>
-                <div className="flex items-center gap-2"><Checkbox checked disabled/><span>Donor will receive automated reversal notification.</span></div>
-                <div className="flex items-center gap-2"><Checkbox/><span>Request chargeback documentation from payment gateway.</span></div>
-              </div>
-              <div className="text-[11px] text-muted-foreground bg-gray-50/50 border border-gray-200 rounded p-2">Reconciliation workflow reached Step 3 (Approved). Processing the refund will mark Step 4 as resolved and notify Finance + staff.</div>
-              <div className="flex gap-2">
-                <Button variant="outline" className="text-[11px] flex-1" onClick={()=>{setShowRefund(false); setRefundTxnId(null);}}>Cancel</Button>
-                <Button className="text-[11px] flex-1 bg-amber-600 hover:bg-amber-700 text-white" onClick={()=>processRefund(refundDonation.id)}>Process Refund</Button>
-              </div>
-            </div>
-          </div>
+      {/* §Toast notifications — mock for "Request sent to Manager" + Outlook import. */}
+      {toast && (
+        <div className="fixed bottom-4 right-4 z-[90] bg-gray-900 text-white rounded-md shadow-lg px-3 py-2 flex items-start gap-2 max-w-sm" role="status">
+          <InfoIcon className="w-4 h-4 mt-0.5 flex-shrink-0 text-blue-300"/>
+          <div className="flex-1 text-[11px] leading-snug">{toast.text}</div>
+          <button type="button" onClick={()=>setToast(null)} className="text-white/70 hover:text-white ml-1 flex-shrink-0" title="Dismiss"><CloseIcon className="w-3 h-3"/></button>
         </div>
       )}
 
-      {/* Live tab modals */}
-      {liveChatTxnId && (() => {
-        const t = liveTxns.find(x => x.id === liveChatTxnId);
-        if (!t) return null;
-        return (
-          <ChatbotPanel
-            txn={t}
-            delegatedTo={t.delegatedTo}
-            onAssisted={()=>updateLiveTxn(t.id, {assisted:true})}
-            onDonationAcquired={()=>updateLiveTxn(t.id, {donationAcquired:true, stage:'completed'})}
-            onClose={()=>setLiveChatTxnId(null)}
+      {/* §Top-level EmailModal — used by Task Management tab to open an email
+          as a modal popup overlay (Fundraising Mail tab has its own modal
+          inline above). Prevents the constrained col-span layout from
+          breaking the action button row in Task Management. */}
+      {mainTab === 'tasks' && openEmail && (
+        <EmailModal
+          open={!!openEmail}
+          onClose={()=>setOpenEmailId(null)}
+          title={openEmail.subject}
+          subtitle={`${openEmail.fromName ?? openEmail.from} · ${openEmail.date}`}
+          wide
+        >
+          <EmailSidePanel
+            email={openEmail}
+            onClose={()=>setOpenEmailId(null)}
+            onLink={(txnId)=>{ linkEmail(openEmail.id, txnId); }}
+            onPickUp={()=>pickUpEmail(openEmail.id)}
+            onMarkResolved={()=>resolveEmail(openEmail.id)}
+            onMarkUnresolved={()=>markEmailUnresolved(openEmail.id)}
+            onToggleRead={()=>toggleEmailRead(openEmail.id)}
+            onToggleFollowUp={()=>toggleEmailFollowUp(openEmail.id)}
+            onAssign={(s)=>assignEmail(openEmail.id, s)}
+            onUpdateNotes={(n)=>updateEmailNotes(openEmail.id, n)}
+            onReply={(t)=>replyEmail(openEmail.id, t)}
+            onForward={(to)=>forwardEmail(openEmail.id, to)}
+            onStatusChange={(s)=>statusChangeEmail(openEmail.id, s)}
+            donations={donations}
+            role={role}
+            staffList={STAFF_MEMBERS}
           />
-        );
-      })()}
-      {liveDelegateTxnId && (
-        <LiveDelegateModal
-          onDelegate={(staff)=>updateLiveTxn(liveDelegateTxnId, {delegatedTo: staff})}
-          onClose={()=>setLiveDelegateTxnId(null)}
-        />
+        </EmailModal>
       )}
-      {showManualEntryModal && (
-        <ManualEntryModal
-          onAdd={(newDonation, staffName)=>addManualDonation(newDonation, staffName)}
-          onClose={()=>setShowManualEntryModal(false)}
-          ledgerCategories={ledgerCategories}
-        />
-      )}
+
+      {/* §Linked Emails Modal — opens when user clicks the email-icon button
+          in the row's Payment Details cell or the "Emails (N)" inline button
+          in the expanded row. Shows all emails linked to that transaction.
+          Replaces the inline expansion that was making the row grow taller. */}
+      <LinkedEmailsModal
+        open={linkedEmailsModalTxnId !== null}
+        onClose={()=>setLinkedEmailsModalTxnId(null)}
+        donationId={linkedEmailsModalTxnId ?? ''}
+        linkedEmails={
+          linkedEmailsModalTxnId
+            ? ((getOrCreateSOP(donations.find(d=>d.id===linkedEmailsModalTxnId) ?? donations[0]).linkedEmailIds ?? [])
+                .map(id => emails.find(e => e.id === id))
+                .filter(Boolean) as Email[])
+            : []
+        }
+        onOpenEmail={(email)=>{ setLinkedEmailsModalTxnId(null); setOpenEmailId(email.id); }}
+        onUnlinkEmail={(emailId)=>{ if (linkedEmailsModalTxnId) { unlinkEmail(emailId, linkedEmailsModalTxnId); } }}
+        onLinkFromMailbox={linkedEmailsModalTxnId ? () => {
+          /* §Switch to Fundraising Mail tab so user can pick an email to link */
+          setLinkedEmailsModalTxnId(null);
+          setMainTab('mail');
+        } : undefined}
+      />
+
+      {/* §Link Email Side-by-Side Modal — opens when the user clicks the
+          mail icon button on a transaction row. Shows the pool mail
+          (Fundraising Mail inbox) on the LEFT and the drag-drop target
+          for this transaction on the RIGHT. The user can drag an email
+          from the pool (left) and drop it on the target (right) to link
+          it to the transaction. Per user spec: "Do the pool mail side
+          by side with the drag drop for email link." */}
+      <LinkEmailSideBySideModal
+        open={rowMailPopoverTxnId !== null}
+        onClose={()=>setRowMailPopoverTxnId(null)}
+        donationId={rowMailPopoverTxnId ?? ''}
+        donation={rowMailPopoverTxnId ? donations.find(d=>d.id===rowMailPopoverTxnId) : undefined}
+        poolEmails={emails}
+        linkedEmails={
+          rowMailPopoverTxnId
+            ? ((getOrCreateSOP(donations.find(d=>d.id===rowMailPopoverTxnId) ?? donations[0]).linkedEmailIds ?? [])
+                .map(id => emails.find(e => e.id === id))
+                .filter(Boolean) as Email[])
+            : []
+        }
+        onLinkEmail={(emailId)=>{ if (rowMailPopoverTxnId) { linkEmail(emailId, rowMailPopoverTxnId); } }}
+        onOpenEmail={(email)=>{ setRowMailPopoverTxnId(null); setOpenEmailId(email.id); }}
+        onUnlinkEmail={(emailId)=>{ if (rowMailPopoverTxnId) { unlinkEmail(emailId, rowMailPopoverTxnId); } }}
+        onUploadFile={()=>alert('Wireframe: upload .eml / .msg file (file picker would open in a real implementation).')}
+        onStatusChange={(emailId, status)=>statusChangeEmail(emailId, status)}
+        onAssign={(emailId, staffName)=>assignEmail(emailId, staffName)}
+        onUpdateNotes={(emailId, notes)=>updateEmailNotes(emailId, notes)}
+        staffList={STAFF_MEMBERS}
+        role={role}
+        donations={donations}
+      />
+
+      {/* §Live Chat Windows Panel — multi-window WhatsApp-style chat.
+          Renders up to 10 floating chat windows at the bottom-right
+          of the viewport. Each window polls like a messaging chat.
+          Per user spec: "I can open 10 chat window max at time with it
+          poll like a messaging WhatsApp chat." */}
+      <LiveChatWindowsPanel
+        openWindows={liveChatWindows}
+        txns={liveTxns}
+        onClose={closeLiveChat}
+        onAssisted={assistLiveTxn}
+        onDonationAcquired={acquireLiveDonation}
+      />
     </div>
   );
 }

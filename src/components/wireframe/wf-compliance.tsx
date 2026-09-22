@@ -1,12 +1,13 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, useRef, useEffect } from 'react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Separator } from '@/components/ui/separator';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { useNav } from '@/app/page';
 
 /*
  * WFCompliance — Backend Compliance, Identity & Data Governance
@@ -300,6 +301,23 @@ export function WFCompliance() {
   const [policySections, setPolicySections] = useState<PolicySection[]>(initialPolicySections);
   const [summaryStatement, setSummaryStatement] = useState(initialSummaryStatement);
   const [policyLinks, setPolicyLinks] = useState(initialPolicyLinks);
+  /* §Role state — supports 5 roles per user spec: "create new user
+     manager to access manager YUTP manager TAZU and Executives in
+     both YUTP and TAZU and Admin." Used in the top header (similar
+     to Fund-Raising Ledger) so the welcome banner shows the right
+     user name + role-aware subtitle. */
+  const [role, setRole] = useState<'Manager YUTP' | 'Manager TAZU' | 'Executive YUTP' | 'Executive TAZU' | 'Admin'>('Manager YUTP');
+  const { navigateTo } = useNav();
+  const [gearMenuOpen, setGearMenuOpen] = useState(false);
+  const roleConfig: Record<string, { name: string; adminId: string; subtitle: string; icon: string }> = {
+    'Manager YUTP':    { name: 'Ahmad Wardi',  adminId: 'admin-005', subtitle: 'YUTP Compliance Manager — full access: edit privacy policies, manage cookies, audit logs, identity & access for YUTP donations.', icon: 'purple' },
+    'Manager TAZU':    { name: 'Fatimah Yusof', adminId: 'admin-006', subtitle: 'TAZU Compliance Manager — full access: edit privacy policies, manage cookies, audit logs, identity & access for zakat transactions.', icon: 'amber' },
+    'Executive YUTP':  { name: 'Sara Ahmad',    adminId: 'admin-001', subtitle: 'YUTP Compliance Officer — view privacy policies, cookie registry, audit logs for YUTP donations.', icon: 'blue' },
+    'Executive TAZU':  { name: 'Nurul Aina',    adminId: 'admin-003', subtitle: 'TAZU Compliance Officer — view privacy policies, cookie registry, audit logs for zakat transactions.', icon: 'emerald' },
+    'Admin':           { name: 'Hassan Rahman', adminId: 'admin-004', subtitle: 'System Administrator — full access to all compliance, identity & data governance functions across YUTP and TAZU.', icon: 'red' },
+  };
+  const rc = roleConfig[role];
+  const iconColor = rc.icon === 'purple' ? 'text-purple-700' : rc.icon === 'red' ? 'text-red-700' : rc.icon === 'amber' ? 'text-amber-700' : rc.icon === 'emerald' ? 'text-emerald-700' : 'text-blue-700';
 
   // §6.3 — Cookie services administration state. Every field here is editable
   // through the §6.3 tab; the values mirror the frontend Trust & Compliance
@@ -404,11 +422,77 @@ export function WFCompliance() {
   };
 
   return (
-    <div className="space-y-6">
-      <div className="flex items-center gap-3 mb-6">
+    <div className="space-y-4">
+      {/* §Standardized top navigation header — same single-row pattern
+          as the Fund-Raising Ledger. Combines BACK-END badge + title +
+          Good morning + Online + date + role dropdown + gear icon
+          (with page navigation + audit log + account management).
+          Per user spec: "standardise the backend navigation header to
+          all related wf-reports, wf-account-management, wf-compliance." */}
+      <div className="flex items-center gap-3 flex-wrap border rounded-lg p-3 bg-card">
+        {/* §LEFT — BACK-END badge + title */}
         <Badge variant="outline" className="text-xs font-mono bg-amber-50 border-amber-300 text-amber-700">BACK-END</Badge>
-        <h2 className="text-lg font-semibold text-foreground">Compliance, Identity & Data Governance</h2>
-        <Badge variant="secondary" className="text-xs">Section D · CS001 · DP013 · DP014 · §6</Badge>
+        <h2 className="text-lg font-semibold text-foreground flex items-center gap-2">Compliance, Identity & Data Governance</h2>
+
+        {/* §CENTER — Welcome + Online + date (inline) */}
+        <div className="flex items-center gap-2 min-w-0">
+          <svg className={`w-4 h-4 flex-shrink-0 ${iconColor}`} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 11v2a4 4 0 0 1-4 4H3"/></svg>
+          <span className="text-[12px] font-semibold text-foreground truncate">Good morning, {rc.name}</span>
+          <span className="text-[10px] font-mono text-muted-foreground hidden sm:inline">({rc.adminId} · {role})</span>
+          <Badge variant="outline" className="text-[10px] bg-white inline-flex items-center gap-1 flex-shrink-0">
+            <span className="relative inline-flex items-center justify-center w-1.5 h-1.5">
+              <span className="absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75 animate-ping"/>
+              <span className="relative inline-flex rounded-full h-1 w-1 bg-emerald-500"/>
+            </span>
+            Online
+          </Badge>
+          <Badge variant="outline" className="text-[10px] bg-white flex-shrink-0 hidden md:inline-flex">
+            {new Date().toLocaleDateString('en-MY', { day: 'numeric', month: 'long', year: 'numeric' })}
+          </Badge>
+        </div>
+
+        {/* §RIGHT — Role dropdown + Gear icon */}
+        <div className="ml-auto flex items-center gap-2">
+          <select
+            value={role}
+            onChange={e=>setRole(e.target.value as 'Manager YUTP' | 'Manager TAZU' | 'Executive YUTP' | 'Executive TAZU' | 'Admin')}
+            className="h-8 text-[11px] border rounded-md px-2 bg-white"
+            title="Switch user role"
+          >
+            <option value="Manager YUTP">Manager YUTP</option>
+            <option value="Manager TAZU">Manager TAZU</option>
+            <option value="Executive YUTP">Executive YUTP</option>
+            <option value="Executive TAZU">Executive TAZU</option>
+            <option value="Admin">Admin</option>
+          </select>
+          {/* §Gear icon — standardized dropdown with page navigation +
+              audit log + account management */}
+          <div className="relative">
+            <button type="button" onClick={()=>setGearMenuOpen(o=>!o)} className="p-1.5 border rounded-md hover:bg-muted/40 text-foreground" title="Account menu — navigate, audit log, manage access">
+              <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h0a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h0a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v0a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+            </button>
+            {gearMenuOpen && (
+              <div className="absolute right-0 top-full mt-1 z-50 w-72 border rounded-md bg-white shadow-lg" onClick={()=>setGearMenuOpen(false)}>
+                <div className="p-3 border-b bg-muted/20">
+                  <div className="text-[12px] font-semibold flex items-center gap-1.5">
+                    <svg className={`w-3.5 h-3.5 ${iconColor}`} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/></svg>
+                    {rc.name}
+                  </div>
+                  <div className="text-[10px] text-muted-foreground font-mono mt-0.5">{rc.adminId} · {role}</div>
+                </div>
+                <div className="p-2 border-b">
+                  <div className="text-[10px] text-muted-foreground px-1 pb-1">Navigate to</div>
+                  <button onClick={()=>navigateTo('ledger')} className="w-full text-left px-2 py-1.5 hover:bg-muted/30 text-[11px] rounded flex items-center gap-1.5"><svg className="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><rect x="3" y="3" width="18" height="18" rx="2"/></svg>Fund-Raising Ledger</button>
+                  <button onClick={()=>navigateTo('contribution-backend')} className="w-full text-left px-2 py-1.5 hover:bg-muted/30 text-[11px] rounded flex items-center gap-1.5"><svg className="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M9 8h6"/></svg>Contribution Management</button>
+                  <button onClick={()=>navigateTo('reports')} className="w-full text-left px-2 py-1.5 hover:bg-muted/30 text-[11px] rounded flex items-center gap-1.5"><svg className="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><polyline points="3 17 9 11 13 15 21 7"/></svg>Reports & Analytics</button>
+                  <button onClick={()=>navigateTo('account-management')} className="w-full text-left px-2 py-1.5 hover:bg-muted/30 text-[11px] rounded flex items-center gap-1.5"><svg className="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/></svg>Account Management</button>
+                  {/* §Audit Log — nested in the gear dropdown. Per user spec: "the nested is in the gear." */}
+                  <button onClick={()=>navigateTo('ledger')} className="w-full text-left px-2 py-1.5 hover:bg-muted/30 text-[11px] rounded flex items-center gap-1.5 pl-5"><svg className="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>↳ Audit Log</button>
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
       </div>
 
       {/* §6 — Language toggle for editing content in each language.

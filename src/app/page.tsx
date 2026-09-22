@@ -21,8 +21,8 @@ import {
   ChevronRight,
   FileText,
   Moon, // zakat icon
-  Gift, // yutp / foundation icon
-  Headset, // executive dashboard icon
+  Gift // yutp / foundation icon
+  // Headset removed — Executive Dashboard removed per user spec.
 } from 'lucide-react';
 
 import { WFHomepage } from '@/components/wireframe/wf-homepage';
@@ -37,7 +37,8 @@ import { WFCRMTools } from '@/components/wireframe/wf-crm-tools';
 import { WFReports } from '@/components/wireframe/wf-reports';
 import { WFCompliance } from '@/components/wireframe/wf-compliance';
 import { WFContributionBackend } from '@/components/wireframe/wf-contribution-backend';
-import { WFStaffDashboard } from '@/components/wireframe/wf-staff-dashboard';
+// WFStaffDashboard removed — Executive Dashboard removed per user spec.
+import { WFAccountManagement } from '@/components/wireframe/wf-account-management';
 
 // Shared navigation context so child components can navigate between screens
 interface NavContextType {
@@ -51,7 +52,7 @@ export const useNav = () => useContext(NavContext);
 interface Screen {
   id: string;
   label: string;
-  group: 'frontend' | 'backend';
+  group: 'frontend' | 'backend' | 'tbc';
   icon: React.ElementType;
   component: React.ComponentType;
   refTags: string;
@@ -63,17 +64,21 @@ const screens: Screen[] = [
   { id: 'tazu', label: 'TAZU Zakat Portal', group: 'frontend', icon: Moon, component: WFTazu, refTags: 'Zakat · TAZU · Section D' },
   { id: 'yutp', label: 'Yayasan UTP (YUTP) Portal', group: 'frontend', icon: Gift, component: WFYutp, refTags: 'YUTP · Foundation · Scholarships · Research' },
   { id: 'campaign', label: 'Campaign Detail Page', group: 'frontend', icon: Target, component: WFCampaignDetail, refTags: 'GC009 · GC012 · DP002' },
-  { id: 'alumni', label: 'Alumni Portal', group: 'frontend', icon: Users, component: WFAlumniPortal, refTags: 'BR011-1 to BR011-11' },
+  // §Alumni Portal moved to "To be Confirmed" section per user spec.
   // §Admin Dashboard screen removed per spec — its content (KPI tiles,
   // Campaign Performance Management table, Channel Attribution) is now
   // merged into the Fund-Raising Ledger above the tabs.
+  // §Executive Dashboard removed per user spec.
   { id: 'ledger', label: 'Fund-Raising Ledger', group: 'backend', icon: Table2, component: WFDonationLedger, refTags: 'DP003 · GC005 · GC012 · GC014 · GC015 · GC017' },
-  { id: 'staff-dashboard', label: 'Executive Dashboard', group: 'backend', icon: Headset, component: WFStaffDashboard, refTags: 'Executive Dashboard · Case Management · Reconciliation' },
-  { id: 'kanban', label: 'Prospect CRM (Kanban)', group: 'backend', icon: Kanban, component: WFCRMKanban, refTags: 'DP004 · DP009 · C.3' },
-  { id: 'crm-tools', label: 'CRM Tools (Clause/Memo/News)', group: 'backend', icon: Wrench, component: WFCRMTools, refTags: 'DP005 · DP006 · DP007 · DP010 · App B' },
-  { id: 'reports', label: 'Reports & Analytics', group: 'backend', icon: BarChart3, component: WFReports, refTags: 'C.1 NPS · C.2 Freq · C.3 Pyramid' },
   { id: 'contribution-backend', label: 'Contribution Management', group: 'backend', icon: Heart, component: WFContributionBackend, refTags: 'GC014 · GC015 · DP005 · Campaigns · Focal · Changemakers' },
   { id: 'compliance', label: 'Compliance & Data Governance', group: 'backend', icon: Shield, component: WFCompliance, refTags: 'Section D · CS001 · DP013 · DP014' },
+  { id: 'reports', label: 'Reports & Analytics', group: 'backend', icon: BarChart3, component: WFReports, refTags: 'C.1 NPS · C.2 Freq · C.3 Pyramid' },
+  { id: 'account-management', label: 'Account Management', group: 'backend', icon: Shield, component: WFAccountManagement, refTags: 'Admin · Manager · Executive · Access Control' },
+  // §"To be Confirmed" section — CRM tools + Alumni Portal moved here
+  // per user spec. These are pending final placement decisions.
+  { id: 'crm-tools', label: 'CRM Tools (Clause/Memo/News)', group: 'tbc', icon: Wrench, component: WFCRMTools, refTags: 'DP005 · DP006 · DP007 · DP010 · App B' },
+  { id: 'kanban', label: 'Prospect CRM (Kanban)', group: 'tbc', icon: Kanban, component: WFCRMKanban, refTags: 'DP004 · DP009 · C.3' },
+  { id: 'alumni', label: 'Alumni Portal', group: 'tbc', icon: Users, component: WFAlumniPortal, refTags: 'BR011-1 to BR011-11' },
 ];
 
 // Shared AI Chat — available on every screen
@@ -186,6 +191,10 @@ export default function Home() {
   const current = screens.find(s => s.id === activeScreen)!;
   const frontendScreens = screens.filter(s => s.group === 'frontend');
   const backendScreens = screens.filter(s => s.group === 'backend');
+  /* §"To be Confirmed" section — CRM tools + Alumni Portal moved here
+     per user spec. Sits below the backend section, after a divider
+     line. */
+  const tbcScreens = screens.filter(s => s.group === 'tbc');
   const isBackend = current.group === 'backend';
 
   const ScreenComponent = current.component;
@@ -282,6 +291,30 @@ export default function Home() {
                 <ChevronRight className={`w-3 h-3 flex-shrink-0 ${activeScreen === s.id ? 'text-amber-600' : 'text-muted-foreground'}`} />
               </button>
             ))}
+
+            {/* §"To be Confirmed" section — sits below the Back-End section,
+                after a divider line. CRM tools + Alumni Portal moved here
+                per user spec ("place on line under the compliance & data
+                Governance in navigate Screens put it as To be Confirmed.
+                move the CRM tools Alumni Portal here."). */}
+            <Separator className="my-2" />
+            <div className="px-2 py-1.5 flex items-center gap-1.5">
+              <span className="text-[10px] font-semibold text-muted-foreground uppercase tracking-wider">To be Confirmed</span>
+              <Badge variant="outline" className="text-[8px] border-amber-300 text-amber-700 bg-amber-50">TBC</Badge>
+            </div>
+            {tbcScreens.map(s => (
+              <button
+                key={s.id}
+                onClick={() => setActiveScreen(s.id)}
+                className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-md text-left transition-colors ${activeScreen === s.id ? 'bg-amber-50 text-amber-700' : 'hover:bg-muted/50 text-muted-foreground'}`}
+              >
+                <s.icon className="w-4 h-4 flex-shrink-0 opacity-70" />
+                <div className="min-w-0 flex-1">
+                  <div className="text-[11px] font-medium truncate">{s.label}</div>
+                </div>
+                <ChevronRight className={`w-3 h-3 flex-shrink-0 ${activeScreen === s.id ? 'text-amber-600' : 'text-muted-foreground/70'}`} />
+              </button>
+            ))}
           </div>
         </ScrollArea>
 
@@ -330,6 +363,22 @@ export default function Home() {
                     className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-md text-left transition-colors ${activeScreen === s.id ? 'bg-amber-50 text-amber-700' : 'hover:bg-muted/50'}`}
                   >
                     <s.icon className="w-4 h-4 flex-shrink-0" />
+                    <span className="text-[11px] font-medium">{s.label}</span>
+                  </button>
+                ))}
+                {/* §"To be Confirmed" section — mobile sidebar */}
+                <Separator className="my-2" />
+                <div className="px-2 py-1.5 flex items-center gap-1.5">
+                  <span className="text-[10px] font-semibold text-muted-foreground uppercase tracking-wider">To be Confirmed</span>
+                  <Badge variant="outline" className="text-[8px] border-amber-300 text-amber-700 bg-amber-50">TBC</Badge>
+                </div>
+                {tbcScreens.map(s => (
+                  <button
+                    key={s.id}
+                    onClick={() => { setActiveScreen(s.id); setSidebarOpen(false); }}
+                    className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-md text-left transition-colors ${activeScreen === s.id ? 'bg-amber-50 text-amber-700' : 'hover:bg-muted/50 text-muted-foreground'}`}
+                  >
+                    <s.icon className="w-4 h-4 flex-shrink-0 opacity-70" />
                     <span className="text-[11px] font-medium">{s.label}</span>
                   </button>
                 ))}
