@@ -232,7 +232,7 @@ const cookieCategoryDetails: CookieCategoryDetail[] = [
     description:
       'Used to measure the effectiveness of job-advertising campaigns and attribute visits to specific job-ad mediation channels. Disabled by default.',
     cookies: [
-      { name: 'appcast_xcelerates_pixel', domain: '.stepstone.de', description: 'AppCast Xcelerates (Stepstone) image pixel — determines whether you reached our website via a job advertisement mediated by AppCast Xcelerates, for Stepstone billing purposes.', expiration: 'Session', service: 'AppCast Xcelerates (Stepstone)' },
+      { name: 'appcast_xcelerates_pixel', domain: '.sample.com', description: 'AppCast Xcelerates (Stepstone) image pixel — determines whether you reached our website via a job advertisement mediated by sample app, for billing purposes.', expiration: 'Session', service: 'AppCast Xcelerates (Stepstone)' },
     ],
   },
 ];
@@ -320,17 +320,17 @@ const cookieServices = [
   {
     name: 'AppCast Xcelerates (Stepstone)', category: 'Marketing', locked: false,
     description: 'This image pixel can be used to determine whether you have reached our website via a job advertisement mediated by AppCast Xcelerates (Stepstone). This serves the billing according to our mediation service provider Stepstone Deutschland GmbH.',
-    company: 'Stepstone Deutschland GmbH, Völklinger Straße 1, 40219 Düsseldorf',
-    dpo: 'datenschutz@stepstone.de',
+    company: 'Sample',
+    dpo: 'Sample',
     purposes: ['Determine whether a visitor comes to our website via a job advertisement placed by Appcast (Stepstone) (for billing purposes)'],
     technologies: ['Image pixel (conversion pixel)'],
     dataCollected: ['IP address', 'Referrer URL', 'Browser information', 'Date and time of visit'],
     legalBasis: 'Art. 6 para. 1 s. 1 lit. a GDPR; \u00a7 25 para. 1 s. 1 TTDSG',
     retention: 'The personal reference to the data (IP address) is removed immediately after Stepstone collects it by hashing the last octet of the IP address (anonymization).',
     location: 'European Union',
-    recipients: 'Stepstone Deutschland GmbH; The Stepstone Group GmbH',
-    privacyPolicy: 'https://www.stepstone.de/e-recruiting/en/rechtliches/privacy-policy-for-candidates/',
-    cookiePolicy: 'https://www.stepstone.de/e-recruiting/en/rechtliches/legal/cookie-policy/',
+    recipients: 'sample company',
+    privacyPolicy: 'https://www.sample.com/e-recruiting/en/rechtliches/privacy-policy-for-candidates/',
+    cookiePolicy: 'https://www.sample.com/e-recruiting/en/rechtliches/legal/cookie-policy/',
   },
 ];
 
