@@ -1752,27 +1752,27 @@ function EmailSidePanel({
           ))}
         </div>
 
-        {/* §Assign to staff — mirrors the Task Management delegation pattern.
-            Layout fix: full staff list is now shown as a 2-column grid that
-            doesn't require scrolling (5 staff fit without overflow). The
-            confirm step is sticky at the bottom so it's always visible even
-            if the list were to scroll. Mac users often miss scrollbars since
-            they auto-hide, so the layout avoids scroll entirely.
+        {/* §Delegate to Executive — standardised pattern (select →
+            confirm → delegate). Mirrors the Task Management delegation
+            pattern + the Manager Controls delegate pattern so the button
+            label, dropdown header, footer text and confirm button all use
+            the same wording across Fundraising Mail, Task Management and
+            Ledger Details (Manager Controls).
             §If the email is linked to a payment, the workflow continues with
             the delegate on the payment side — the email stays in the shared
             pool (visible to all assignees) until it's marked Resolved. */}
         <div className="relative">
-          <Button size="sm" variant="outline" className="text-[11px] h-7 w-full" onClick={()=>{ setAssignOpen(o=>!o); setConfirmAssign(null); }} title="Assign this email to a staff member">
-            <UserIcon className="w-3 h-3 mr-1"/> {email.assignee ? `Reassign (${email.assignee})` : 'Assign to Staff'}
+          <Button size="sm" variant="outline" className="text-[11px] h-7 w-full" onClick={()=>{ setAssignOpen(o=>!o); setConfirmAssign(null); }} title="Delegate this email to an Executive">
+            <UserIcon className="w-3 h-3 mr-1"/> {email.assignee ? `Reassign (${email.assignee})` : 'Delegate'}
             {email.linkedTxnId && <span className="ml-1 text-[9px] text-emerald-700">· linked to payment — workflow continues</span>}
           </Button>
           {assignOpen && (
             <div className="absolute left-0 right-0 top-full mt-1 z-50 border rounded-md bg-white shadow-lg">
-              {/* §Header row — explains the assignment + linked-payment workflow */}
+              {/* §Header row — standardised: “Select an Executive:” */}
               <div className="text-[10px] text-muted-foreground px-2 py-1 border-b bg-muted/30">
                 {email.linkedTxnId
-                  ? <>Email is linked to payment <span className="font-mono text-foreground">{email.linkedTxnId}</span>. Assigning a delegate here continues the workflow on the payment side — the email stays in the shared pool.</>
-                  : <>Select a staff member to assign this email to. They will see it in their personal queue.</>}
+                  ? <>Email is linked to payment <span className="font-mono text-foreground">{email.linkedTxnId}</span>. Delegating to an Executive here continues the workflow on the payment side — the email stays in the shared pool.</>
+                  : <>Select an Executive to delegate this email to. They will see it in their personal queue.</>}
               </div>
               {/* §Staff grid — 2 columns so all 5 staff are visible without scrolling.
                   This avoids the Mac-hidden-scrollbar issue. */}
@@ -1794,20 +1794,20 @@ function EmailSidePanel({
               {/* §Sticky confirm section — always visible at the bottom of the popup */}
               {confirmAssign ? (
                 <div className="border-t bg-blue-50/60 p-2 space-y-1.5 sticky bottom-0">
-                  <div className="text-[10px] text-blue-800 px-1">Confirm assignment to <strong className="text-foreground">{confirmAssign}</strong>?</div>
+                  <div className="text-[10px] text-blue-800 px-1">Confirm delegate to <strong className="text-foreground">{confirmAssign}</strong>?</div>
                   <Button size="sm" className="text-[11px] h-7 w-full bg-blue-600 hover:bg-blue-700 text-white" onClick={()=>{
                     onAssign(confirmAssign);
                     setAssignOpen(false);
                     setConfirmAssign(null);
                   }}>
                     <svg className="w-3 h-3 mr-1" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>
-                    Confirm assign to: {confirmAssign}
+                    Confirm delegate to: {confirmAssign}
                   </Button>
                   <Button size="sm" variant="outline" className="text-[11px] h-7 w-full" onClick={()=>setConfirmAssign(null)}>Cancel</Button>
                 </div>
               ) : (
                 <div className="border-t bg-muted/30 px-2 py-1.5 text-[10px] text-muted-foreground sticky bottom-0">
-                  Click a staff member above to select them, then click "Confirm assign".
+                  Click an Executive to select, then confirm.
                 </div>
               )}
             </div>
@@ -2433,20 +2433,21 @@ function FundraisingMailPanel({
                       </div>
                     )}
 
-                    {/* §Delegate / Assign to staff — standardized pattern
-                        (select → confirm → assign). Uses component-level
-                        state (assignDropdownEmailId + confirmAssignName).
-                        Per user spec: "standardise the delegate and assign
-                        to staff in fundraising mail and ledger." */}
+                    {/* §Delegate to Executive — standardised pattern
+                        (select → confirm → delegate). Uses the mail version
+                        dropdown as the standard so Fundraising Mail,
+                        Task Management and Manager Controls all use the
+                        same button label, dropdown header, footer text and
+                        confirm button. */}
                     {onAssign && staffList && (
                       <div className="relative flex-shrink-0">
-                        <Button size="sm" variant="outline" className="text-[11px] h-7 w-full" onClick={()=>{ setAssignDropdownEmailId(assignDropdownEmailId === e.id ? null : e.id); setConfirmAssignName(null); }} title="Assign this email to a staff member">
-                          <UserIcon className="w-3 h-3 mr-1"/> {e.assignee ? `Reassign (${e.assignee})` : 'Assign to Staff'}
+                        <Button size="sm" variant="outline" className="text-[11px] h-7 w-full" onClick={()=>{ setAssignDropdownEmailId(assignDropdownEmailId === e.id ? null : e.id); setConfirmAssignName(null); }} title="Delegate this email to an Executive">
+                          <UserIcon className="w-3 h-3 mr-1"/> {e.assignee ? `Reassign (${e.assignee})` : 'Delegate'}
                           {e.linkedTxnId && <span className="ml-1 text-[9px] text-emerald-700">· linked to payment</span>}
                         </Button>
                         {assignDropdownEmailId === e.id && (
                           <div className="absolute left-0 right-0 top-full mt-1 z-50 border rounded-md bg-white shadow-lg">
-                            <div className="text-[10px] text-muted-foreground px-2 py-1 border-b bg-muted/30">Select a staff member:</div>
+                            <div className="text-[10px] text-muted-foreground px-2 py-1 border-b bg-muted/30">Select an Executive:</div>
                             <div className="grid grid-cols-2 gap-px bg-muted/20 p-px">
                               {e.assignee && (
                                 <button onClick={()=>{ onAssign(e.id, ''); setAssignDropdownEmailId(null); setConfirmAssignName(null); }} className="col-span-2 text-left px-2 py-1 hover:bg-muted/30 text-[11px] text-muted-foreground bg-muted/10 border-b">— Unassign —</button>
@@ -2460,15 +2461,15 @@ function FundraisingMailPanel({
                             </div>
                             {confirmAssignName ? (
                               <div className="border-t bg-blue-50/60 p-2 space-y-1.5 sticky bottom-0">
-                                <div className="text-[10px] text-blue-800 px-1">Confirm assignment to <strong className="text-foreground">{confirmAssignName}</strong>?</div>
+                                <div className="text-[10px] text-blue-800 px-1">Confirm delegate to <strong className="text-foreground">{confirmAssignName}</strong>?</div>
                                 <Button size="sm" className="text-[11px] h-7 w-full bg-blue-600 hover:bg-blue-700 text-white" onClick={()=>{ onAssign(e.id, confirmAssignName); setAssignDropdownEmailId(null); setConfirmAssignName(null); }}>
                                   <svg className="w-3 h-3 mr-1" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>
-                                  Confirm assign to: {confirmAssignName}
+                                  Confirm delegate to: {confirmAssignName}
                                 </Button>
                                 <Button size="sm" variant="outline" className="text-[11px] h-7 w-full" onClick={()=>setConfirmAssignName(null)}>Cancel</Button>
                               </div>
                             ) : (
-                              <div className="border-t bg-muted/30 px-2 py-1.5 text-[10px] text-muted-foreground sticky bottom-0">Click a staff member to select, then confirm.</div>
+                              <div className="border-t bg-muted/30 px-2 py-1.5 text-[10px] text-muted-foreground sticky bottom-0">Click an Executive to select, then confirm.</div>
                             )}
                           </div>
                         )}
@@ -3655,16 +3656,17 @@ function LinkEmailSideBySideModal({
                       </div>
                     )}
 
-                    {/* §Assign to staff — standardized with Fundraising
-                        Mail (select → confirm → assign pattern). */}
+                    {/* §Delegate to Executive — standardised with the
+                        mail version dropdown (select → confirm →
+                        delegate). */}
                     {onAssign && staffList && (
                       <div className="relative">
-                        <Button size="sm" variant="outline" className="text-[10px] h-6 w-full" onClick={()=>{ setAssignDropdownEmailId(assignDropdownEmailId === e.id ? null : e.id); setConfirmAssignName(null); }} title="Assign this email to a staff member">
-                          <UserIcon className="w-2.5 h-2.5 mr-0.5"/> {e.assignee ? `Reassign (${e.assignee})` : 'Assign to Staff'}
+                        <Button size="sm" variant="outline" className="text-[10px] h-6 w-full" onClick={()=>{ setAssignDropdownEmailId(assignDropdownEmailId === e.id ? null : e.id); setConfirmAssignName(null); }} title="Delegate this email to an Executive">
+                          <UserIcon className="w-2.5 h-2.5 mr-0.5"/> {e.assignee ? `Reassign (${e.assignee})` : 'Delegate'}
                         </Button>
                         {assignDropdownEmailId === e.id && (
                           <div className="absolute left-0 right-0 top-full mt-1 z-50 border rounded-md bg-white shadow-lg">
-                            <div className="text-[9px] text-muted-foreground px-2 py-1 border-b bg-muted/30">Select a staff member:</div>
+                            <div className="text-[9px] text-muted-foreground px-2 py-1 border-b bg-muted/30">Select an Executive:</div>
                             <div className="grid grid-cols-2 gap-px bg-muted/20 p-px">
                               {e.assignee && (
                                 <button onClick={()=>{ onAssign(e.id, ''); setAssignDropdownEmailId(null); setConfirmAssignName(null); }} className="col-span-2 text-left px-2 py-1 hover:bg-muted/30 text-[10px] text-muted-foreground bg-muted/10 border-b">— Unassign —</button>
@@ -3678,12 +3680,12 @@ function LinkEmailSideBySideModal({
                             </div>
                             {confirmAssignName ? (
                               <div className="border-t bg-blue-50/60 p-1.5 space-y-1 sticky bottom-0">
-                                <div className="text-[9px] text-blue-800 px-1">Confirm: <strong className="text-foreground">{confirmAssignName}</strong>?</div>
-                                <button onClick={()=>{ onAssign(e.id, confirmAssignName); setAssignDropdownEmailId(null); setConfirmAssignName(null); }} className="w-full text-[10px] px-1.5 py-0.5 border border-blue-300 bg-blue-600 text-white rounded">Confirm assign to: {confirmAssignName}</button>
+                                <div className="text-[9px] text-blue-800 px-1">Confirm delegate to <strong className="text-foreground">{confirmAssignName}</strong>?</div>
+                                <button onClick={()=>{ onAssign(e.id, confirmAssignName); setAssignDropdownEmailId(null); setConfirmAssignName(null); }} className="w-full text-[10px] px-1.5 py-0.5 border border-blue-300 bg-blue-600 text-white rounded">Confirm delegate to: {confirmAssignName}</button>
                                 <button onClick={()=>setConfirmAssignName(null)} className="w-full text-[10px] px-1.5 py-0.5 border rounded">Cancel</button>
                               </div>
                             ) : (
-                              <div className="border-t bg-muted/30 px-2 py-1 text-[9px] text-muted-foreground sticky bottom-0">Click a staff member to select, then confirm.</div>
+                              <div className="border-t bg-muted/30 px-2 py-1 text-[9px] text-muted-foreground sticky bottom-0">Click an Executive to select, then confirm.</div>
                             )}
                           </div>
                         )}
@@ -4209,7 +4211,7 @@ function ExpandedRowContent({
               </Button>
               {delegateOpen && (
                 <div className="absolute left-0 top-full mt-1 z-50 w-56 border rounded-md bg-white shadow-lg p-1.5">
-                  <div className="text-[10px] text-muted-foreground px-1 pb-1 border-b mb-0.5">Select an Executive to assign this transaction to:</div>
+                  <div className="text-[10px] text-muted-foreground px-1 pb-1 border-b mb-0.5">Select an Executive:</div>
                   {executives.map(s => (
                     <button key={s.id} onClick={()=>{
                       setConfirmDelegate(s.name);
@@ -4220,17 +4222,20 @@ function ExpandedRowContent({
                   ))}
                   {confirmDelegate && (
                     <div className="border-t mt-1 pt-1.5 space-y-1.5">
-                      <div className="text-[10px] text-muted-foreground px-1">Confirm assignment to <strong className="text-foreground">{confirmDelegate}</strong>?</div>
+                      <div className="text-[10px] text-muted-foreground px-1">Confirm delegate to <strong className="text-foreground">{confirmDelegate}</strong>?</div>
                       <Button size="sm" className="text-[11px] h-7 w-full bg-blue-600 hover:bg-blue-700 text-white" onClick={()=>{
                         onDelegate(confirmDelegate);
                         setDelegateOpen(false);
                         setConfirmDelegate(null);
                       }}>
                         <svg className="w-3 h-3 mr-1" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>
-                        Confirm assign to: {confirmDelegate}
+                        Confirm delegate to: {confirmDelegate}
                       </Button>
                       <Button size="sm" variant="outline" className="text-[11px] h-7 w-full" onClick={()=>setConfirmDelegate(null)}>Cancel</Button>
                     </div>
+                  )}
+                  {!confirmDelegate && (
+                    <div className="border-t mt-1 pt-1 text-[10px] text-muted-foreground">Click an Executive to select, then confirm.</div>
                   )}
                 </div>
               )}
@@ -4271,7 +4276,7 @@ function ExpandedRowContent({
             </div>
           )}
           {!delegateInfo?.delegatedTo && (
-            <p className="text-[10px] text-muted-foreground">Delegate this transaction to an Executive so they see it in their VERIFY/RESOLVE tab. When PII fields are withheld, the Executive sees masked donor details only.</p>
+            <p className="text-[10px] text-muted-foreground">Select an Executive to delegate this transaction to — they will see it in their VERIFY/RESOLVE tab. When PII fields are withheld, the Executive sees masked donor details only.</p>
           )}
         </div>
       )}

@@ -1136,8 +1136,8 @@ export function WFContribution() {
                     Monthly" (per user spec). Below that, a "Show/Hide Zakat
                     Calculator" link reveals the full income-based Zakat
                     calculator (sections A–I per JAWHAR / MAIPk formula). */}
-                <Card className="border-2 border-emerald-200"><CardHeader className="pb-2"><CardTitle className="text-sm flex items-center gap-2"><span className="w-6 h-6 rounded-full bg-emerald-600 text-white flex items-center justify-center text-[10px] font-bold">2</span>{isZakatMode ? 'Amount' : 'Amount &amp; Frequency'}</CardTitle></CardHeader>
-                  <CardContent className="space-y-4">
+                <Card className="border-dashed border-emerald-200"><CardHeader className="pb-2"><CardTitle className="text-xs flex items-center gap-1.5"><span className="w-5 h-5 rounded-full bg-emerald-600 text-white flex items-center justify-center text-[9px] font-bold">2</span>{isZakatMode ? 'Amount' : 'Amount &amp; Frequency'}</CardTitle></CardHeader>
+                  <CardContent className="space-y-3">
                     {/* §Non-Zakat: preset quick-pick buttons + custom amount +
                         frequency selector (monthly/quarterly/yearly). */}
                     {!isZakatMode && (
@@ -1196,29 +1196,29 @@ export function WFContribution() {
                         Show/Hide Calculator toggle so the user can collapse
                         the calculator and just enter an amount directly. */}
                     {isZakatMode && (
-                      <div className="space-y-4">
+                      <div className="space-y-3">
                         {/* §Calculator header + Show/Hide toggle (Task 4).
                             Per Task 4 the livestock "coming soon" placeholder
                             has been replaced with the full LivestockCalculator,
                             so the toggle now applies to ALL Zakat sub-types
                             (including livestock). */}
                         {(
-                          <div className="flex items-center justify-between gap-2 pb-2 border-b border-amber-200">
+                          <div className="flex items-center justify-between gap-2 pb-1.5 border-b border-amber-200">
                             <div>
-                              <div className="text-[13px] font-semibold text-amber-900">
+                              <div className="text-[11px] font-semibold text-amber-900">
                                 {ZAKAT_SUB_TYPES.find(s => s.v === zakatSubType)?.l} Calculator
                               </div>
-                              <div className="text-[11px] text-muted-foreground italic">
+                              <div className="text-[10px] text-muted-foreground italic">
                                 {ZAKAT_SUB_TYPES.find(s => s.v === zakatSubType)?.bm}
                               </div>
                             </div>
                             <button
                               type="button"
                               onClick={() => setShowCalculator(s => !s)}
-                              className="flex items-center gap-1.5 px-2.5 h-8 rounded-md border border-amber-300 text-amber-700 hover:bg-amber-50 text-[11px] font-medium flex-shrink-0"
+                              className="flex items-center gap-1.5 px-2 h-6 rounded-md border border-amber-300 text-amber-700 hover:bg-amber-50 text-[10px] font-medium flex-shrink-0"
                               title={showCalculator ? 'Hide the calculator' : 'Show the calculator'}
                             >
-                              <svg className={`w-3.5 h-3.5 transition-transform ${showCalculator ? 'rotate-180' : ''}`} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><polyline points="6 9 12 15 18 9" /></svg>
+                              <svg className={`w-3 h-3 transition-transform ${showCalculator ? 'rotate-180' : ''}`} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><polyline points="6 9 12 15 18 9" /></svg>
                               {showCalculator ? 'Hide Calculator' : 'Show Calculator'}
                             </button>
                           </div>
@@ -1296,7 +1296,7 @@ export function WFContribution() {
                             focus/blur behaviour (plain digits while
                             focused, formatted on blur) is consistent. */}
                         <div>
-                          <Label className="text-[10px] text-muted-foreground block mb-1.5">
+                          <Label className="text-[10px] text-muted-foreground block mb-1">
                             {zakatSubType === 'earnings'
                               ? 'Amount (MYR) — from Zakat Earnings calculator'
                               : zakatSubType === 'gold-silver'
@@ -1306,40 +1306,40 @@ export function WFContribution() {
                                   : `Enter your ${ZAKAT_SUB_TYPES.find(s => s.v === zakatSubType)?.l ?? 'Zakat'} amount`}
                           </Label>
                           <div className="relative">
-                            <span className="absolute left-3 top-2.5 text-sm font-semibold text-muted-foreground pointer-events-none">MYR</span>
+                            <span className="absolute left-2.5 top-2 text-[11px] font-semibold text-muted-foreground pointer-events-none">MYR</span>
                             <MoneyTextField
                               value={amount}
                               onChange={v => setAmount(v)}
                               showZero
-                              className="h-9 text-sm font-semibold pl-12 text-right"
+                              className="h-8 text-[12px] font-semibold pl-11 text-right"
                               placeholder="0.00"
                             />
                           </div>
                           {zakatSubType !== 'earnings' && zakatSubType !== 'gold-silver' && zakatSubType !== 'savings' && (
-                            <p className="text-[11px] text-muted-foreground mt-1 italic">
+                            <p className="text-[10px] text-muted-foreground mt-0.5 italic">
                               Zakat rate is 2.5% of the eligible amount. Enter the Zakat amount payable for the {ZAKAT_SUB_TYPES.find(s => s.v === zakatSubType)?.l} type.
                             </p>
                           )}
                         </div>
 
                         <div>
-                          <Label className="text-[10px] text-muted-foreground mb-1.5 block">Frequency</Label>
-                          <div className="grid grid-cols-2 gap-2">
+                          <Label className="text-[10px] text-muted-foreground mb-1 block">Frequency</Label>
+                          <div className="grid grid-cols-2 gap-1.5">
                             <button
                               onClick={() => setFrequency('one-off')}
-                              className={`px-3 py-2 rounded-md text-[10px] border-2 transition-colors ${frequency === 'one-off' ? 'bg-amber-500 text-white border-amber-500 font-semibold' : 'border-amber-300 text-amber-700 hover:bg-amber-50'}`}
+                              className={`px-2.5 py-1.5 rounded-md text-[10px] border transition-colors ${frequency === 'one-off' ? 'bg-amber-500 text-white border-amber-500 font-semibold' : 'border-amber-300 text-amber-700 hover:bg-amber-50'}`}
                             >
                               Once-Off
                             </button>
                             <button
                               onClick={() => setFrequency('monthly')}
-                              className={`px-3 py-2 rounded-md text-[10px] border-2 transition-colors ${frequency === 'monthly' ? 'bg-amber-500 text-white border-amber-500 font-semibold' : 'border-amber-300 text-amber-700 hover:bg-amber-50'}`}
+                              className={`px-2.5 py-1.5 rounded-md text-[10px] border transition-colors ${frequency === 'monthly' ? 'bg-amber-500 text-white border-amber-500 font-semibold' : 'border-amber-300 text-amber-700 hover:bg-amber-50'}`}
                             >
                               Continuous Monthly
                             </button>
                           </div>
                           {frequency === 'monthly' && (
-                            <p className="text-[9px] text-muted-foreground mt-1.5 italic">Your Zakat will be deducted monthly until you cancel. You can adjust or cancel at any time.</p>
+                            <p className="text-[9px] text-muted-foreground mt-1 italic">Your Zakat will be deducted monthly until you cancel. You can adjust or cancel at any time.</p>
                           )}
                         </div>
                       </div>
@@ -2738,9 +2738,9 @@ function MoneyInput({ label, value, onChange, hint, placeholder }: {
   placeholder?: string;
 }) {
   return (
-    <div className="flex items-center justify-between gap-4 py-1.5">
+    <div className="flex items-center justify-between gap-3 py-0.5">
       <div className="text-left flex-1 min-w-0">
-        <Label className="text-[12px] text-muted-foreground block">{label}</Label>
+        <Label className="text-[11px] text-muted-foreground block">{label}</Label>
         {/* §Threshold helper text — shown as small text ABOVE the
             readonly/result value (per the restructure spec —
             "threshold text should appear as small text ABOVE the
@@ -2749,12 +2749,12 @@ function MoneyInput({ label, value, onChange, hint, placeholder }: {
             user sees the cap/threshold context alongside the input. */}
         {hint && <p className="text-[10px] text-muted-foreground mt-0.5">{hint}</p>}
       </div>
-      <div className="relative w-44 flex-shrink-0">
-        <span className="absolute left-3 top-2.5 text-[12px] font-semibold text-muted-foreground pointer-events-none">RM</span>
+      <div className="relative w-40 flex-shrink-0">
+        <span className="absolute left-2.5 top-1.5 text-[11px] font-semibold text-muted-foreground pointer-events-none">RM</span>
         <MoneyTextField
           value={value}
           onChange={onChange}
-          className="h-9 text-[12px] font-medium pl-10 text-right"
+          className="h-7 text-[11px] font-medium pl-8 text-right"
           placeholder={placeholder}
         />
       </div>
@@ -2778,9 +2778,9 @@ function CountInput({ label, value, onChange, min = 0, max, suffix, hint }: {
   hint?: string;
 }) {
   return (
-    <div className="flex items-center justify-between gap-4 py-1.5">
+    <div className="flex items-center justify-between gap-3 py-0.5">
       <div className="text-left flex-1 min-w-0">
-        <Label className="text-[12px] text-muted-foreground block">{label}</Label>
+        <Label className="text-[11px] text-muted-foreground block">{label}</Label>
         {/* §Threshold helper text — small text above the readonly result
             (per the restructure spec). */}
         {hint && <p className="text-[10px] text-muted-foreground mt-0.5">{hint}</p>}
@@ -2797,7 +2797,7 @@ function CountInput({ label, value, onChange, min = 0, max, suffix, hint }: {
             if (max !== undefined) v = Math.min(max, v);
             onChange(isNaN(v) ? 0 : v);
           }}
-          className="h-9 text-[12px] w-20 text-right"
+          className="h-7 text-[11px] w-16 text-right"
         />
         {suffix && <span className="text-[10px] text-muted-foreground">{suffix}</span>}
       </div>
@@ -2822,9 +2822,9 @@ function ResultBox({ label, value, highlight }: {
   //   circles, badges, or pills. Highlight (amber) when the value is
   //   non-zero so the user can scan results at a glance.
   return (
-    <div className={`p-2 border rounded-md flex items-center justify-between gap-2 ${highlight ? 'border-amber-300 bg-amber-50/60' : 'border-muted-foreground/20 bg-muted/10'}`}>
-      <div className="text-[12px] font-medium text-foreground text-left">{label}</div>
-      <div className={`text-[14px] font-bold ${highlight ? 'text-amber-900' : 'text-foreground'}`}>RM {value}</div>
+    <div className={`p-1.5 border rounded-md flex items-center justify-between gap-2 ${highlight ? 'border-amber-300 bg-amber-50/60' : 'border-muted-foreground/20 bg-muted/10'}`}>
+      <div className="text-[11px] font-medium text-foreground text-left">{label}</div>
+      <div className={`text-[12px] font-bold font-mono ${highlight ? 'text-amber-900' : 'text-foreground'}`}>RM {value}</div>
     </div>
   );
 }
@@ -2880,21 +2880,21 @@ function NisabThresholdBadge({ nisab }: { nisab: number }) {
         onClick={() => setShowBreakdown(s => !s)}
         onMouseEnter={() => setShowBreakdown(true)}
         onMouseLeave={() => setShowBreakdown(false)}
-        className="w-full flex items-center justify-between gap-2 p-2.5 border-2 border-amber-400 bg-amber-100/60 rounded-md hover:bg-amber-100 cursor-help"
+        className="w-full flex items-center justify-between gap-2 p-2 border border-amber-400 bg-amber-100/60 rounded-md hover:bg-amber-100 cursor-help"
         title="Click or hover to see the Nisab calculation breakdown"
       >
         <div className="flex items-center gap-2">
-          <span className="w-5 h-5 rounded-full bg-amber-500 text-white flex items-center justify-center text-[9px] font-bold">N</span>
+          <span className="w-4 h-4 rounded-full bg-amber-500 text-white flex items-center justify-center text-[8px] font-bold">N</span>
           <div className="text-left">
-            <div className="text-[8px] text-muted-foreground uppercase tracking-wide">Nisab Threshold</div>
+            <div className="text-[9px] text-muted-foreground uppercase tracking-wide">Nisab Threshold</div>
             <div className="text-[9px] text-amber-900 font-mono">{month} {year}</div>
           </div>
         </div>
-        <div className="text-[14px] font-bold text-amber-900 font-mono">RM {rm(nisab)}</div>
+        <div className="text-[12px] font-bold text-amber-900 font-mono">RM {rm(nisab)}</div>
       </button>
       {showBreakdown && (
-        <div className="absolute left-0 right-0 top-full mt-1 z-50 p-3 border border-amber-300 bg-white rounded-md shadow-lg text-[10px] text-amber-900 leading-relaxed space-y-1.5">
-          <div className="font-bold text-[11px] border-b border-amber-200 pb-1 mb-1">Nisab Calculation Breakdown</div>
+        <div className="absolute left-0 right-0 top-full mt-1 z-50 p-2 border border-amber-300 bg-white rounded-md shadow-lg text-[10px] text-amber-900 leading-relaxed space-y-1">
+          <div className="font-bold text-[10px] border-b border-amber-200 pb-1 mb-1">Nisab Calculation Breakdown</div>
           <div className="flex items-center justify-between gap-2">
             <span className="text-muted-foreground">Total Gold Price:</span>
             <span className="font-mono font-bold">RM {rm(total)}</span>
@@ -2907,11 +2907,11 @@ function NisabThresholdBadge({ nisab }: { nisab: number }) {
             <span className="text-muted-foreground">÷ {tradingDays} (Trading Days):</span>
             <span className="font-mono">÷ {tradingDays}</span>
           </div>
-          <div className="border-t border-amber-200 pt-1.5 flex items-center justify-between gap-2">
+          <div className="border-t border-amber-200 pt-1 flex items-center justify-between gap-2">
             <span className="font-bold">= Nisab Threshold:</span>
-            <span className="font-mono font-bold text-[12px]">RM {rm(nisab)}</span>
+            <span className="font-mono font-bold text-[11px]">RM {rm(nisab)}</span>
           </div>
-          <p className="text-[9px] text-muted-foreground italic pt-1">
+          <p className="text-[9px] text-muted-foreground italic pt-0.5">
             Nisab = (Total Gold Price × 85g) ÷ {tradingDays} Trading Days. Same threshold applies to all Zakat types.
           </p>
         </div>
@@ -2928,12 +2928,12 @@ function NisabThresholdBadge({ nisab }: { nisab: number }) {
 function NisabStatus({ amount, nisab }: { amount: number; nisab: number }) {
   const wajib = amount >= nisab && amount > 0;
   return (
-    <div className={`p-2.5 rounded-md border-2 text-[11px] leading-relaxed ${wajib ? 'border-emerald-300 bg-emerald-50/50 text-emerald-900' : 'border-red-300 bg-red-50/40 text-red-900'}`}>
-      <div className="flex items-center gap-2">
-        <span className={`w-5 h-5 rounded-full flex items-center justify-center text-[11px] font-bold ${wajib ? 'bg-emerald-600 text-white' : 'bg-red-500 text-white'}`}>{wajib ? 'Z' : '!'}</span>
+    <div className={`p-1.5 rounded-md border text-[10px] leading-relaxed ${wajib ? 'border-emerald-300 bg-emerald-50/50 text-emerald-900' : 'border-red-300 bg-red-50/40 text-red-900'}`}>
+      <div className="flex items-center gap-1.5">
+        <span className={`w-4 h-4 rounded-full flex items-center justify-center text-[10px] font-bold ${wajib ? 'bg-emerald-600 text-white' : 'bg-red-500 text-white'}`}>{wajib ? 'Z' : '!'}</span>
         <strong>{wajib ? 'Zakat Obligatory' : 'Zakat Not Obligatory'}</strong>
       </div>
-      <p className="mt-1">
+      <p className="mt-0.5">
         {wajib
           ? <>Your total <strong>RM {rm(amount)}</strong> meets or exceeds the Nisab threshold of <strong>RM {rm(nisab)}</strong>. Zakat is obligatory at 2.5% of the eligible amount.</>
           : <>Your total <strong>RM {rm(amount)}</strong> is below the Nisab threshold of <strong>RM {rm(nisab)}</strong>. Zakat is not obligatory at this time.</>}
@@ -2951,9 +2951,9 @@ function NisabStatus({ amount, nisab }: { amount: number; nisab: number }) {
 /* ============================================================ */
 function AmilContact({ heading = 'For clarity or guidance on your Zakat calculation, contact our Amil or Zakat representative:' }: { heading?: string }) {
   return (
-    <div className="p-3 bg-amber-50 border border-amber-200 rounded-md text-[11px] text-amber-900 leading-relaxed">
-      <div className="font-semibold mb-1.5">{heading}</div>
-      <div className="space-y-1">
+    <div className="p-2 bg-amber-50 border border-amber-200 rounded-md text-[10px] text-amber-900 leading-relaxed">
+      <div className="font-semibold mb-1">{heading}</div>
+      <div className="space-y-0.5">
         <div className="flex items-center gap-1.5">
           <svg className="w-3 h-3 flex-shrink-0 text-amber-700" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z" /></svg>
           <span className="font-mono">+605-368-8000 ext. 8505</span>
@@ -2963,7 +2963,7 @@ function AmilContact({ heading = 'For clarity or guidance on your Zakat calculat
           <a href="mailto:zakat@utp.edu.my" className="text-blue-600 underline">zakat@utp.edu.my</a>
         </div>
       </div>
-      <div className="text-[10px] text-muted-foreground italic mt-1.5">Office hours: Monday - Friday, 8:30 AM - 5:00 PM (MYT).</div>
+      <div className="text-[9px] text-muted-foreground italic mt-1">Office hours: Monday - Friday, 8:30 AM - 5:00 PM (MYT).</div>
     </div>
   );
 }
@@ -3047,20 +3047,20 @@ function PendapatanCalculator({
   };
 
   return (
-    <div className="mt-2 border-2 border-amber-300 bg-amber-50/30 rounded-lg p-4 space-y-3">
+    <div className="mt-1.5 border border-amber-300 bg-amber-50/30 rounded-md p-2.5 space-y-2">
       {/* Title */}
       <div className="flex items-start justify-between gap-2">
         <div>
-          <h5 className="text-[13px] font-bold text-amber-900">Income Zakat Calculation (Had Kifayah Method)</h5>
-          <p className="text-[11px] text-muted-foreground italic mt-1">JAWHAR / MAIPk formula - calculate your annual and monthly Zakat Pendapatan.</p>
+          <h5 className="text-[11px] font-bold text-amber-900">Income Zakat Calculation (Had Kifayah Method)</h5>
+          <p className="text-[10px] text-muted-foreground italic mt-0.5">JAWHAR / MAIPk formula - calculate your annual and monthly Zakat Pendapatan.</p>
         </div>
         <button
           onClick={resetInputs}
           title="Reset all fields to 0 (fixed amounts preserved)"
           aria-label="Reset calculator fields"
-          className="flex items-center gap-1.5 px-2.5 h-8 rounded-md border border-amber-300 text-amber-700 hover:bg-amber-100 text-[11px] font-medium flex-shrink-0"
+          className="flex items-center gap-1.5 px-2 h-6 rounded-md border border-amber-300 text-amber-700 hover:bg-amber-100 text-[10px] font-medium flex-shrink-0"
         >
-          <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+          <svg className="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
             <polyline points="23 4 23 10 17 10" />
             <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10" />
           </svg>
@@ -3074,8 +3074,8 @@ function PendapatanCalculator({
       <NisabThresholdBadge nisab={nisab} />
 
       {/* §A - Income from All Sources (plain text heading, no circles). */}
-      <div className="space-y-2">
-        <div className="text-[13px] font-bold text-amber-800 border-b border-amber-300 pb-1">A. Income from All Sources (Annual)</div>
+      <div className="space-y-1">
+        <div className="text-[11px] font-bold text-amber-800 border-b border-amber-300 pb-0.5">A. Income from All Sources (Annual)</div>
         <MoneyInput label="Basic Salary" value={gaji} onChange={setGaji} placeholder="0.00" />
         <MoneyInput label="Allowance" value={elaun} onChange={setElaun} placeholder="0.00" />
         <MoneyInput label="Commission" value={komisyen} onChange={setKomisyen} placeholder="0.00" />
@@ -3085,61 +3085,60 @@ function PendapatanCalculator({
       </div>
 
       {/* §B - Less Allowed Expenses (plain text heading). */}
-      <div className="space-y-2">
-        <div className="text-[13px] font-bold text-amber-800 border-b border-amber-300 pb-1">B. Less Allowed Expenses</div>
+      <div className="space-y-1">
+        <div className="text-[11px] font-bold text-amber-800 border-b border-amber-300 pb-0.5">B. Less Allowed Expenses</div>
         {/* B.1 Self - fixed at DIRI_MAX. Plain row style, no border/box. */}
-        <div className="flex items-center justify-between gap-4 py-1.5">
-          <Label className="text-[12px] text-muted-foreground text-left flex-1 min-w-0">1. Self (fixed cap — RM {rm(DEDUCTIONS.DIRI_MAX)}/year)</Label>
-          <span className="text-[14px] font-bold text-amber-900 w-32 text-right">RM {rm(B_self)}</span>
+        <div className="flex items-center justify-between gap-3 py-0.5">
+          <Label className="text-[11px] text-muted-foreground text-left flex-1 min-w-0">1. Self (fixed cap — RM {rm(DEDUCTIONS.DIRI_MAX)}/year)</Label>
+          <span className="text-[12px] font-bold font-mono text-amber-900 w-32 text-right">RM {rm(B_self)}</span>
         </div>
-        {/* B.2 Wife - count-based × ISTRI_PER_HEAD. Threshold text ABOVE the
-            readonly result (per the restructure spec). */}
-        <div className="space-y-1.5 py-1.5">
-          <div className="flex items-center justify-between gap-4">
-            <Label className="text-[12px] text-muted-foreground text-left flex-1 min-w-0">2. Wife</Label>
-            <Input type="number" min={0} max={DEDUCTIONS.ISTRI_MAX_COUNT} step={1} value={isteriCount} onChange={e => setIsteriCount(Math.min(DEDUCTIONS.ISTRI_MAX_COUNT, Math.max(0, Math.floor(Number(e.target.value)))))} className="h-9 text-[12px] w-20 text-right" />
-          </div>
-          <div className="flex flex-col items-end gap-0.5">
-            <p className="text-[10px] text-muted-foreground">Max 4 × RM 5,000</p>
-            <span className="text-[14px] font-bold text-amber-900">RM {rm(B_isteri)}</span>
-          </div>
-        </div>
-        {/* B.3a Dependent children below 18. */}
-        <div className="space-y-1.5 py-1.5">
-          <div className="flex items-center justify-between gap-4">
-            <Label className="text-[12px] text-muted-foreground text-left flex-1 min-w-0">3a. Dependent Children (below 18)</Label>
-            <Input type="number" min={0} step={1} value={anakBawahCount} onChange={e => setAnakBawahCount(Math.max(0, Math.floor(Number(e.target.value))))} className="h-9 text-[12px] w-20 text-right" />
-          </div>
-          <div className="flex flex-col items-end gap-0.5">
-            <p className="text-[10px] text-muted-foreground">RM 2,300 per child</p>
-            <span className="text-[14px] font-bold text-amber-900">RM {rm(B_anakBawah)}</span>
+        {/* B.2 Wife - count-based × ISTRI_PER_HEAD. Compact single-row
+            layout: label + inline footnote on the LEFT; read-only sum in
+            FRONT OF (left of) the stepper input on the RIGHT — saves the
+            second stacked row that the previous version used. */}
+        <div className="flex items-center justify-between gap-3 py-0.5">
+          <Label className="text-[11px] text-muted-foreground text-left flex-1 min-w-0">
+            2. Wife <span className="text-[9px] text-muted-foreground/80 italic ml-1">(Max 4 × RM 5,000)</span>
+          </Label>
+          <div className="flex items-center gap-2 flex-shrink-0">
+            <span className="text-[12px] font-bold font-mono text-amber-900 min-w-[88px] text-right">RM {rm(B_isteri)}</span>
+            <Input type="number" min={0} max={DEDUCTIONS.ISTRI_MAX_COUNT} step={1} value={isteriCount} onChange={e => setIsteriCount(Math.min(DEDUCTIONS.ISTRI_MAX_COUNT, Math.max(0, Math.floor(Number(e.target.value)))))} className="h-7 text-[11px] w-16 text-right" />
           </div>
         </div>
-        {/* B.3b Children in higher education. */}
-        <div className="space-y-1.5 py-1.5">
-          <div className="flex items-center justify-between gap-4">
-            <Label className="text-[12px] text-muted-foreground text-left flex-1 min-w-0">3b. Children in Higher Education (IPT)</Label>
-            <Input type="number" min={0} step={1} value={anakIPTCount} onChange={e => setAnakIPTCount(Math.max(0, Math.floor(Number(e.target.value))))} className="h-9 text-[12px] w-20 text-right" />
+        {/* B.3a Dependent children below 18 — compact single-row layout. */}
+        <div className="flex items-center justify-between gap-3 py-0.5">
+          <Label className="text-[11px] text-muted-foreground text-left flex-1 min-w-0">
+            3a. Dependent Children (below 18) <span className="text-[9px] text-muted-foreground/80 italic ml-1">(RM 2,300 per child)</span>
+          </Label>
+          <div className="flex items-center gap-2 flex-shrink-0">
+            <span className="text-[12px] font-bold font-mono text-amber-900 min-w-[88px] text-right">RM {rm(B_anakBawah)}</span>
+            <Input type="number" min={0} step={1} value={anakBawahCount} onChange={e => setAnakBawahCount(Math.max(0, Math.floor(Number(e.target.value))))} className="h-7 text-[11px] w-16 text-right" />
           </div>
-          <div className="flex flex-col items-end gap-0.5">
-            <p className="text-[10px] text-muted-foreground">RM 2,800 per child</p>
-            <span className="text-[14px] font-bold text-amber-900">RM {rm(B_anakIPT)}</span>
+        </div>
+        {/* B.3b Children in higher education — compact single-row layout. */}
+        <div className="flex items-center justify-between gap-3 py-0.5">
+          <Label className="text-[11px] text-muted-foreground text-left flex-1 min-w-0">
+            3b. Children in Higher Education (IPT) <span className="text-[9px] text-muted-foreground/80 italic ml-1">(RM 2,800 per child)</span>
+          </Label>
+          <div className="flex items-center gap-2 flex-shrink-0">
+            <span className="text-[12px] font-bold font-mono text-amber-900 min-w-[88px] text-right">RM {rm(B_anakIPT)}</span>
+            <Input type="number" min={0} step={1} value={anakIPTCount} onChange={e => setAnakIPTCount(Math.max(0, Math.floor(Number(e.target.value))))} className="h-7 text-[11px] w-16 text-right" />
           </div>
         </div>
         {/* B.4 Contribution to parents */}
         <MoneyInput label={`4. Contribution to Parents (cap RM ${rm(DEDUCTIONS.IBU_BAPA_MAX)})`} value={ibuBapa} onChange={v => setIbuBapa(Math.min(v, DEDUCTIONS.IBU_BAPA_MAX))} placeholder="0.00" />
         {/* B.5a Basic medical expenses */}
         <MoneyInput label={`5a. Basic Medical Expenses (cap RM ${rm(DEDUCTIONS.RAWATAN_ASAS)})`} value={rawatanAsas} onChange={v => setRawatanAsas(Math.min(v, DEDUCTIONS.RAWATAN_ASAS))} placeholder="0.00" />
-        {/* B.5b Chronic illness - count × RAWATAN_KRONIK. Threshold text ABOVE
-            the readonly result. */}
-        <div className="space-y-1.5 py-1.5">
-          <div className="flex items-center justify-between gap-4">
-            <Label className="text-[12px] text-muted-foreground text-left flex-1 min-w-0">5b. Chronic Illness Dependents</Label>
-            <Input type="number" min={0} step={1} value={rawatanKronikCount} onChange={e => setRawatanKronikCount(Math.max(0, Math.floor(Number(e.target.value))))} className="h-9 text-[12px] w-20 text-right" />
-          </div>
-          <div className="flex flex-col items-end gap-0.5">
-            <p className="text-[10px] text-muted-foreground">RM 2,400 per person</p>
-            <span className="text-[14px] font-bold text-amber-900">RM {rm(B_rawatanKronik)}</span>
+        {/* B.5b Chronic illness - count × RAWATAN_KRONIK. Compact
+            single-row layout: label + inline footnote on the LEFT;
+            read-only sum in FRONT OF (left of) the stepper input. */}
+        <div className="flex items-center justify-between gap-3 py-0.5">
+          <Label className="text-[11px] text-muted-foreground text-left flex-1 min-w-0">
+            5b. Chronic Illness Dependents <span className="text-[9px] text-muted-foreground/80 italic ml-1">(RM 2,400 per person)</span>
+          </Label>
+          <div className="flex items-center gap-2 flex-shrink-0">
+            <span className="text-[12px] font-bold font-mono text-amber-900 min-w-[88px] text-right">RM {rm(B_rawatanKronik)}</span>
+            <Input type="number" min={0} step={1} value={rawatanKronikCount} onChange={e => setRawatanKronikCount(Math.max(0, Math.floor(Number(e.target.value))))} className="h-7 text-[11px] w-16 text-right" />
           </div>
         </div>
         {/* B.6 EPF / LTAT */}
@@ -3152,8 +3151,8 @@ function PendapatanCalculator({
       {/* §Results grid - net income, annual zakat, monthly zakat. All
           read-only auto-calculated fields are plain result rows with the
           label on the left and value on the right (no circles/badges). */}
-      <div className="space-y-2 mt-3">
-        <div className="text-[13px] font-bold text-amber-800 border-b border-amber-300 pb-1">Results</div>
+      <div className="space-y-1 mt-1.5">
+        <div className="text-[11px] font-bold text-amber-800 border-b border-amber-300 pb-0.5">Results</div>
         <ResultBox label="C. Net Income (A - B)" value={rm(C_net)} />
         <ResultBox label="D. Nisab Threshold" value={rm(nisab)} />
         <ResultBox label="E. Eligible Zakat Income" value={rm(E_eligible)} highlight={E_eligible > 0} />
@@ -3164,20 +3163,20 @@ function PendapatanCalculator({
 
       {/* §Apply buttons - only enabled when annual zakat > 0 */}
       {annualZakat > 0 && (
-        <div className="flex flex-col sm:flex-row gap-2 pt-2 border-t border-amber-300">
-          <Button variant="outline" size="sm" className="text-[11px] h-8 flex-1 border-amber-300 text-amber-700 hover:bg-amber-50" onClick={() => onApplyAmount(Number(monthlyZakat.toFixed(2)))}>
+        <div className="flex flex-col sm:flex-row gap-1.5 pt-1.5 border-t border-amber-300">
+          <Button variant="outline" size="sm" className="text-[10px] h-7 flex-1 border-amber-300 text-amber-700 hover:bg-amber-50" onClick={() => onApplyAmount(Number(monthlyZakat.toFixed(2)))}>
             Apply Monthly Amount - RM {rm(monthlyZakat)}
           </Button>
-          <Button variant="outline" size="sm" className="text-[11px] h-8 flex-1 border-amber-300 text-amber-700 hover:bg-amber-50" onClick={() => onApplyAmount(Number(annualZakat.toFixed(2)))}>
+          <Button variant="outline" size="sm" className="text-[10px] h-7 flex-1 border-amber-300 text-amber-700 hover:bg-amber-50" onClick={() => onApplyAmount(Number(annualZakat.toFixed(2)))}>
             Apply Annual Amount - RM {rm(annualZakat)}
           </Button>
         </div>
       )}
 
       {/* §NOTES - translated to English */}
-      <div className="p-3 bg-amber-50 border border-amber-200 rounded-md space-y-1.5">
-        <div className="text-[12px] font-bold text-amber-900 mb-1">NOTES</div>
-        <ol className="text-[11px] text-amber-900 leading-relaxed list-decimal pl-4 space-y-1">
+      <div className="p-2 bg-amber-50 border border-amber-200 rounded-md space-y-1">
+        <div className="text-[10px] font-bold text-amber-900 mb-0.5">NOTES</div>
+        <ol className="text-[10px] text-amber-900 leading-relaxed list-decimal pl-3.5 space-y-0.5">
           <li>The self deduction takes into account a minimum monthly income of RM 900.00 based on the expenditure for the basic needs of an individual.</li>
           <li>Dependent children are allowed a deduction of RM {rm(DEDUCTIONS.ANAK_BAWAH_18)} per person per year, including children who are not yet working, while children still studying at higher-education institutions (IPT) are allowed a deduction of RM {rm(DEDUCTIONS.ANAK_IPT)} per year.</li>
           <li>Deduction is only allowed if there is a contribution to parents, and is limited to RM {rm(DEDUCTIONS.IBU_BAPA_MAX)} per year.</li>
@@ -3218,32 +3217,32 @@ function SimpananCalculator({ nisab, onApplyAmount }: {
   const zakat = total >= nisab ? zakatOf(total) : 0;
 
   return (
-    <div className="mt-2 border-2 border-amber-300 bg-amber-50/30 rounded-lg p-4 space-y-3">
+    <div className="mt-1.5 border border-amber-300 bg-amber-50/30 rounded-md p-2.5 space-y-2">
       <div>
-        <h5 className="text-[13px] font-bold text-amber-900">Savings Zakat Calculator</h5>
-        <p className="text-[11px] text-muted-foreground italic mt-1">Enter your lowest bank balances for the year. Click "+ Add another row" to add more banks.</p>
+        <h5 className="text-[11px] font-bold text-amber-900">Savings Zakat Calculator</h5>
+        <p className="text-[10px] text-muted-foreground italic mt-0.5">Enter your lowest bank balances for the year. Click "+ Add another row" to add more banks.</p>
       </div>
 
       {/* §Nisab Threshold — read-only, same value across ALL Zakat calculators. */}
       <NisabThresholdBadge nisab={nisab} />
 
-      <div className="space-y-3">
-        <div className="text-[13px] font-bold text-amber-800 border-b border-amber-300 pb-1">Bank Balances (lowest for the year)</div>
+      <div className="space-y-1.5">
+        <div className="text-[11px] font-bold text-amber-800 border-b border-amber-300 pb-0.5">Bank Balances (lowest for the year)</div>
         {rows.map((r, i) => (
-          <div key={i} className="flex items-center gap-2 p-2.5 border border-amber-200 rounded-md bg-white">
-            <span className="text-[11px] text-muted-foreground font-mono w-6 text-center flex-shrink-0">{i + 1}.</span>
+          <div key={i} className="flex items-center gap-1.5 p-1.5 border border-amber-200 rounded-md bg-white">
+            <span className="text-[10px] text-muted-foreground font-mono w-5 text-center flex-shrink-0">{i + 1}.</span>
             <div className="flex-1 min-w-0">
-              <Label className="text-[12px] text-muted-foreground">Bank Name</Label>
-              <Input value={r.name} onChange={e => updateRow(i, { name: e.target.value })} className="h-9 text-[12px] mt-0.5" placeholder="e.g. Maybank, CIMB, RHB..." />
+              <Label className="text-[10px] text-muted-foreground">Bank Name</Label>
+              <Input value={r.name} onChange={e => updateRow(i, { name: e.target.value })} className="h-7 text-[11px] mt-0.5" placeholder="e.g. Maybank, CIMB, RHB..." />
             </div>
-            <div className="w-44 flex-shrink-0">
-              <Label className="text-[12px] text-muted-foreground">Lowest Balance</Label>
+            <div className="w-36 flex-shrink-0">
+              <Label className="text-[10px] text-muted-foreground">Lowest Balance</Label>
               <div className="relative mt-0.5">
-                <span className="absolute left-3 top-2.5 text-[12px] font-semibold text-muted-foreground pointer-events-none">RM</span>
+                <span className="absolute left-2.5 top-1.5 text-[11px] font-semibold text-muted-foreground pointer-events-none">RM</span>
                 <MoneyTextField
                   value={r.baki}
                   onChange={v => updateRow(i, { baki: v })}
-                  className="h-9 text-[12px] font-medium pl-9 text-right"
+                  className="h-7 text-[11px] font-medium pl-8 text-right"
                   placeholder="0.00"
                 />
               </div>
@@ -3254,28 +3253,28 @@ function SimpananCalculator({ nisab, onApplyAmount }: {
               disabled={rows.length === 1}
               title={rows.length === 1 ? 'Cannot remove the last row' : 'Remove this row'}
               aria-label="Remove this row"
-              className="w-7 h-7 flex items-center justify-center rounded-md border border-red-300 text-red-600 hover:bg-red-50 disabled:opacity-30 disabled:cursor-not-allowed flex-shrink-0 mt-3"
+              className="w-6 h-6 flex items-center justify-center rounded-md border border-red-300 text-red-600 hover:bg-red-50 disabled:opacity-30 disabled:cursor-not-allowed flex-shrink-0 mt-2.5"
             >
-              <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" /></svg>
+              <svg className="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" /></svg>
             </button>
           </div>
         ))}
         <button
           type="button"
           onClick={addRow}
-          className="w-full flex items-center justify-center gap-1.5 py-2 border-2 border-dashed border-amber-300 rounded-md text-[11px] font-medium text-amber-700 hover:bg-amber-50"
+          className="w-full flex items-center justify-center gap-1.5 py-1.5 border border-dashed border-amber-300 rounded-md text-[10px] font-medium text-amber-700 hover:bg-amber-50"
         >
-          <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" /></svg>
+          <svg className="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" /></svg>
           Add another row
         </button>
       </div>
-      <div className="space-y-2 mt-3">
+      <div className="space-y-1 mt-1.5">
         <ResultBox label="Total Savings" value={rm(total)} highlight={total > 0} />
         <ResultBox label="Zakat (2.5%)" value={rm(zakat)} highlight={zakat > 0} />
       </div>
       <NisabStatus amount={total} nisab={nisab} />
       {zakat > 0 && (
-        <Button variant="outline" size="sm" className="text-[11px] h-8 w-full border-amber-300 text-amber-700 hover:bg-amber-50" onClick={() => onApplyAmount(Number(zakat.toFixed(2)))}>
+        <Button variant="outline" size="sm" className="text-[10px] h-7 w-full border-amber-300 text-amber-700 hover:bg-amber-50" onClick={() => onApplyAmount(Number(zakat.toFixed(2)))}>
           Apply Zakat Amount - RM {rm(zakat)}
         </Button>
       )}
@@ -3478,21 +3477,21 @@ function PerniagaanCalculator({ nisab, onApplyAmount }: {
   const zakat = net >= nisab ? zakatOf(net) : 0;
 
   return (
-    <div className="mt-2 border-2 border-amber-300 bg-amber-50/30 rounded-lg p-4 space-y-3">
+    <div className="mt-1.5 border border-amber-300 bg-amber-50/30 rounded-md p-2.5 space-y-2">
       <div className="flex items-start justify-between gap-2">
         <div>
-          <h5 className="text-[13px] font-bold text-amber-900">Business Zakat Calculator</h5>
-          <p className="text-[11px] text-muted-foreground italic mt-1">Net working capital = Total Assets - Total Deductions.</p>
+          <h5 className="text-[11px] font-bold text-amber-900">Business Zakat Calculator</h5>
+          <p className="text-[10px] text-muted-foreground italic mt-0.5">Net working capital = Total Assets - Total Deductions.</p>
         </div>
         {/* §View Definitions button — opens the modal with the 15 BM-to-English
             translated definitions (each with sub-points a, b, c, d). */}
         <button
           type="button"
           onClick={() => setShowDefinitions(true)}
-          className="flex items-center gap-1.5 px-2.5 h-8 rounded-md border border-amber-300 text-amber-700 hover:bg-amber-100 text-[11px] font-medium flex-shrink-0"
+          className="flex items-center gap-1.5 px-2 h-6 rounded-md border border-amber-300 text-amber-700 hover:bg-amber-100 text-[10px] font-medium flex-shrink-0"
           title="View definitions for each Business Zakat line item"
         >
-          <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" /><polyline points="14 2 14 8 20 8" /><line x1="9" y1="13" x2="15" y2="13" /><line x1="9" y1="17" x2="15" y2="17" /></svg>
+          <svg className="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" /><polyline points="14 2 14 8 20 8" /><line x1="9" y1="13" x2="15" y2="13" /><line x1="9" y1="17" x2="15" y2="17" /></svg>
           View Definitions
         </button>
       </div>
@@ -3500,8 +3499,8 @@ function PerniagaanCalculator({ nisab, onApplyAmount }: {
       {/* §Nisab Threshold — read-only, same value across ALL Zakat calculators. */}
       <NisabThresholdBadge nisab={nisab} />
 
-      <div className="space-y-2">
-        <div className="text-[13px] font-bold text-amber-800 border-b border-amber-300 pb-1">A. Assets</div>
+      <div className="space-y-1">
+        <div className="text-[11px] font-bold text-amber-800 border-b border-amber-300 pb-0.5">A. Assets</div>
         <MoneyInput label="1. Stock / Inventory" value={asetStok} onChange={setAsetStok} placeholder="0.00" />
         <MoneyInput label="2. Cash at Bank" value={asetTunaiBank} onChange={setAsetTunaiBank} placeholder="0.00" />
         <MoneyInput label="3. Cash on Hand" value={asetTunaiTangan} onChange={setAsetTunaiTangan} placeholder="0.00" />
@@ -3510,8 +3509,8 @@ function PerniagaanCalculator({ nisab, onApplyAmount }: {
         <MoneyInput label="6. Fixed Assets Purchased" value={asetDibeli} onChange={setAsetDibeli} placeholder="0.00" />
         <ResultBox label="Total Assets (A)" value={rm(totalAset)} highlight={totalAset > 0} />
       </div>
-      <div className="space-y-2">
-        <div className="text-[13px] font-bold text-amber-800 border-b border-amber-300 pb-1">B. Deductions</div>
+      <div className="space-y-1">
+        <div className="text-[11px] font-bold text-amber-800 border-b border-amber-300 pb-0.5">B. Deductions</div>
         <MoneyInput label="1. Operating Payables" value={tolHutangOperasi} onChange={setTolHutangOperasi} placeholder="0.00" />
         <MoneyInput label="2. Bad Debts" value={tolHutangLapuk} onChange={setTolHutangLapuk} placeholder="0.00" />
         <MoneyInput label="3. Supplier Payables" value={tolHutangPembekal} onChange={setTolHutangPembekal} placeholder="0.00" />
@@ -3526,14 +3525,14 @@ function PerniagaanCalculator({ nisab, onApplyAmount }: {
         <MoneyInput label="12. Promotion" value={tolPromosi} onChange={setTolPromosi} placeholder="0.00" />
         <ResultBox label="Total Deductions (B)" value={rm(totalTolakan)} highlight={totalTolakan > 0} />
       </div>
-      <div className="space-y-2 mt-3">
+      <div className="space-y-1 mt-1.5">
         <ResultBox label="Net (A - B)" value={rm(net)} highlight={net > 0} />
         <ResultBox label="Nisab Threshold" value={rm(nisab)} />
         <ResultBox label="Zakat (2.5%)" value={rm(zakat)} highlight={zakat > 0} />
       </div>
       <NisabStatus amount={net} nisab={nisab} />
       {zakat > 0 && (
-        <Button variant="outline" size="sm" className="text-[11px] h-8 w-full border-amber-300 text-amber-700 hover:bg-amber-50" onClick={() => onApplyAmount(Number(zakat.toFixed(2)))}>
+        <Button variant="outline" size="sm" className="text-[10px] h-7 w-full border-amber-300 text-amber-700 hover:bg-amber-50" onClick={() => onApplyAmount(Number(zakat.toFixed(2)))}>
           Apply Zakat Amount - RM {rm(zakat)}
         </Button>
       )}
@@ -3613,20 +3612,20 @@ function KwspCalculator({ onApplyAmount, nisab }: {
   const [showNotes, setShowNotes] = useState(false);
   const zakat = zakatOf(num(jumlahKeluar));
   return (
-    <div className="mt-2 border-2 border-amber-300 bg-amber-50/30 rounded-lg p-4 space-y-3">
+    <div className="mt-1.5 border border-amber-300 bg-amber-50/30 rounded-md p-2.5 space-y-2">
       <div className="flex items-start justify-between gap-2">
         <div>
-          <h5 className="text-[13px] font-bold text-amber-900">EPF (KWSP) Zakat Calculator</h5>
-          <p className="text-[11px] text-muted-foreground italic mt-1">Enter the total eligible EPF withdrawal amount. Zakat = 2.5% of that amount.</p>
+          <h5 className="text-[11px] font-bold text-amber-900">EPF (KWSP) Zakat Calculator</h5>
+          <p className="text-[10px] text-muted-foreground italic mt-0.5">Enter the total eligible EPF withdrawal amount. Zakat = 2.5% of that amount.</p>
         </div>
         {/* §View Notes button — opens the modal with the 2 EPF Zakat notes. */}
         <button
           type="button"
           onClick={() => setShowNotes(true)}
-          className="flex items-center gap-1.5 px-2.5 h-8 rounded-md border border-amber-300 text-amber-700 hover:bg-amber-100 text-[11px] font-medium flex-shrink-0"
+          className="flex items-center gap-1.5 px-2 h-6 rounded-md border border-amber-300 text-amber-700 hover:bg-amber-100 text-[10px] font-medium flex-shrink-0"
           title="View notes on when to consider EPF savings for Zakat"
         >
-          <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" /><polyline points="14 2 14 8 20 8" /><line x1="9" y1="13" x2="15" y2="13" /><line x1="9" y1="17" x2="15" y2="17" /></svg>
+          <svg className="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" /><polyline points="14 2 14 8 20 8" /><line x1="9" y1="13" x2="15" y2="13" /><line x1="9" y1="17" x2="15" y2="17" /></svg>
           View Notes
         </button>
       </div>
@@ -3638,16 +3637,16 @@ function KwspCalculator({ onApplyAmount, nisab }: {
       <NisabThresholdBadge nisab={nisab} />
 
       <MoneyInput label="Total Eligible EPF Withdrawal (RM)" value={jumlahKeluar} onChange={setJumlahKeluar} placeholder="0.00" />
-      <div className="space-y-2 mt-3">
+      <div className="space-y-1 mt-1.5">
         <ResultBox label="Eligible Withdrawal" value={rm(num(jumlahKeluar))} highlight={jumlahKeluar > 0} />
         <ResultBox label="Zakat (2.5%)" value={rm(zakat)} highlight={zakat > 0} />
       </div>
       {zakat > 0 && (
-        <Button variant="outline" size="sm" className="text-[11px] h-8 w-full border-amber-300 text-amber-700 hover:bg-amber-50" onClick={() => onApplyAmount(Number(zakat.toFixed(2)))}>
+        <Button variant="outline" size="sm" className="text-[10px] h-7 w-full border-amber-300 text-amber-700 hover:bg-amber-50" onClick={() => onApplyAmount(Number(zakat.toFixed(2)))}>
           Apply Zakat Amount - RM {rm(zakat)}
         </Button>
       )}
-      <div className="p-3 bg-amber-50 border border-amber-200 rounded-md text-[11px] text-amber-900 leading-relaxed">
+      <div className="p-2 bg-amber-50 border border-amber-200 rounded-md text-[10px] text-amber-900 leading-relaxed">
         <strong>EPF Zakat note.</strong> Zakat on EPF is payable when savings are withdrawn (either in full or in eligible tranches). The 2.5% rate applies to the eligible withdrawn amount, regardless of the Nisab threshold for other Zakat types.
       </div>
       <AmilContact />
@@ -3681,35 +3680,35 @@ function SahamCalculator({ nisab, onApplyAmount }: {
   const zakat = total >= nisab ? zakatOf(total) : 0;
 
   return (
-    <div className="mt-2 border-2 border-amber-300 bg-amber-50/30 rounded-lg p-4 space-y-3">
+    <div className="mt-1.5 border border-amber-300 bg-amber-50/30 rounded-md p-2.5 space-y-2">
       <div>
-        <h5 className="text-[13px] font-bold text-amber-900">Share Zakat Calculator</h5>
-        <p className="text-[11px] text-muted-foreground italic mt-1">List your listed shares. Value auto-calculated as units × current price. Click "+ Add another row" to add more shares.</p>
+        <h5 className="text-[11px] font-bold text-amber-900">Share Zakat Calculator</h5>
+        <p className="text-[10px] text-muted-foreground italic mt-0.5">List your listed shares. Value auto-calculated as units × current price. Click "+ Add another row" to add more shares.</p>
       </div>
 
       {/* §Nisab Threshold — read-only, same value across ALL Zakat calculators. */}
       <NisabThresholdBadge nisab={nisab} />
 
-      <div className="space-y-3">
-        <div className="text-[13px] font-bold text-amber-800 border-b border-amber-300 pb-1">Shareholdings</div>
+      <div className="space-y-1.5">
+        <div className="text-[11px] font-bold text-amber-800 border-b border-amber-300 pb-0.5">Shareholdings</div>
         {rows.map((r, i) => (
-          <div key={i} className="flex items-center gap-2 p-2.5 border border-amber-200 rounded-md bg-white">
-            <span className="text-[11px] text-muted-foreground font-mono w-6 text-center flex-shrink-0">{i + 1}.</span>
+          <div key={i} className="flex items-center gap-1.5 p-1.5 border border-amber-200 rounded-md bg-white">
+            <span className="text-[10px] text-muted-foreground font-mono w-5 text-center flex-shrink-0">{i + 1}.</span>
             <div className="flex-1 min-w-0">
-              <Label className="text-[12px] text-muted-foreground">Share Name</Label>
-              <Input value={r.name} onChange={e => updateRow(i, { name: e.target.value })} className="h-9 text-[12px] mt-0.5" placeholder="e.g. PETRONAS Chemicals" />
+              <Label className="text-[10px] text-muted-foreground">Share Name</Label>
+              <Input value={r.name} onChange={e => updateRow(i, { name: e.target.value })} className="h-7 text-[11px] mt-0.5" placeholder="e.g. PETRONAS Chemicals" />
+            </div>
+            <div className="w-20 flex-shrink-0">
+              <Label className="text-[10px] text-muted-foreground">Units</Label>
+              <Input type="number" min={0} step="1" value={r.units} onChange={e => updateRow(i, { units: Math.max(0, Number(e.target.value)) })} className="h-7 text-[11px] mt-0.5 text-right" />
             </div>
             <div className="w-24 flex-shrink-0">
-              <Label className="text-[12px] text-muted-foreground">Units</Label>
-              <Input type="number" min={0} step="1" value={r.units} onChange={e => updateRow(i, { units: Math.max(0, Number(e.target.value)) })} className="h-9 text-[12px] mt-0.5 text-right" />
+              <Label className="text-[10px] text-muted-foreground">Price (RM)</Label>
+              <MoneyTextField value={r.price} onChange={v => updateRow(i, { price: v })} className="h-7 text-[11px] mt-0.5 text-right" placeholder="0.00" />
             </div>
             <div className="w-28 flex-shrink-0">
-              <Label className="text-[12px] text-muted-foreground">Price (RM)</Label>
-              <MoneyTextField value={r.price} onChange={v => updateRow(i, { price: v })} className="h-9 text-[12px] mt-0.5 text-right" placeholder="0.00" />
-            </div>
-            <div className="w-32 flex-shrink-0">
-              <Label className="text-[12px] text-muted-foreground">Value (RM)</Label>
-              <div className="h-9 mt-0.5 px-2 flex items-center justify-end text-[14px] font-bold text-amber-900 border border-amber-200 rounded-md bg-amber-50/40">{rm(values[i])}</div>
+              <Label className="text-[10px] text-muted-foreground">Value (RM)</Label>
+              <div className="h-7 mt-0.5 px-2 flex items-center justify-end text-[12px] font-bold font-mono text-amber-900 border border-amber-200 rounded-md bg-amber-50/40">{rm(values[i])}</div>
             </div>
             <button
               type="button"
@@ -3717,28 +3716,28 @@ function SahamCalculator({ nisab, onApplyAmount }: {
               disabled={rows.length === 1}
               title={rows.length === 1 ? 'Cannot remove the last row' : 'Remove this row'}
               aria-label="Remove this row"
-              className="w-7 h-7 flex items-center justify-center rounded-md border border-red-300 text-red-600 hover:bg-red-50 disabled:opacity-30 disabled:cursor-not-allowed flex-shrink-0 mt-3"
+              className="w-6 h-6 flex items-center justify-center rounded-md border border-red-300 text-red-600 hover:bg-red-50 disabled:opacity-30 disabled:cursor-not-allowed flex-shrink-0 mt-2.5"
             >
-              <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" /></svg>
+              <svg className="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" /></svg>
             </button>
           </div>
         ))}
         <button
           type="button"
           onClick={addRow}
-          className="w-full flex items-center justify-center gap-1.5 py-2 border-2 border-dashed border-amber-300 rounded-md text-[11px] font-medium text-amber-700 hover:bg-amber-50"
+          className="w-full flex items-center justify-center gap-1.5 py-1.5 border border-dashed border-amber-300 rounded-md text-[10px] font-medium text-amber-700 hover:bg-amber-50"
         >
-          <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" /></svg>
+          <svg className="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" /></svg>
           Add another row
         </button>
       </div>
-      <div className="space-y-2 mt-3">
+      <div className="space-y-1 mt-1.5">
         <ResultBox label="Total Share Value" value={rm(total)} highlight={total > 0} />
         <ResultBox label="Zakat (2.5%)" value={rm(zakat)} highlight={zakat > 0} />
       </div>
       <NisabStatus amount={total} nisab={nisab} />
       {zakat > 0 && (
-        <Button variant="outline" size="sm" className="text-[11px] h-8 w-full border-amber-300 text-amber-700 hover:bg-amber-50" onClick={() => onApplyAmount(Number(zakat.toFixed(2)))}>
+        <Button variant="outline" size="sm" className="text-[10px] h-7 w-full border-amber-300 text-amber-700 hover:bg-amber-50" onClick={() => onApplyAmount(Number(zakat.toFixed(2)))}>
           Apply Zakat Amount - RM {rm(zakat)}
         </Button>
       )}
@@ -3817,17 +3816,17 @@ function EmasPerakCalculator({
     setter: Dispatch<SetStateAction<{ name: string; berat: number }[]>>,
     label: string
   ) => (
-    <div className="space-y-2">
+    <div className="space-y-1.5">
       {rows.map((r, i) => (
-        <div key={i} className="flex items-center gap-2 p-2.5 border border-amber-200 rounded-md bg-white">
-          <span className="text-[11px] text-muted-foreground font-mono w-6 text-center flex-shrink-0">{i + 1}.</span>
+        <div key={i} className="flex items-center gap-1.5 p-1.5 border border-amber-200 rounded-md bg-white">
+          <span className="text-[10px] text-muted-foreground font-mono w-5 text-center flex-shrink-0">{i + 1}.</span>
           <div className="flex-1 min-w-0">
-            <Label className="text-[12px] text-muted-foreground">{label} Description</Label>
-            <Input value={r.name} onChange={e => updateRow(setter, i, { name: e.target.value })} className="h-9 text-[12px] mt-0.5" placeholder={`e.g. Ring, Bracelet, Necklace...`} />
+            <Label className="text-[10px] text-muted-foreground">{label} Description</Label>
+            <Input value={r.name} onChange={e => updateRow(setter, i, { name: e.target.value })} className="h-7 text-[11px] mt-0.5" placeholder={`e.g. Ring, Bracelet, Necklace...`} />
           </div>
-          <div className="w-36 flex-shrink-0">
-            <Label className="text-[12px] text-muted-foreground">Weight (g)</Label>
-            <Input type="number" min={0} step="0.001" value={r.berat} onChange={e => updateRow(setter, i, { berat: Math.max(0, Number(e.target.value)) })} className="h-9 text-[12px] mt-0.5 text-right" />
+          <div className="w-32 flex-shrink-0">
+            <Label className="text-[10px] text-muted-foreground">Weight (g)</Label>
+            <Input type="number" min={0} step="0.001" value={r.berat} onChange={e => updateRow(setter, i, { berat: Math.max(0, Number(e.target.value)) })} className="h-7 text-[11px] mt-0.5 text-right" />
           </div>
           <button
             type="button"
@@ -3835,33 +3834,33 @@ function EmasPerakCalculator({
             disabled={rows.length === 1}
             title={rows.length === 1 ? 'Cannot remove the last row' : 'Remove this row'}
             aria-label="Remove this row"
-            className="w-7 h-7 flex items-center justify-center rounded-md border border-red-300 text-red-600 hover:bg-red-50 disabled:opacity-30 disabled:cursor-not-allowed flex-shrink-0 mt-3"
+            className="w-6 h-6 flex items-center justify-center rounded-md border border-red-300 text-red-600 hover:bg-red-50 disabled:opacity-30 disabled:cursor-not-allowed flex-shrink-0 mt-2.5"
           >
-            <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" /></svg>
+            <svg className="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" /></svg>
           </button>
         </div>
       ))}
       <button
         type="button"
         onClick={() => addRow(setter, { name: '', berat: 0 })}
-        className="w-full flex items-center justify-center gap-1.5 py-2 border-2 border-dashed border-amber-300 rounded-md text-[11px] font-medium text-amber-700 hover:bg-amber-50"
+        className="w-full flex items-center justify-center gap-1.5 py-1.5 border border-dashed border-amber-300 rounded-md text-[10px] font-medium text-amber-700 hover:bg-amber-50"
       >
-        <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" /></svg>
+        <svg className="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" /></svg>
         Add another row
       </button>
     </div>
   );
 
   return (
-    <div className="mt-2 border-2 border-amber-300 bg-amber-50/30 rounded-lg p-4 space-y-3">
+    <div className="mt-1.5 border border-amber-300 bg-amber-50/30 rounded-md p-2.5 space-y-2">
       <div>
-        <h5 className="text-[13px] font-bold text-amber-900">Gold &amp; Silver Zakat Calculator</h5>
-        <p className="text-[11px] text-muted-foreground italic mt-1">The gold price below sets the Nisab threshold for ALL Zakat calculators (Pendapatan, Simpanan, Perniagaan, Saham). Saturday and Sunday rates are NA - only 21 business days are used for the JAWHAR monthly average.</p>
+        <h5 className="text-[11px] font-bold text-amber-900">Gold &amp; Silver Zakat Calculator</h5>
+        <p className="text-[10px] text-muted-foreground italic mt-0.5">The gold price below sets the Nisab threshold for ALL Zakat calculators (Pendapatan, Simpanan, Perniagaan, Saham). Saturday and Sunday rates are NA - only 21 business days are used for the JAWHAR monthly average.</p>
         {/* §Pure gold weight note — per the restructure spec. Reminds the
             donor to exclude non-gold components (metals, stones, finishing)
             when entering the weight for each gold item. */}
-        <div className="mt-2 p-2.5 border border-amber-300 bg-amber-50/60 rounded-md text-[11px] text-amber-900 leading-relaxed flex items-start gap-2">
-          <svg className="w-3.5 h-3.5 flex-shrink-0 mt-0.5 text-amber-600" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="10" /><line x1="12" y1="8" x2="12" y2="12" /><line x1="12" y1="16" x2="12.01" y2="16" /></svg>
+        <div className="mt-1 p-1.5 border border-amber-300 bg-amber-50/60 rounded-md text-[10px] text-amber-900 leading-relaxed flex items-start gap-1.5">
+          <svg className="w-3 h-3 flex-shrink-0 mt-0.5 text-amber-600" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="10" /><line x1="12" y1="8" x2="12" y2="12" /><line x1="12" y1="16" x2="12.01" y2="16" /></svg>
           <span><strong>Important:</strong> Enter the weight of <strong>pure gold only</strong>. Do not include the weight of other metals, gemstones, or decorative finishing.</span>
         </div>
       </div>
@@ -3873,61 +3872,61 @@ function EmasPerakCalculator({
           drives the nisab for ALL calculators. Kept editable per the
           existing Task 5 design so the donor can override the JAWHAR
           monthly average if needed. */}
-      <div className="flex items-center justify-between gap-4 py-1.5">
-        <Label className="text-[12px] text-muted-foreground text-left flex-1 min-w-0">Gold Price per Gram (editable — drives Nisab for all calculators)</Label>
-        <div className="relative w-44 flex-shrink-0">
-          <span className="absolute left-3 top-2.5 text-[12px] font-semibold text-muted-foreground pointer-events-none">RM</span>
+      <div className="flex items-center justify-between gap-3 py-0.5">
+        <Label className="text-[11px] text-muted-foreground text-left flex-1 min-w-0">Gold Price per Gram (editable — drives Nisab for all calculators)</Label>
+        <div className="relative w-40 flex-shrink-0">
+          <span className="absolute left-2.5 top-1.5 text-[11px] font-semibold text-muted-foreground pointer-events-none">RM</span>
           <MoneyTextField
             value={goldPrice}
             onChange={onGoldPriceChange}
-            className="h-9 text-[12px] font-semibold pl-10 text-right border-amber-400 focus:border-amber-500"
+            className="h-7 text-[11px] font-semibold pl-8 text-right border-amber-400 focus:border-amber-500"
             placeholder="0.00"
           />
         </div>
       </div>
 
       {/* §A. Gold worn (dipakai) - uruf 500g, zakat on excess */}
-      <div className="space-y-2">
-        <div className="text-[13px] font-bold text-amber-800 border-b border-amber-300 pb-1">A. Gold Worn (Uruf {URUF_EMAS_DIPAKAI}g — Zakat on excess)</div>
+      <div className="space-y-1">
+        <div className="text-[11px] font-bold text-amber-800 border-b border-amber-300 pb-0.5">A. Gold Worn (Uruf {URUF_EMAS_DIPAKAI}g — Zakat on excess)</div>
         {renderRowList(emasDipakaiRows, setEmasDipakaiRows, 'Gold Worn Item')}
         <ResultBox label={`Total weight (excess over ${URUF_EMAS_DIPAKAI}g)`} value={`${rm(emasDipakaiBerat)} g  →  ${rm(emasDipakaiExcess)} g`} />
         <ResultBox label="Zakat (2.5% × excess × price)" value={rm(emasDipakaiZakat)} highlight={emasDipakaiZakat > 0} />
         {emasDipakaiBerat > 0 && emasDipakaiBerat <= URUF_EMAS_DIPAKAI && (
-          <p className="text-[11px] text-amber-700 italic">Total weight is at or below the uruf threshold ({URUF_EMAS_DIPAKAI}g). No Zakat on worn gold.</p>
+          <p className="text-[10px] text-amber-700 italic">Total weight is at or below the uruf threshold ({URUF_EMAS_DIPAKAI}g). No Zakat on worn gold.</p>
         )}
       </div>
 
       {/* §B. Gold stored (disimpan) - uruf 85g, zakat on FULL value */}
-      <div className="space-y-2">
-        <div className="text-[13px] font-bold text-amber-800 border-b border-amber-300 pb-1">B. Gold Stored (Uruf {GOLD_NISAB_GRAMS}g — Zakat on full value if &gt;= nisab)</div>
+      <div className="space-y-1">
+        <div className="text-[11px] font-bold text-amber-800 border-b border-amber-300 pb-0.5">B. Gold Stored (Uruf {GOLD_NISAB_GRAMS}g — Zakat on full value if &gt;= nisab)</div>
         {renderRowList(emasDisimpanRows, setEmasDisimpanRows, 'Gold Stored Item')}
         <ResultBox label={`Total weight (eligible if &gt;= ${GOLD_NISAB_GRAMS}g)`} value={`${rm(emasDisimpanBerat)} g  →  ${rm(emasDisimpanEligible)} g`} />
         <ResultBox label="Zakat (2.5% × weight × price)" value={rm(emasDisimpanZakat)} highlight={emasDisimpanZakat > 0} />
         {emasDisimpanBerat > 0 && emasDisimpanBerat < GOLD_NISAB_GRAMS && (
-          <p className="text-[11px] text-red-700 italic">Stored gold weight is below the Nisab threshold ({GOLD_NISAB_GRAMS}g). No Zakat on stored gold.</p>
+          <p className="text-[10px] text-red-700 italic">Stored gold weight is below the Nisab threshold ({GOLD_NISAB_GRAMS}g). No Zakat on stored gold.</p>
         )}
       </div>
 
       {/* §C. Silver - uruf 595g, zakat on excess */}
-      <div className="space-y-2">
-        <div className="text-[13px] font-bold text-amber-800 border-b border-amber-300 pb-1">C. Silver (Uruf {URUF_PERAK}g — Zakat on excess)</div>
+      <div className="space-y-1">
+        <div className="text-[11px] font-bold text-amber-800 border-b border-amber-300 pb-0.5">C. Silver (Uruf {URUF_PERAK}g — Zakat on excess)</div>
         {renderRowList(perakRows, setPerakRows, 'Silver Item')}
         <ResultBox label={`Total weight (excess over ${URUF_PERAK}g)`} value={`${rm(perakBerat)} g  →  ${rm(perakExcess)} g`} />
         <ResultBox label="Zakat (2.5% × excess × price)" value={rm(perakZakat)} highlight={perakZakat > 0} />
         {perakBerat > 0 && perakBerat <= URUF_PERAK && (
-          <p className="text-[11px] text-amber-700 italic">Silver weight is at or below the uruf threshold ({URUF_PERAK}g). No Zakat on silver.</p>
+          <p className="text-[10px] text-amber-700 italic">Silver weight is at or below the uruf threshold ({URUF_PERAK}g). No Zakat on silver.</p>
         )}
       </div>
 
-      <div className="space-y-2 mt-3">
+      <div className="space-y-1 mt-1.5">
         <ResultBox label="Total Gold & Silver Zakat" value={rm(totalZakat)} highlight={totalZakat > 0} />
-        <div className="p-2.5 border border-amber-200 rounded-md bg-amber-50/40 text-[11px] text-amber-900 leading-relaxed">
+        <div className="p-1.5 border border-amber-200 rounded-md bg-amber-50/40 text-[10px] text-amber-900 leading-relaxed">
           <strong>Nisab for Gold/Silver Zakat</strong> is calculated per-type (gold worn &gt;= 500g uruf, gold stored &gt;= 85g nisab, silver &gt;= 595g uruf). The shared Nisab threshold of RM {rm(nisab)} applies to other Zakat types (Savings, Business, Shares, EPF, Earnings).
         </div>
       </div>
 
       {totalZakat > 0 && (
-        <Button variant="outline" size="sm" className="text-[11px] h-8 w-full border-amber-300 text-amber-700 hover:bg-amber-50" onClick={() => onApplyAmount(Number(totalZakat.toFixed(2)))}>
+        <Button variant="outline" size="sm" className="text-[10px] h-7 w-full border-amber-300 text-amber-700 hover:bg-amber-50" onClick={() => onApplyAmount(Number(totalZakat.toFixed(2)))}>
           Apply Zakat Amount - RM {rm(totalZakat)}
         </Button>
       )}
@@ -3987,10 +3986,10 @@ function FitrahCalculator({ nisab, onApplyAmount }: {
   ];
 
   return (
-    <div className="mt-2 border-2 border-amber-300 bg-amber-50/30 rounded-lg p-4 space-y-3">
+    <div className="mt-1.5 border border-amber-300 bg-amber-50/30 rounded-md p-2.5 space-y-2">
       <div>
-        <h5 className="text-[13px] font-bold text-amber-900">Zakat Fitrah Calculator</h5>
-        <p className="text-[11px] text-muted-foreground italic mt-1">Calculate your Zakat Fitrah based on the number of people and the rate set by MAIS (State Religious Council).</p>
+        <h5 className="text-[11px] font-bold text-amber-900">Zakat Fitrah Calculator</h5>
+        <p className="text-[10px] text-muted-foreground italic mt-0.5">Calculate your Zakat Fitrah based on the number of people and the rate set by MAIS (State Religious Council).</p>
       </div>
 
       {/* §Nisab Threshold — read-only, shown at the top of every Zakat
@@ -4000,18 +3999,18 @@ function FitrahCalculator({ nisab, onApplyAmount }: {
       <NisabThresholdBadge nisab={nisab} />
 
       {/* §Number of people — count-based input with +/- buttons. */}
-      <div className="flex items-center justify-between gap-4 py-1.5">
-        <Label className="text-[12px] text-muted-foreground text-left flex-1 min-w-0">Number of people (yourself + dependents)</Label>
-        <div className="flex items-center gap-2 flex-shrink-0">
+      <div className="flex items-center justify-between gap-3 py-0.5">
+        <Label className="text-[11px] text-muted-foreground text-left flex-1 min-w-0">Number of people (yourself + dependents)</Label>
+        <div className="flex items-center gap-1.5 flex-shrink-0">
           <button
             type="button"
             onClick={() => setPeopleCount(c => Math.max(1, c - 1))}
             disabled={peopleCount <= 1}
             title="Decrease"
             aria-label="Decrease number of people"
-            className="w-8 h-9 flex items-center justify-center rounded-md border border-amber-300 text-amber-700 hover:bg-amber-50 disabled:opacity-30 disabled:cursor-not-allowed"
+            className="w-7 h-7 flex items-center justify-center rounded-md border border-amber-300 text-amber-700 hover:bg-amber-50 disabled:opacity-30 disabled:cursor-not-allowed"
           >
-            <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><line x1="5" y1="12" x2="19" y2="12" /></svg>
+            <svg className="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><line x1="5" y1="12" x2="19" y2="12" /></svg>
           </button>
           <Input
             type="number"
@@ -4019,52 +4018,52 @@ function FitrahCalculator({ nisab, onApplyAmount }: {
             step={1}
             value={peopleCount}
             onChange={e => setPeopleCount(Math.max(1, Math.floor(Number(e.target.value)) || 1))}
-            className="h-9 text-[12px] w-16 text-right"
+            className="h-7 text-[11px] w-14 text-right"
           />
           <button
             type="button"
             onClick={() => setPeopleCount(c => c + 1)}
             title="Increase"
             aria-label="Increase number of people"
-            className="w-8 h-9 flex items-center justify-center rounded-md border border-amber-300 text-amber-700 hover:bg-amber-50"
+            className="w-7 h-7 flex items-center justify-center rounded-md border border-amber-300 text-amber-700 hover:bg-amber-50"
           >
-            <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" /></svg>
+            <svg className="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" /></svg>
           </button>
         </div>
       </div>
 
       {/* §Rate tier — radio buttons for the 3 MAIS rates. */}
-      <div className="space-y-2">
-        <div className="text-[13px] font-bold text-amber-800 border-b border-amber-300 pb-1">Fitrah Rate (per person)</div>
+      <div className="space-y-1">
+        <div className="text-[11px] font-bold text-amber-800 border-b border-amber-300 pb-0.5">Fitrah Rate (per person)</div>
         {rateTiers.map(t => (
           <label
             key={t.v}
-            className={`flex items-center justify-between gap-4 p-2.5 border-2 rounded-md cursor-pointer transition-all ${rateTier === t.v ? 'border-amber-500 bg-amber-50/60' : 'border-muted-foreground/20 hover:bg-muted/30'}`}
+            className={`flex items-center justify-between gap-3 p-1.5 border rounded-md cursor-pointer transition-all ${rateTier === t.v ? 'border-amber-500 bg-amber-50/60' : 'border-muted-foreground/20 hover:bg-muted/30'}`}
             onClick={() => setRateTier(t.v)}
           >
-            <div className="flex items-center gap-2 flex-1 min-w-0">
-              <input type="radio" checked={rateTier === t.v} onChange={() => setRateTier(t.v)} className="w-3.5 h-3.5 accent-amber-600 flex-shrink-0" />
+            <div className="flex items-center gap-1.5 flex-1 min-w-0">
+              <input type="radio" checked={rateTier === t.v} onChange={() => setRateTier(t.v)} className="w-3 h-3 accent-amber-600 flex-shrink-0" />
               <div className="text-left">
-                <div className="text-[12px] font-semibold text-foreground">{t.l}</div>
-                <div className="text-[11px] text-muted-foreground italic">{t.d}</div>
+                <div className="text-[11px] font-semibold text-foreground">{t.l}</div>
+                <div className="text-[10px] text-muted-foreground italic">{t.d}</div>
               </div>
             </div>
-            <div className="text-[13px] font-mono font-bold text-amber-900 flex-shrink-0">RM {t.r.toFixed(2)}</div>
+            <div className="text-[11px] font-mono font-bold text-amber-900 flex-shrink-0">RM {t.r.toFixed(2)}</div>
           </label>
         ))}
       </div>
 
-      <div className="space-y-2">
+      <div className="space-y-1">
         <ResultBox label={`People × Rate (${peopleCount} × RM ${selectedRate.toFixed(2)})`} value={rm(total)} highlight={total > 0} />
       </div>
 
       {total > 0 && (
-        <Button variant="outline" size="sm" className="text-[11px] h-8 w-full border-amber-300 text-amber-700 hover:bg-amber-50" onClick={() => onApplyAmount(Number(total.toFixed(2)))}>
+        <Button variant="outline" size="sm" className="text-[10px] h-7 w-full border-amber-300 text-amber-700 hover:bg-amber-50" onClick={() => onApplyAmount(Number(total.toFixed(2)))}>
           Apply Zakat Amount - RM {rm(total)}
         </Button>
       )}
 
-      <div className="p-3 bg-amber-50 border border-amber-200 rounded-md text-[11px] text-amber-900 leading-relaxed">
+      <div className="p-2 bg-amber-50 border border-amber-200 rounded-md text-[10px] text-amber-900 leading-relaxed">
         <strong>Zakat Fitrah rate is set by the State Religious Council (MAIS).</strong> Rates: <strong>RM {rates.basic.toFixed(2)}</strong> (basic), <strong>RM {rates.moderate.toFixed(2)}</strong> (moderate), <strong>RM {rates.premium.toFixed(2)}</strong> (premium). The rate corresponds to the value of one staple food (e.g. rice) for one person for one day. Zakat Fitrah is obligatory on every Muslim, male or female, young or old, and is payable during Ramadan or before Eid al-Fitr.
       </div>
       <AmilContact heading="For clarity or guidance on your Zakat Fitrah, contact our Amil or Zakat representative:" />
@@ -4151,60 +4150,60 @@ function LivestockCalculator() {
   const [marketValuePerAnimal, setMarketValuePerAnimal] = useState(0);
 
   return (
-    <div className="mt-2 border-2 border-amber-300 bg-amber-50/30 rounded-lg p-4 space-y-3">
+    <div className="mt-1.5 border border-amber-300 bg-amber-50/30 rounded-md p-2.5 space-y-2">
       <div>
-        <h5 className="text-[13px] font-bold text-amber-900">Livestock Zakat Calculator</h5>
-        <p className="text-[11px] text-muted-foreground italic mt-1">Zakat on livestock (Saimah) — goats, cattle, and camels that graze freely for most of the year.</p>
+        <h5 className="text-[11px] font-bold text-amber-900">Livestock Zakat Calculator</h5>
+        <p className="text-[10px] text-muted-foreground italic mt-0.5">Zakat on livestock (Saimah) — goats, cattle, and camels that graze freely for most of the year.</p>
         {/* §Per the restructure spec 8b — note that the cash equivalent
             the donor enters in the amount field below is based on the
             current market day rate for the animal type. */}
-        <div className="mt-2 p-2.5 border border-amber-300 bg-amber-50/60 rounded-md text-[11px] text-amber-900 leading-relaxed flex items-start gap-2">
-          <svg className="w-3.5 h-3.5 flex-shrink-0 mt-0.5 text-amber-600" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="10" /><line x1="12" y1="8" x2="12" y2="12" /><line x1="12" y1="16" x2="12.01" y2="16" /></svg>
+        <div className="mt-1 p-1.5 border border-amber-300 bg-amber-50/60 rounded-md text-[10px] text-amber-900 leading-relaxed flex items-start gap-1.5">
+          <svg className="w-3 h-3 flex-shrink-0 mt-0.5 text-amber-600" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="10" /><line x1="12" y1="8" x2="12" y2="12" /><line x1="12" y1="16" x2="12.01" y2="16" /></svg>
           <span><strong>Note:</strong> Zakat rate is 2.5% of the eligible amount. Enter the Zakat amount payable for the Livestock Zakat type. The amount is based on the animal type. Enter the current market value of the animal(s) due.</span>
         </div>
       </div>
 
       {/* §Tab switcher — Goats / Sheep is the default active tab. */}
-      <div className="grid grid-cols-3 gap-2">
+      <div className="grid grid-cols-3 gap-1.5">
         {tabs.map(t => (
           <button
             key={t.v}
             type="button"
             onClick={() => { setTab(t.v); setResult(null); }}
-            className={`flex flex-col items-center justify-center gap-1 p-2.5 rounded-md border-2 transition-all ${tab === t.v ? 'border-amber-500 bg-amber-100 text-amber-900' : 'border-amber-200 text-amber-700 hover:bg-amber-50'}`}
+            className={`flex flex-col items-center justify-center gap-1 p-1.5 rounded-md border transition-all ${tab === t.v ? 'border-amber-500 bg-amber-100 text-amber-900' : 'border-amber-200 text-amber-700 hover:bg-amber-50'}`}
           >
             {t.icon}
-            <span className="text-[11px] font-semibold">{t.l}</span>
+            <span className="text-[10px] font-semibold">{t.l}</span>
           </button>
         ))}
       </div>
 
       {/* §Number input — large, centered. type="number" per spec. */}
       <div>
-        <Label className="text-[11px] text-muted-foreground block mb-1.5">Number of {animalLabel}</Label>
+        <Label className="text-[10px] text-muted-foreground block mb-1">Number of {animalLabel}</Label>
         <Input
           type="number"
           min={0}
           step={1}
           value={count}
           onChange={e => setCount(e.target.value)}
-          className="h-12 text-[16px] font-semibold text-center"
+          className="h-10 text-[14px] font-semibold text-center"
           placeholder="e.g. 35"
         />
-        <p className="text-[11px] text-muted-foreground italic mt-1.5">Only enter animals that graze freely for most of the year (Saimah). Goats and sheep may be counted together.</p>
+        <p className="text-[10px] text-muted-foreground italic mt-1">Only enter animals that graze freely for most of the year (Saimah). Goats and sheep may be counted together.</p>
       </div>
 
       {/* §Reference market value (editable) — the donor enters the
           current market value of the animal(s) due. Defaults to 0
           (empty, editable) per the restructure spec. */}
       <div>
-        <Label className="text-[11px] text-muted-foreground block mb-1.5">Reference Market Value per Animal (editable)</Label>
+        <Label className="text-[10px] text-muted-foreground block mb-1">Reference Market Value per Animal (editable)</Label>
         <div className="relative">
-          <span className="absolute left-3 top-2.5 text-[12px] font-semibold text-muted-foreground pointer-events-none">RM</span>
+          <span className="absolute left-2.5 top-1.5 text-[11px] font-semibold text-muted-foreground pointer-events-none">RM</span>
           <MoneyTextField
             value={marketValuePerAnimal}
             onChange={setMarketValuePerAnimal}
-            className="h-9 text-[12px] font-medium pl-10 text-right"
+            className="h-7 text-[11px] font-medium pl-8 text-right"
             placeholder="0.00"
           />
         </div>
@@ -4214,7 +4213,7 @@ function LivestockCalculator() {
       <Button
         type="button"
         onClick={calculate}
-        className="w-full h-10 bg-amber-500 hover:bg-amber-600 text-white text-[12px] font-semibold border-amber-500"
+        className="w-full h-9 bg-amber-500 hover:bg-amber-600 text-white text-[11px] font-semibold border-amber-500"
       >
         Calculate Zakat
       </Button>
@@ -4222,39 +4221,39 @@ function LivestockCalculator() {
       {/* §Result panel — plain result row with label on the LEFT and the
           calculated Zakat due value on the RIGHT (no circles/badges). */}
       {result && (
-        <div className={`p-2.5 border-2 rounded-md flex items-center justify-between gap-2 ${result === 'Nothing due' ? 'border-emerald-300 bg-emerald-50/60' : 'border-amber-400 bg-amber-50/80'}`}>
-          <div className="text-[11px] font-medium text-foreground text-left">Zakat Due ({animalLabel})</div>
-          <div className={`text-[13px] font-mono font-bold text-right ${result === 'Nothing due' ? 'text-emerald-900' : 'text-amber-900'}`}>{result}</div>
+        <div className={`p-1.5 border rounded-md flex items-center justify-between gap-2 ${result === 'Nothing due' ? 'border-emerald-300 bg-emerald-50/60' : 'border-amber-400 bg-amber-50/80'}`}>
+          <div className="text-[10px] font-medium text-foreground text-left">Zakat Due ({animalLabel})</div>
+          <div className={`text-[11px] font-mono font-bold text-right ${result === 'Nothing due' ? 'text-emerald-900' : 'text-amber-900'}`}>{result}</div>
         </div>
       )}
 
       {/* §Note per spec — "For higher counts, the calculator result remains accurate." */}
-      <p className="text-[11px] text-muted-foreground italic text-center">For higher counts, the calculator result remains accurate.</p>
+      <p className="text-[10px] text-muted-foreground italic text-center">For higher counts, the calculator result remains accurate.</p>
 
       {/* §Collapsible Nisab reference table — toggle button. */}
       <div>
         <button
           type="button"
           onClick={() => setShowTable(s => !s)}
-          className="w-full flex items-center justify-between gap-2 p-2 border border-amber-200 rounded-md text-[11px] font-medium text-amber-800 hover:bg-amber-50"
+          className="w-full flex items-center justify-between gap-2 p-1.5 border border-amber-200 rounded-md text-[10px] font-medium text-amber-800 hover:bg-amber-50"
         >
           <span>Nisab Reference Table — {animalLabel}</span>
           <svg className={`w-3 h-3 transition-transform ${showTable ? 'rotate-180' : ''}`} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><polyline points="6 9 12 15 18 9" /></svg>
         </button>
         {showTable && (
-          <div className="mt-2 border border-amber-200 rounded-md overflow-hidden">
-            <table className="w-full text-[11px]">
+          <div className="mt-1 border border-amber-200 rounded-md overflow-hidden">
+            <table className="w-full text-[10px]">
               <thead>
                 <tr className="bg-amber-100 text-amber-900">
-                  <th className="text-left p-2 font-semibold">Number of {animalLabel}</th>
-                  <th className="text-left p-2 font-semibold">Zakat Due</th>
+                  <th className="text-left p-1.5 font-semibold">Number of {animalLabel}</th>
+                  <th className="text-left p-1.5 font-semibold">Zakat Due</th>
                 </tr>
               </thead>
               <tbody>
                 {tableRows.map((row, i) => (
                   <tr key={i} className={i % 2 === 0 ? 'bg-white' : 'bg-amber-50/30'}>
-                    <td className="p-2 text-foreground font-medium">{row[0]}</td>
-                    <td className="p-2 text-muted-foreground">{row[1]}</td>
+                    <td className="p-1.5 text-foreground font-medium">{row[0]}</td>
+                    <td className="p-1.5 text-muted-foreground">{row[1]}</td>
                   </tr>
                 ))}
               </tbody>
