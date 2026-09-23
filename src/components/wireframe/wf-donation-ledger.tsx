@@ -3568,21 +3568,11 @@ function LinkEmailSideBySideModal({
                     {/* §"Drag to link" hint + button — only shown when
                         not inline (i.e. in Task Manager modal with a
                         specific transaction). When inline (Fundraising
-                        Mail tab), shows "Open Workflow Manager" instead. */}
-                    {inline ? (
-                      <div className="border rounded-md p-1.5 bg-blue-50/40 border-blue-200 text-[10px] text-blue-800 flex items-center gap-1.5">
-                        <ArrowRightIcon className="w-3 h-3 flex-shrink-0"/>
-                        <span>If this email is relevant to a transaction, open the Workflow Manager to link it:</span>
-                        <button
-                          type="button"
-                          onClick={()=>onOpenEmail(e)}
-                          className="ml-auto text-[10px] px-2 py-0.5 border border-blue-300 bg-blue-600 text-white rounded hover:bg-blue-700 flex-shrink-0"
-                          title="Open Workflow Manager to link this email"
-                        >
-                          Open Workflow Manager →
-                        </button>
-                      </div>
-                    ) : (
+                        Mail tab), this section is removed entirely.
+                        Per user spec: "remove If this email is relevant
+                        to a transaction, open the Workflow Manager to
+                        link it" */}
+                    {!inline && (
                       <div className="border rounded-md p-1.5 bg-blue-50/40 border-blue-200 text-[10px] text-blue-800 flex items-center gap-1.5">
                         <ArrowRightIcon className="w-3 h-3 flex-shrink-0"/>
                         <span>If this email is relevant to {donationId}, drag it to the drop target below — OR click the button:</span>
@@ -3725,12 +3715,13 @@ function LinkEmailSideBySideModal({
             </div>
           </div>
 
-          {/* §Drag-drop target + linked emails list (bottom) — only
-              shown when NOT inline (i.e. in Task Manager modal with a
-              specific transaction). When inline (Fundraising Mail tab),
-              this section is hidden since there's no specific
-              transaction to link to. */}
-          {!inline && (
+          {/* §Drag-drop target + linked emails list (bottom) — shown in
+              both inline (Fundraising Mail) and modal (Task Manager) modes.
+              In inline mode, shows a drag-drop target for dropping external
+              .eml files + upload button. In modal mode, also shows the
+              linked emails list for the current transaction.
+              Per user spec: "add the drag and drop from the email icon
+              modal pop up in the task manager tab." */}
           <div className="flex-shrink-0 max-h-[40%] overflow-y-auto p-2 space-y-2">
             {/* §Drag-drop target */}
             <div
@@ -3741,9 +3732,9 @@ function LinkEmailSideBySideModal({
             >
               <svg className={`w-6 h-6 mx-auto mb-1 ${isDragOver ? 'text-blue-500' : 'text-gray-400'}`} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
               <div className={`text-[10px] font-medium ${isDragOver ? 'text-blue-700' : 'text-muted-foreground'}`}>
-                {isDragOver ? 'Drop here to link →' : 'Drop email here to link'}
+                {isDragOver ? 'Drop here →' : (inline ? 'Drop .eml / .msg file here' : 'Drop email here to link')}
               </div>
-              <div className="text-[9px] text-muted-foreground mt-0.5">Drag from the pool on the left, OR upload a .eml/.msg file.</div>
+              <div className="text-[9px] text-muted-foreground mt-0.5">{inline ? 'Drag an email file from your computer, OR upload below.' : 'Drag from the pool on the left, OR upload a .eml/.msg file.'}</div>
             </div>
 
             {/* §Upload .eml / .msg file button */}
@@ -3758,7 +3749,8 @@ function LinkEmailSideBySideModal({
               </button>
             )}
 
-            {/* §Linked emails list */}
+            {/* §Linked emails list — only shown in modal mode (not inline) */}
+            {!inline && (
             <div className="border-t pt-1.5">
               <div className="text-[9px] font-semibold text-muted-foreground uppercase tracking-wide mb-1">Linked Emails ({linkedEmails.length})</div>
               {linkedEmails.length === 0 ? (
@@ -3795,8 +3787,8 @@ function LinkEmailSideBySideModal({
                 </div>
               )}
             </div>
+            )}
           </div>
-          )}
         </div>
       </div>
     </EmailModal>
