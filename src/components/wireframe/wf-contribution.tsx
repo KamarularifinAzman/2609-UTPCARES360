@@ -1,6 +1,7 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
+import type { Dispatch, SetStateAction, ReactNode } from 'react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -101,6 +102,225 @@ function EitherOrMandatoryBadge({ siblingLabel }: { siblingLabel: string }) {
 
 interface FocalPerson { name: string; position: string; phone: string; email: string; }
 interface Campaign { name: string; progress: number; focal: FocalPerson; }
+
+// §Zakat calculation constants — user-provided config (Task 5). All Zakat
+// calculators (Pendapatan / Simpanan / Perniagaan / KWSP / Saham / EmasPerak)
+// read from these constants so the formula stays consistent across the
+// donor-facing calculators AND the backend presets.
+const GOLD_NISAB_GRAMS = 85;       // Nisab threshold = 85g of gold (per Islam)
+const URUF_EMAS_DIPAKAI = 500;     // Uruf for gold worn (dipakai) — 500g
+const URUF_PERAK = 595;            // Uruf for silver — 595g
+const KADAR_ZAKAT = 0.025;         // Zakat rate = 2.5%
+const DEFAULT_GOLD_PRICE = 533.95;  // Default gold price per gram (RM)
+const DEDUCTIONS = {
+  DIRI_MAX: 10800,             // Self allowance cap (Had Kifayah) per year
+  ISTRI_PER_HEAD: 5000,        // Wife allowance per wife
+  ISTRI_MAX_COUNT: 4,          // Max 4 wives
+  ANAK_BAWAH_18: 2300,         // Child below 18 — RM 2,300 per child
+  ANAK_IPT: 2800,              // Child in higher education (IPT) — RM 2,800
+  IBU_BAPA_MAX: 3000,         // Contribution to parents cap
+  RAWATAN_ASAS: 500,           // Basic medical expenses cap
+  RAWATAN_KRONIK: 2400,        // Chronic illness cap per dependent
+};
+
+// §Number formatting helpers — used by ALL Zakat calculators. `num()` parses
+// a string (with or without commas) into a finite number (returns 0 if NaN).
+// `rm()` formats a number with 2 decimal places, ms-MY grouping (e.g.
+// "1,234.56").
+function num(v: unknown): number {
+  const n = parseFloat(String(v ?? '').replace(/,/g, ''));
+  return Number.isFinite(n) ? n : 0;
+}
+function rm(n: number): string {
+  return (Math.round(n * 100) / 100).toLocaleString('ms-MY', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+}
+// §zakatOf — central 2.5% computation, never negative.
+function zakatOf(base: number): number {
+  return Math.max(0, base) * KADAR_ZAKAT;
+}
+
+// ============================================================
+// Livestock (Saimah) Zakat calculation helpers — per Task 4.
+// These are pure functions: pass in the number of animals
+// (already floored to an integer), get back a human-readable
+// string for the "Zakat Due" result panel.
+// ============================================================
+
+// §Goats / Sheep — nisab table + extension for >400 head.
+//   1–39   → Nothing due
+//   40–120 → 1 goat
+//   121–200 → 2 goats
+//   201–300 → 3 goats
+//   301–400 → 4 goats
+//   Above 400 → +1 goat per 100 (or part thereof) above 400.
+function calcGoatsSheep(n: number): string {
+  if (n < 40) return 'Nothing due';
+  if (n <= 120) return '1 goat';
+  if (n <= 200) return '2 goats';
+  if (n <= 300) return '3 goats';
+  if (n <= 400) return '4 goats';
+  const extra = Math.ceil((n - 400) / 100);
+  return `${4 + extra} goat${4 + extra !== 1 ? 's' : ''}`;
+}
+
+// §Cattle — nisab table + extension for >109 head.
+//   1–29     → Nothing due
+//   30–39    → 1 tabi'  (1-year-old calf)
+//   40–59    → 1 musinn (2-year-old calf)
+//   60–69    → 2 tabi'
+//   70–79    → 1 musinn + 1 tabi'
+//   80–89    → 2 musinn
+//   90–99    → 3 tabi'
+//   100–109  → 3 tabi' + 1 musinn
+//   Above 109 → +1 tabi' per 30 and +1 musinn per 40 above 100.
+function calcCattle(n: number): string {
+  if (n < 30) return 'Nothing due';
+  if (n <= 39) return "1 tabi' (1-year-old calf)";
+  if (n <= 59) return '1 musinn (2-year-old calf)';
+  if (n <= 69) return "2 tabi'";
+  if (n <= 79) return "1 musinn + 1 tabi'";
+  if (n <= 89) return '2 musinn';
+  if (n <= 99) return "3 tabi'";
+  if (n <= 109) return "3 tabi' + 1 musinn";
+  const extra = n - 100;
+  const extraTabi = Math.floor(extra / 30);
+  const extraMusinn = Math.floor(extra / 40);
+  const tabi = 3 + extraTabi;
+  const musinn = 1 + extraMusinn;
+  return `${tabi} tabi' + ${musinn} musinn`;
+}
+
+// §Camels — nisab table + extension for >75 head.
+//   1–4    → Nothing due
+//   5–9    → 1 goat
+//   10–14  → 2 goats
+//   15–19  → 3 goats
+//   20–24  → 4 goats
+//   25–35  → 1 bint makhad (1-year-old she-camel)
+//   36–45  → 1 bint labun  (2-year-old she-camel)
+//   46–60  → 1 hiqqah      (3-year-old she-camel)
+//   61–75  → 1 jadh'ah     (4-year-old she-camel)
+//   Above 75 → pattern continues — 1 jadh'ah + 1 goat per 5
+//   above 75 (capped at 4 per cycle); every 25 above 75 adds
+//   another she-camel.
+function calcCamels(n: number): string {
+  if (n < 5) return 'Nothing due';
+  if (n <= 9) return '1 goat';
+  if (n <= 14) return '2 goats';
+  if (n <= 19) return '3 goats';
+  if (n <= 24) return '4 goats';
+  if (n <= 35) return '1 bint makhad (1-year-old she-camel)';
+  if (n <= 45) return '1 bint labun (2-year-old she-camel)';
+  if (n <= 60) return '1 hiqqah (3-year-old she-camel)';
+  if (n <= 75) return "1 jadh'ah (4-year-old she-camel)";
+  const extra = n - 75;
+  const extraSheCamels = Math.floor(extra / 25);
+  const inCycle = extra % 25;
+  const goats = inCycle > 0 ? Math.min(4, Math.ceil(inCycle / 5)) : 0;
+  const sheCamels = 1 + extraSheCamels;
+  // §Pluralise the parenthetical "she-camel" → "she-camels" when
+  //   more than one is due. The Arabic term "jadh'ah" stays as-is.
+  const sheCamelLabel = `jadh'ah (4-year-old she-camel${sheCamels !== 1 ? 's' : ''})`;
+  if (goats === 0) {
+    return `${sheCamels} ${sheCamelLabel}`;
+  }
+  return `${sheCamels} ${sheCamelLabel} + ${goats} goat${goats !== 1 ? 's' : ''}`;
+}
+
+// §Inline SVG icons for livestock tabs — no emojis (per spec).
+// Each is a clean side-view silhouette of the animal.
+const GOAT_ICON: ReactNode = (
+  <svg viewBox="0 0 32 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" className="w-5 h-4">
+    {/* Body */}
+    <path d="M3 14 Q5 10 11 10 L20 10 Q24 10 25 14 L25 17 L22 17 L22 21 L19 21 L19 17 L9 17 L9 21 L6 21 L6 17 L3 17 Z" />
+    {/* Head */}
+    <path d="M25 14 L29 12 L29 9" />
+    {/* Horns */}
+    <path d="M27 9 Q26 7 24 8" />
+    <path d="M29 9 L31 7" />
+    {/* Tail */}
+    <path d="M3 14 Q1 13 2 11" />
+  </svg>
+);
+const CATTLE_ICON: ReactNode = (
+  <svg viewBox="0 0 32 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" className="w-5 h-4">
+    {/* Body — stockier than goat */}
+    <path d="M3 14 Q5 9 11 9 L20 9 Q24 9 25 14 L25 17 L22 17 L22 21 L19 21 L19 17 L9 17 L9 21 L6 21 L6 17 L3 17 Z" />
+    {/* Head */}
+    <path d="M25 14 L29 12 L29 9" />
+    {/* Long straight horns */}
+    <path d="M27 9 L24 5" />
+    <path d="M29 9 L31 5" />
+    {/* Tail */}
+    <path d="M3 14 Q1 13 2 11" />
+  </svg>
+);
+const CAMEL_ICON: ReactNode = (
+  <svg viewBox="0 0 32 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" className="w-5 h-4">
+    {/* Body with two humps */}
+    <path d="M3 16 Q3 8 8 8 Q12 8 12 14 L14 14 Q14 8 19 8 Q23 8 23 16 L23 17 L21 17 L21 21 L18 21 L18 17 L8 17 L8 21 L5 21 L5 17 L3 17 Z" />
+    {/* Neck and head */}
+    <path d="M23 14 L28 10 L28 6 L30 6" />
+    {/* Tail */}
+    <path d="M3 16 Q1 15 2 13" />
+  </svg>
+);
+
+
+// §Nisab configuration — pushed to sessionStorage by the Contribution
+// Management backend's "Nisab Rate Configuration" section (key:
+// 'contribution_zakat_nisab_config'). The donor-facing Nisab calculator
+// (Gold & Silver Zakat sub-type) reads it on mount so the displayed gold
+// rates + Kadar Nisab reflect the admin's latest config.
+interface NisabConfig {
+  month: string;     // Islamic month name (e.g. "Safar")
+  year: string;      // Islamic year (e.g. "1448H")
+  rates: number[];   // 21 daily gold rates per gram
+  total: number;     // sum of rates
+  lowest: number;
+  highest: number;
+  average: number;   // monthly average = total / trading days
+  tradingDays: number;
+  nisab: number;     // Kadar Nisab = average × 85
+}
+
+// §JAWHAR Safar 1448H sample data — used as the fallback when the backend
+// has not yet pushed a fresh Nisab config. Numbers come directly from the
+// user spec sample. 21 trading days, monthly average 544.65, Kadar Nisab
+// RM 46,294.89 (= 544.65 × 85).
+const DEFAULT_NISAB_CONFIG: NisabConfig = {
+  month: 'Safar',
+  year: '1448H',
+  rates: [519.44, 525.50, 530.20, 528.75, 535.00, 540.10, 538.20, 545.30, 550.00, 548.50, 552.00, 558.40, 560.20, 555.80, 548.90, 544.30, 542.00, 538.50, 535.20, 540.80, 571.28],
+  total: 11437.56,
+  lowest: 519.44,
+  highest: 578.47,
+  average: 544.65,
+  tradingDays: 21,
+  nisab: 46294.89,
+};
+
+// §Zakat sub-type catalog — drives the 7 selectable cards in Zakat mode.
+// Each entry has a value (state key), an English label, a Bahasa Malaysia
+// label (shown under the English), and a short description. Each sub-type
+// drives a different calculator (Task 5):
+//   - earnings    → Pendapatan (JAWHAR Had Kifayah sections A–B + results)
+//   - savings     → Simpanan (5-bank-row savings calculator)
+//   - business    → Perniagaan (assets − deductions calculator)
+//   - epf         → KWSP (single-input EPF zakat calculator)
+//   - share       → Saham (5-row share table calculator)
+//   - gold-silver → EmasPerak (gold + silver + nisab rate calculator)
+//   - livestock   → Livestock (Camels/Cattle/Goats-Sheep tabs, Task 4)
+const ZAKAT_SUB_TYPES: { v: 'earnings' | 'savings' | 'business' | 'epf' | 'share' | 'gold-silver' | 'livestock' | 'fitrah'; l: string; bm: string; d: string }[] = [
+  { v: 'earnings',   l: 'Zakat Earnings',     bm: 'Zakat Pendapatan',      d: 'Income Zakat — Had Kifayah method (sections A–B)' },
+  { v: 'savings',    l: 'Zakat Savings',      bm: 'Zakat Simpanan',        d: 'Savings Zakat — 2.5% of qualifying savings (dynamic rows)' },
+  { v: 'business',   l: 'Zakat Business',     bm: 'Zakat Perniagaan',      d: 'Business Zakat — assets − deductions (net working capital)' },
+  { v: 'epf',        l: 'EPF Zakat',          bm: 'Zakat KWSP',            d: 'EPF Zakat — 2.5% of withdrawn EPF savings' },
+  { v: 'share',      l: 'Share Zakat',        bm: 'Zakat Saham',           d: 'Share Zakat — 2.5% of total listed share value' },
+  { v: 'gold-silver', l: 'Gold & Silver Zakat', bm: 'Zakat Emas & Perak', d: 'Gold + Silver Zakat + Nisab rate calculator' },
+  { v: 'fitrah',     l: 'Zakat Fitrah',       bm: 'Zakat Fitrah',          d: 'Fitrah Zakat — per-person rate set by MAIS (8/15/25)' },
+  { v: 'livestock',  l: 'Livestock Zakat',    bm: 'Zakat Ternakan',         d: 'Livestock Zakat — on goats, cattle, camels' },
+];
 
 const CAMPAIGNS_BY_CATEGORY: Record<string, Campaign[]> = {
   'Scholarships': [
@@ -217,44 +437,56 @@ export function WFContribution() {
   //   - Thank-you page shows the post-payment prayer (Arabic + transliteration
   //     + translation).
   const [isZakatMode, setIsZakatMode] = useState(false);
-  const [showZakatCalculator, setShowZakatCalculator] = useState(false);
+  // §Note: the old `showZakatCalculator` toggle has been superseded by the
+  // per-sub-type `showCalculator` state below (Task 4). Removed.
 
-  // §Zakat Calculator presets — defaults match the JAWHAR / MAIPk formula
-  // provided in the user spec. Each preset is editable in the Contribution
-  // Management backend (Current Priority Campaign tab → Calculator
-  // Presets sub-section). The backend writes a fresh preset snapshot to
-  // sessionStorage (key: 'contribution_zakat_calc_presets'); this component
-  // reads it on mount so the calculator reflects the backend's latest
-  // configuration.
-  const [zakatCalculatorPresets, setZakatCalculatorPresets] = useState(() => {
-    try {
-      const raw = sessionStorage.getItem('contribution_zakat_calc_presets');
-      if (raw) {
-        const d = JSON.parse(raw);
-        if (d && typeof d === 'object') return d;
-      }
-    } catch (e) {}
-    return {
-      // §Section A — income sources. gajiPokok defaults to 0 (per user spec
-      // — should not be pre-filled with 120000 in the donor-facing flow).
-      gajiPokok: 0, elaun: 0, komisyen: 0, bonus: 0, lainLain: 0,
-      // Section B — allowed deductions per year.
-      diriMax: 10800,        // Self allowance cap
-      isteri: 5000,          // Wife allowance
-      anakBawahTanggungan: 0, // per child × RM2,300
-      anakIPT: 0,             // per child × RM2,800
-      ibuBapaMax: 3000,      // Parents gift cap
-      rawatanMax: 500,       // Medical expense cap
-      kesihatanKronikMax: 2400, // Chronic illness cap
-      kwspLtat: 2800,        // EPF / LTAT actual deduction
-      // Section D — current Nisab threshold.
-      nisab: 45385.90,
-      // Section F — Tabung Haji annual contribution.
-      tabungHaji: 111,
-      // Section H — Zakat rate (2.5%).
-      zakatRate: 0.025,
-    };
-  });
+  // §Zakat sub-type — when Zakat mode is active, the user picks ONE of seven
+  // sub-types (Earnings, Savings, Business, EPF, Share, Gold & Silver,
+  // Livestock). Each sub-type drives a different calculator / amount field
+  // layout in Section 2 (Amount). Default is "earnings" so the
+  // PendapatanCalculator (Had Kifayah sections A–B) shows by default.
+  const [zakatSubType, setZakatSubType] = useState<'earnings' | 'savings' | 'business' | 'epf' | 'share' | 'gold-silver' | 'livestock' | 'fitrah'>('earnings');
+  // §"Other Fund-raising Options" dropdown — collapsed by default when in
+  // Zakat mode. Expands to reveal the standard campaign category buttons so
+  // the donor can switch out of Zakat mode back into a regular donation.
+  const [showOtherOptions, setShowOtherOptions] = useState(false);
+
+  // §Nisab config — pushed by the Contribution Management backend's Nisab
+  // Rate Configuration section. Contains: Islamic month + year, 21 daily
+  // gold rates, total, lowest, highest, monthly average, and the computed
+  // Kadar Nisab (= monthly average × 85 grams). Falls back to the JAWHAR
+  // Safar 1448H sample data from the user spec.
+  const [nisabConfig, setNisabConfig] = useState<NisabConfig | null>(null);
+  // §Note: the old `nisabGoldValue` state has been superseded by the
+  // ZakatContext `goldPrice` state below (Task 5). Removed.
+
+  // §ZakatContext pattern (Task 5) — a simple state at the WFContribution
+  // level (no separate context provider) that holds the goldPrice + the
+  // derived nisab. The goldPrice is editable in the EmasPerak calculator
+  // (Gold & Silver Zakat sub-type); the resulting nisab is then shared
+  // across ALL Zakat calculators (Simpanan, Perniagaan, Saham, Pendapatan,
+  // KWSP) so the user sees the same Nisab threshold everywhere.
+  // On mount, goldPrice is initialised from the backend's Nisab Rate
+  // Configuration snapshot (if present) or falls back to DEFAULT_GOLD_PRICE.
+  const [goldPrice, setGoldPrice] = useState(DEFAULT_GOLD_PRICE);
+  // §Derived nisab = GOLD_NISAB_GRAMS × goldPrice. Recomputed on every
+  // render. The backend's 21-day average gold rate, when available, is
+  // preferred (it's the official JAWHAR average) — see the useEffect below
+  // that syncs `goldPrice` from `nisabConfig.average` once on mount.
+  const zakatNisab = GOLD_NISAB_GRAMS * goldPrice;
+
+  // §Calculator show/hide toggle (Task 4) — when a Zakat sub-type is
+  // selected, the calculator section has a "Show Calculator" / "Hide
+  // Calculator" toggle button. Default = shown (true) so users see the
+  // calculator immediately after picking a sub-type. Hiding collapses the
+  // calculator to just the toggle button + amount input below.
+  const [showCalculator, setShowCalculator] = useState(true);
+
+  // §Anonymous contribution flag (non-Zakat mode). Replaces the explicit
+  // "Anonymous" donor type with a checkbox that's available alongside the
+  // Individual / Company donor types. When ticked, hides the tax-exemption
+  // option and shows the IRBM confidentiality note.
+  const [isAnonymous, setIsAnonymous] = useState(false);
 
   // §Wherever Needed Most — "Current Priority Campaign" picks.
   // User selects exactly 3 campaigns from across all categories. Funds are
@@ -274,8 +506,12 @@ export function WFContribution() {
   const [frequency, setFrequency] = useState('one-off');
   const [recurringCount, setRecurringCount] = useState(12);
 
-  // §3 About Me
-  const [donorType, setDonorType] = useState<'anonymous' | 'individual' | 'company'>('anonymous');
+  // §3 About Me — donor type is now Individual / Company only (per Task 3,
+  // the "Anonymous" donor-type option is removed from the UI). The donor's
+  // anonymous intent is captured via a separate `isAnonymous` checkbox
+  // (above the tax-exemption checkbox) which hides the tax-exemption option
+  // and shows the IRBM confidentiality note. The default is 'individual'.
+  const [donorType, setDonorType] = useState<'individual' | 'company'>('individual');
   const [isAlumni, setIsAlumni] = useState(false);
   const [alumniSignedIn, setAlumniSignedIn] = useState(false);
   const [title, setTitle] = useState(''); const [fullName, setFullName] = useState('');
@@ -297,8 +533,14 @@ export function WFContribution() {
   const [intlCompanyName, setIntlCompanyName] = useState(''); const [intlRegNo, setIntlRegNo] = useState('');
   const [intlCountry, setIntlCountry] = useState(''); const [intlContactName, setIntlContactName] = useState(''); const [intlContactNo, setIntlContactNo] = useState(''); const [intlCountryCode, setIntlCountryCode] = useState('+60'); const [intlEmail, setIntlEmail] = useState('');
 
-  // On Behalf Of
-  const [behalfMode, setBehalfMode] = useState<'myself'|'org-body'|'behalf'|'honour'>('myself');
+  // On Behalf Of — 'myself' = As myself, 'honour' = In honour of
+  // (a person, batch, event, etc.), 'behalf' = On behalf of an
+  // organisation/body. Both Individual and Company donor types use
+  // the same set of options per the restructure spec.
+  // §Per Task 2 — the "In memory of someone" option has been removed
+  // entirely, and when the anonymous checkbox is ticked the WHOLE
+  // "On Behalf Of" section is hidden (no radio buttons shown at all).
+  const [behalfMode, setBehalfMode] = useState<'myself'|'behalf'|'honour'>('myself');
   const [behalfName, setBehalfName] = useState('');
 
   // Tax exemption checkbox — toggles field visibility
@@ -335,7 +577,7 @@ export function WFContribution() {
   const [helpNpsScore, setHelpNpsScore] = useState<number | null>(null);
   const [helpNpsSubmitted, setHelpNpsSubmitted] = useState(false);
 
-  // §Idle pulse — gold "✦ help" indicator. Triggers when user has been idle
+  // §Idle pulse — gold " help" indicator. Triggers when user has been idle
   // for 30–45 seconds OR has switched campaign categories more than 10 times
   // without committing to one. The Help tab label pulses gold for ~2 seconds.
   const [helpPulseActive, setHelpPulseActive] = useState(false);
@@ -371,7 +613,7 @@ export function WFContribution() {
       if (ps) { const d = JSON.parse(ps);
         if (d.supportType === 'campaign') { setSupportType('campaign'); if (d.category) setSelectedCategory(d.category); if (d.campaign) setSelectedCampaign(d.campaign); }
         // §Zakat mode pre-activation from homepage Zakat button.
-        if (d.zakatMode) { setIsZakatMode(true); setSupportType('campaign'); setSelectedCategory(null); setSelectedCampaign(null); }
+        if (d.zakatMode) { setIsZakatMode(true); setSupportType('campaign'); setSelectedCategory(null); setSelectedCampaign(null); setPaymentMethod('fpx'); setZakatSubType('earnings'); }
         sessionStorage.removeItem('contribution_preselect');
       }
     } catch (e) {}
@@ -435,6 +677,48 @@ export function WFContribution() {
     } catch (e) {}
   }, []);
 
+  // §Read the Nisab rate configuration from sessionStorage on mount.
+  // Written by the Contribution Management backend's "Nisab Rate
+  // Configuration" section (Task 6) so the admin can update the JAWHAR
+  // gold rates for the current Islamic month and push to the donor-facing
+  // Gold & Silver Zakat calculator. Falls back to the DEFAULT_NISAB_CONFIG
+  // (JAWHAR Safar 1448H sample) if no entry exists.
+  useEffect(() => {
+    try {
+      const raw = sessionStorage.getItem('contribution_zakat_nisab_config');
+      if (raw) {
+        const d = JSON.parse(raw);
+        if (d && typeof d === 'object' && Array.isArray(d.rates)) {
+          // §Re-derive computed fields defensively in case the backend's
+          // snapshot is stale (admin may have only pushed the rates).
+          const rates: number[] = d.rates;
+          const total = Number(rates.reduce((s: number, r: number) => s + (Number(r) || 0), 0).toFixed(2));
+          const lowest = rates.length > 0 ? Math.min(...rates.map((r: number) => Number(r) || 0)) : 0;
+          const highest = rates.length > 0 ? Math.max(...rates.map((r: number) => Number(r) || 0)) : 0;
+          const tradingDays = rates.length || d.tradingDays || 21;
+          const average = tradingDays > 0 ? Number((total / tradingDays).toFixed(2)) : 0;
+          const nisab = Number((average * 85).toFixed(2));
+          setNisabConfig({
+            month: typeof d.month === 'string' ? d.month : DEFAULT_NISAB_CONFIG.month,
+            year: typeof d.year === 'string' ? d.year : DEFAULT_NISAB_CONFIG.year,
+            rates,
+            total,
+            lowest,
+            highest,
+            average,
+            tradingDays,
+            nisab,
+          });
+          // §Sync the ZakatContext goldPrice from the backend's monthly
+          // average — this is the official JAWHAR rate for the current
+          // Islamic month. The derived `zakatNisab` (85 × goldPrice) is
+          // then shared with all donor-facing Zakat calculators.
+          if (average > 0) setGoldPrice(average);
+        }
+      }
+    } catch (e) {}
+  }, []);
+
   // §When the campaign category changes, auto-reset the amount to the first
   // preset value for that category (e.g. Scholarships → 20000).
   useEffect(() => {
@@ -443,6 +727,20 @@ export function WFContribution() {
       setAmount(presets[0]);
     }
   }, [supportType, selectedCategory]);
+
+  // §When the Zakat sub-type changes, reset the amount appropriately.
+  // Per the restructure spec — for Livestock Zakat, the payment amount
+  // field starts empty (MYR 0.00) because the donor enters the cash
+  // equivalent based on the animal calculation. For all other Zakat
+  // sub-types, the amount auto-reflects the calculator output once the
+  // user clicks "Apply Zakat Amount", so we also reset to 0 on sub-type
+  // switch to avoid stale amounts from a previous sub-type carrying over.
+  useEffect(() => {
+    if (isZakatMode) {
+      setAmount(0);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [zakatSubType, isZakatMode]);
 
   // §Idle pulse trigger — fires when the user has been idle for 30–45 seconds
   // on the Support tab without committing to a category, OR when the user has
@@ -507,8 +805,22 @@ export function WFContribution() {
   const allCampaignsFlat = Object.entries(dynamicCampaigns).flatMap(
     ([category, list]) => list.map(c => ({ name: c.name, category, progress: c.progress, focal: c.focal }))
   );
-  const donorDisplayName = donorType === 'anonymous' ? 'Anonymous' : donorType === 'individual' ? (fullName || 'Individual') : companyType === 'malaysian' ? (companyName || 'Malaysian Company') : companyType === 'government' ? (govName || 'Government') : (intlCompanyName || 'International Company');
+  const donorDisplayName = (isAnonymous && !isZakatMode) ? 'Anonymous' : donorType === 'individual' ? (fullName || 'Individual') : companyType === 'malaysian' ? (companyName || 'Malaysian Company') : companyType === 'government' ? (govName || 'Government') : (intlCompanyName || 'International Company');
   const getSupportLabel = () => isZakatMode ? 'Zakat (TAZU)' : supportType === 'where-needed' ? 'Give Wherever Most Needed' : (selectedCampaign ?? selectedCategory ?? 'Campaign');
+  // §Detailed support label — uses the middle-dot (·) format per the
+  // restructure spec:
+  //   - Zakat mode: "Zakat · {sub-type English label}" (e.g. "Zakat · Zakat Earnings")
+  //   - Where-needed: "Give Wherever Most Needed"
+  //   - Campaign: "{category} · {campaign}" when both selected; else just one.
+  const getSupportLabelDetailed = () => {
+    if (isZakatMode) {
+      const sub = ZAKAT_SUB_TYPES.find(s => s.v === zakatSubType);
+      return `Zakat · ${sub?.l ?? 'Zakat'}`;
+    }
+    if (supportType === 'where-needed') return 'Give Wherever Most Needed';
+    if (selectedCampaign && selectedCategory) return `${selectedCategory} · ${selectedCampaign}`;
+    return selectedCampaign ?? selectedCategory ?? 'Campaign';
+  };
   // §Number formatting helper — formats as XXX,XXX,XXX.XX with MYR prefix.
   // Per user spec: "update the numbering format throughout the contribution
   // wf page to XXX,XXX,XXX.XX depending on value. the MYR stays."
@@ -601,9 +913,9 @@ export function WFContribution() {
           >
             {helpPulseActive ? (
               <span className="flex items-center gap-1">
-                <span className="text-amber-500">✦</span>
+                <span className="text-amber-500"></span>
                 <span>help</span>
-                <span className="text-amber-500">✦</span>
+                <span className="text-amber-500"></span>
               </span>
             ) : (
               <span>3. Help</span>
@@ -617,124 +929,202 @@ export function WFContribution() {
             <div className="grid lg:grid-cols-3 gap-6">
               <div className="lg:col-span-2 space-y-4">
 
-                {/* §1 — 2 OPTIONS ONLY + ZAKAT UNDER "SELECT AN AREA" */}
-                <Card className="border-2 border-emerald-200"><CardHeader className="pb-2"><CardTitle className="text-sm flex items-center gap-2"><span className="w-6 h-6 rounded-full bg-emerald-600 text-white flex items-center justify-center text-[10px] font-bold">1</span>I want to support:</CardTitle></CardHeader>
+                {/* §1 — 2 OPTIONS ONLY + ZAKAT UNDER "SELECT AN AREA"
+                    §In Zakat mode, the layout changes: the radio cards +
+                    category grid are replaced by a prominent Zakat section
+                    (with the 7 Zakat sub-types as selectable cards) plus a
+                    collapsed "Other Fund-raising Options" dropdown button
+                    that reveals the standard campaign categories so the donor
+                    can switch back to a regular donation. */}
+                <Card className={`border-2 ${isZakatMode ? 'border-amber-300' : 'border-emerald-200'}`}><CardHeader className="pb-2"><CardTitle className="text-sm flex items-center gap-2"><span className={`w-6 h-6 rounded-full ${isZakatMode ? 'bg-amber-500' : 'bg-emerald-600'} text-white flex items-center justify-center text-[10px] font-bold`}>{isZakatMode ? 'Z' : '1'}</span>{isZakatMode ? 'Zakat (TAZU) — select your Zakat type' : 'I want to support:'}</CardTitle></CardHeader>
                   <CardContent className="space-y-3">
-                    <div className="grid md:grid-cols-2 gap-3">
-                      {/* §"Wherever Needed Most" radio card — with (i) hover balloon
-                          that explains the fund-allocation policy. */}
-                      <div className={`border-2 rounded-lg p-4 cursor-pointer transition-all relative ${supportType === 'where-needed' ? 'border-emerald-400 bg-emerald-50/50 ring-2 ring-emerald-200' : 'hover:bg-muted/30'}`} onClick={() => {
-                        // §If user was in Zakat mode, exit it (per user spec —
-                        // "going or exiting zakat mode by clicking other
-                        // category and contributes wherever needed most doest
-                        // revert the payment route to the prior").
-                        if (isZakatMode) {
-                          setIsZakatMode(false);
-                          setFrequency('one-off');
-                          setPaymentMethod('mastercard');
-                          setDonorType('anonymous');
-                          setAgreedToTC(false);
-                          setRequestTaxReceipt(false);
-                        }
-                        setSupportType('where-needed');
-                        setSelectedCategory(null);
-                        setSelectedCampaign(null);
-                      }}>
-                        <div className="flex items-center gap-2">
-                          <input type="radio" checked={supportType === 'where-needed'} onChange={() => setSupportType('where-needed')} className="w-4 h-4 accent-emerald-600" />
-                          <span className="text-xs font-semibold">Wherever Needed Most</span>
-                          {/* (i) hover balloon — fund-allocation policy. */}
-                          <span
-                            className="relative inline-flex group"
-                            onClick={(e) => e.stopPropagation()}
-                          >
-                            <span
-                              className="w-3.5 h-3.5 rounded-full border border-muted-foreground/40 flex items-center justify-center text-[9px] text-muted-foreground font-bold cursor-help"
-                              title="What is this?"
-                              aria-label="What is this?"
-                            >i</span>
-                            <span className="absolute left-full ml-2 top-0 z-50 hidden group-hover:block w-64 p-2.5 bg-blue-50 border border-blue-200 rounded-md text-[9px] text-blue-900 leading-relaxed shadow-lg">
-                              <strong>Fund allocation policy.</strong> Funds go to the Current institutional priority and are distributed according to identified need across UTP&apos;s top three funding priorities.
-                            </span>
+                    {isZakatMode ? (
+                      <>
+                        {/* §"Other Fund-raising Options" dropdown button —
+                            collapsed by default. Expands to reveal the
+                            standard campaign category buttons so the donor
+                            can switch out of Zakat mode into a regular
+                            donation by picking a category. Per user spec. */}
+                        <button
+                          type="button"
+                          onClick={() => setShowOtherOptions(o => !o)}
+                          className="w-full flex items-center justify-between px-3 py-2.5 rounded-md border-2 border-muted-foreground/30 bg-muted/20 hover:bg-muted/40 text-[11px] font-medium text-foreground"
+                          title={showOtherOptions ? 'Hide other fund-raising options' : 'Show other fund-raising options'}
+                        >
+                          <span className="flex items-center gap-2">
+                            <svg className="w-3.5 h-3.5 text-muted-foreground" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><line x1="8" y1="6" x2="21" y2="6" /><line x1="8" y1="12" x2="21" y2="12" /><line x1="8" y1="18" x2="21" y2="18" /><line x1="3" y1="6" x2="3.01" y2="6" /><line x1="3" y1="12" x2="3.01" y2="12" /><line x1="3" y1="18" x2="3.01" y2="18" /></svg>
+                            Other Fund-raising Options
                           </span>
-                        </div>
-                        <p className="text-[10px] text-muted-foreground mt-1">UTP&apos;s highest-priority needs</p>
-                      </div>
-                      <div className={`border-2 rounded-lg p-4 cursor-pointer transition-all ${supportType === 'campaign' ? 'border-emerald-400 bg-emerald-50/50 ring-2 ring-emerald-200' : 'hover:bg-muted/30'}`} onClick={() => {
-                        // §Exit Zakat mode if active (clicking "Specific Area
-                        // / Campaign" should revert to standard mode).
-                        if (isZakatMode) {
-                          setIsZakatMode(false);
-                          setFrequency('one-off');
-                          setPaymentMethod('mastercard');
-                          setDonorType('anonymous');
-                          setAgreedToTC(false);
-                          setRequestTaxReceipt(false);
-                        }
-                        setSupportType('campaign');
-                      }}>
-                        <div className="flex items-center gap-2"><input type="radio" checked={supportType === 'campaign'} onChange={() => setSupportType('campaign')} className="w-4 h-4 accent-emerald-600" /><span className="text-xs font-semibold">Specific Area / Campaign</span></div><p className="text-[10px] text-muted-foreground mt-1">Direct your contribution</p>
-                      </div>
-                    </div>
-                    {supportType === 'campaign' && (
-                      <div className="border rounded-lg p-3 bg-muted/20 space-y-3">
-                        <div><Label className="text-[10px] text-muted-foreground">Select an area:</Label>
-                          <div className="grid grid-cols-2 md:grid-cols-4 gap-2 mt-2">
-                            {dynamicCategories.map(cat => <button key={cat} onClick={() => {
-                              if (isZakatMode) {
-                                setIsZakatMode(false);
-                                setFrequency('one-off');
-                                setPaymentMethod('mastercard');
-                                setDonorType('anonymous');
-                                setAgreedToTC(false);
-                                setRequestTaxReceipt(false);
-                              }
-                              setSelectedCategory(cat);
-                              setSelectedCampaign(null);
-                              setCategoryChangeCount(c => c + 1);
-                            }} className={`px-3 py-2 rounded-md text-[10px] border transition-colors ${selectedCategory === cat ? 'bg-emerald-600 text-white border-emerald-600' : 'hover:bg-muted/50'}`}>{cat}</button>)}
-                            {/* §Zakat button — placed inside the same grid as the
-                                category buttons so it's the same size per user
-                                spec ("the zakat will be same size as the other
-                                campaign category button"). */}
-                            <button
-                              onClick={() => {
-                                const newMode = !isZakatMode;
-                                setIsZakatMode(newMode);
-                                if (newMode) {
-                                  setSupportType('campaign');
+                          <svg className={`w-3.5 h-3.5 text-muted-foreground transition-transform ${showOtherOptions ? 'rotate-180' : ''}`} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><polyline points="6 9 12 15 18 9" /></svg>
+                        </button>
+                        {showOtherOptions && (
+                          <div className="border rounded-lg p-3 bg-muted/20 space-y-2">
+                            <Label className="text-[11px] text-muted-foreground">Select a fund-raising category (exits Zakat mode):</Label>
+                            <div className="grid grid-cols-2 md:grid-cols-4 gap-2 mt-1">
+                              {/* §UTP Top Priority (Wherever Needed Most) — the
+                                  FIRST option in the Other Fund-raising
+                                  Options dropdown per the restructure spec.
+                                  Clicking it exits Zakat mode AND selects the
+                                  "Wherever Needed Most" support type (no
+                                  specific category or campaign selected). */}
+                              <button
+                                onClick={() => {
+                                  setIsZakatMode(false);
+                                  setSupportType('where-needed');
                                   setSelectedCategory(null);
                                   setSelectedCampaign(null);
-                                } else {
                                   setFrequency('one-off');
                                   setPaymentMethod('mastercard');
-                                  setDonorType('anonymous');
+                                  setDonorType('individual');
+                                  setIsAnonymous(false);
                                   setAgreedToTC(false);
                                   setRequestTaxReceipt(false);
-                                }
-                              }}
-                              className={`px-3 py-2 rounded-md text-[10px] border-2 transition-colors font-medium ${isZakatMode ? 'border-amber-500 bg-amber-500 text-white' : 'border-amber-300 text-amber-700 hover:bg-amber-50'}`}
-                            >
-                              {isZakatMode ? '✓ Zakat' : 'Zakat (TAZU)'}
-                            </button>
-                          </div>
-                        </div>
-                        {selectedCategory && activeCampaigns.length > 0 && (
-                          <div className="pt-2 border-t"><Label className="text-[10px] text-muted-foreground">Active campaigns in {selectedCategory}:</Label>
-                            <div className="mt-2 space-y-2">
-                              {activeCampaigns.map(c => (
-                                <div key={c.name} className={`p-3 bg-white rounded-md border ${selectedCampaign === c.name ? 'border-emerald-400 ring-1 ring-emerald-200' : ''}`}>
-                                  <div className="flex items-center justify-between cursor-pointer" onClick={() => setSelectedCampaign(c.name)}>
-                                    <div className="flex items-center gap-2"><input type="radio" checked={selectedCampaign === c.name} onChange={() => setSelectedCampaign(c.name)} className="w-3.5 h-3.5 accent-emerald-600" /><div><div className="text-[11px] font-medium">{c.name}</div><div className="w-32 h-1.5 bg-muted rounded-full mt-1"><div className="h-full bg-emerald-500 rounded-full" style={{ width: `${c.progress}%` }} /></div></div></div>
-                                    <div className="flex items-center gap-2"><Badge variant="secondary" className="text-[9px]">{c.progress}%</Badge><button onClick={e => { e.stopPropagation(); navigateTo('campaign'); }} className="text-[9px] text-blue-600 underline">View Details →</button></div>
-                                  </div>
-                                  {selectedCampaign === c.name && <div className="mt-2"><FocalPersonCard focal={c.focal} /></div>}
-                                </div>
-                              ))}
+                                  setZakatSubType('earnings');
+                                  setShowCalculator(true);
+                                  setShowOtherOptions(false);
+                                  setAmount(DEFAULT_AMOUNT_PRESETS[0]);
+                                  setCategoryChangeCount(c => c + 1);
+                                }}
+                                className="px-3 py-2 rounded-md text-[11px] border-2 font-semibold border-emerald-400 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 transition-colors flex items-center justify-center gap-1.5"
+                                title="Exit Zakat mode and support UTP's highest-priority needs"
+                              >
+                                <svg className="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z" /></svg>
+                                UTP Top Priority (Wherever Needed Most)
+                              </button>
+                              {dynamicCategories.map(cat => <button key={cat} onClick={() => {
+                                // §Exit Zakat mode when donor picks a standard category.
+                                setIsZakatMode(false);
+                                setSupportType('campaign');
+                                setFrequency('one-off');
+                                setPaymentMethod('mastercard');
+                                setDonorType('individual');
+                                setIsAnonymous(false);
+                                setAgreedToTC(false);
+                                setRequestTaxReceipt(false);
+                                setZakatSubType('earnings');
+                                setShowCalculator(true);
+                                setSelectedCategory(cat);
+                                setSelectedCampaign(null);
+                                setShowOtherOptions(false);
+                                setCategoryChangeCount(c => c + 1);
+                              }} className="px-3 py-2 rounded-md text-[11px] border transition-colors hover:bg-muted/50">{cat}</button>)}
                             </div>
+                            <p className="text-[11px] text-muted-foreground italic">Selecting an option above exits Zakat mode and reverts the payment route to the standard donation flow.</p>
                           </div>
                         )}
-                      </div>
+
+                        {/* §7 Zakat sub-types as selectable cards. */}
+                        <div className="border-t pt-3">
+                          <Label className="text-[11px] text-muted-foreground block mb-2">Select your Zakat type:</Label>
+                          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2">
+                            {ZAKAT_SUB_TYPES.map(sub => {
+                              const isSelected = zakatSubType === sub.v;
+                              return (
+                                <button
+                                  key={sub.v}
+                                  onClick={() => setZakatSubType(sub.v)}
+                                  className={`text-left p-3 rounded-lg border-2 transition-all ${isSelected ? 'border-amber-500 bg-amber-50/60 ring-2 ring-amber-200' : 'border-muted-foreground/20 hover:bg-muted/30'}`}
+                                >
+                                  <div className="flex items-start justify-between gap-2">
+                                    <div>
+                                      <div className="text-[12px] font-semibold text-foreground">{sub.l}</div>
+                                      <div className="text-[11px] text-amber-700 italic">{sub.bm}</div>
+                                    </div>
+                                    {isSelected && <span className="text-amber-600 text-[12px] font-bold flex-shrink-0">{'\u2713'}</span>}
+                                  </div>
+                                  <div className="text-[11px] text-muted-foreground mt-1 leading-snug">{sub.d}</div>
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      </>
+                    ) : (
+                      <>
+                        <div className="grid md:grid-cols-2 gap-3">
+                          {/* §"Wherever Needed Most" radio card — with (i) hover balloon
+                              that explains the fund-allocation policy. */}
+                          <div className={`border-2 rounded-lg p-4 cursor-pointer transition-all relative ${supportType === 'where-needed' ? 'border-emerald-400 bg-emerald-50/50 ring-2 ring-emerald-200' : 'hover:bg-muted/30'}`} onClick={() => {
+                            setSupportType('where-needed');
+                            setSelectedCategory(null);
+                            setSelectedCampaign(null);
+                          }}>
+                            <div className="flex items-center gap-2">
+                              <input type="radio" checked={supportType === 'where-needed'} onChange={() => setSupportType('where-needed')} className="w-4 h-4 accent-emerald-600" />
+                              <span className="text-xs font-semibold">Wherever Needed Most</span>
+                              {/* (i) hover balloon — fund-allocation policy. */}
+                              <span
+                                className="relative inline-flex group"
+                                onClick={(e) => e.stopPropagation()}
+                              >
+                                <span
+                                  className="w-3.5 h-3.5 rounded-full border border-muted-foreground/40 flex items-center justify-center text-[9px] text-muted-foreground font-bold cursor-help"
+                                  title="What is this?"
+                                  aria-label="What is this?"
+                                >i</span>
+                                <span className="absolute left-full ml-2 top-0 z-50 hidden group-hover:block w-64 p-2.5 bg-blue-50 border border-blue-200 rounded-md text-[9px] text-blue-900 leading-relaxed shadow-lg">
+                                  <strong>Fund allocation policy.</strong> Funds go to the Current institutional priority and are distributed according to identified need across UTP&apos;s top three funding priorities.
+                                </span>
+                              </span>
+                            </div>
+                            <p className="text-[10px] text-muted-foreground mt-1">UTP&apos;s highest-priority needs</p>
+                          </div>
+                          <div className={`border-2 rounded-lg p-4 cursor-pointer transition-all ${supportType === 'campaign' ? 'border-emerald-400 bg-emerald-50/50 ring-2 ring-emerald-200' : 'hover:bg-muted/30'}`} onClick={() => { setSupportType('campaign'); }}>
+                            <div className="flex items-center gap-2"><input type="radio" checked={supportType === 'campaign'} onChange={() => setSupportType('campaign')} className="w-4 h-4 accent-emerald-600" /><span className="text-xs font-semibold">Specific Area / Campaign</span></div><p className="text-[10px] text-muted-foreground mt-1">Direct your contribution</p>
+                          </div>
+                        </div>
+                        {supportType === 'campaign' && (
+                          <div className="border rounded-lg p-3 bg-muted/20 space-y-3">
+                            <div><Label className="text-[10px] text-muted-foreground">Select an area:</Label>
+                              <div className="grid grid-cols-2 md:grid-cols-4 gap-2 mt-2">
+                                {dynamicCategories.map(cat => <button key={cat} onClick={() => {
+                                  setSelectedCategory(cat);
+                                  setSelectedCampaign(null);
+                                  setCategoryChangeCount(c => c + 1);
+                                }} className={`px-3 py-2 rounded-md text-[10px] border transition-colors ${selectedCategory === cat ? 'bg-emerald-600 text-white border-emerald-600' : 'hover:bg-muted/50'}`}>{cat}</button>)}
+                                {/* §Zakat button — placed inside the same grid as the
+                                    category buttons so it's the same size per user
+                                    spec ("the zakat will be same size as the other
+                                    campaign category button"). Clicking it activates
+                                    Zakat mode (per user spec — no longer redirects to
+                                    the TAZU page). */}
+                                <button
+                                  onClick={() => {
+                                    setIsZakatMode(true);
+                                    setSupportType('campaign');
+                                    setSelectedCategory(null);
+                                    setSelectedCampaign(null);
+                                    // §Zakat mode default payment = FPX (per Task 3,
+                                    // only FPX + QR Payment Slip are valid for Zakat).
+                                    // Default sub-type = earnings so the Pendapatan
+                                    // calculator shows.
+                                    setPaymentMethod('fpx');
+                                    setZakatSubType('earnings');
+                                  }}
+                                  className="px-3 py-2 rounded-md text-[10px] border-2 transition-colors font-medium border-amber-300 text-amber-700 hover:bg-amber-50"
+                                >
+                                  Zakat (TAZU)
+                                </button>
+                              </div>
+                            </div>
+                            {selectedCategory && activeCampaigns.length > 0 && (
+                              <div className="pt-2 border-t"><Label className="text-[10px] text-muted-foreground">Active campaigns in {selectedCategory}:</Label>
+                                <div className="mt-2 space-y-2">
+                                  {activeCampaigns.map(c => (
+                                    <div key={c.name} className={`p-3 bg-white rounded-md border ${selectedCampaign === c.name ? 'border-emerald-400 ring-1 ring-emerald-200' : ''}`}>
+                                      <div className="flex items-center justify-between cursor-pointer" onClick={() => setSelectedCampaign(c.name)}>
+                                        <div className="flex items-center gap-2"><input type="radio" checked={selectedCampaign === c.name} onChange={() => setSelectedCampaign(c.name)} className="w-3.5 h-3.5 accent-emerald-600" /><div><div className="text-[11px] font-medium">{c.name}</div><div className="w-32 h-1.5 bg-muted rounded-full mt-1"><div className="h-full bg-emerald-500 rounded-full" style={{ width: `${c.progress}%` }} /></div></div></div>
+                                        <div className="flex items-center gap-2"><Badge variant="secondary" className="text-[9px]">{c.progress}%</Badge><button onClick={e => { e.stopPropagation(); navigateTo('campaign'); }} className="text-[9px] text-blue-600 underline">View Details →</button></div>
+                                      </div>
+                                      {selectedCampaign === c.name && <div className="mt-2"><FocalPersonCard focal={c.focal} /></div>}
+                                    </div>
+                                  ))}
+                                </div>
+                              </div>
+                            )}
+                          </div>
+                        )}
+                      </>
                     )}
                   </CardContent>
                 </Card>
@@ -759,20 +1149,18 @@ export function WFContribution() {
                         {/* §Custom amount — on its own line below the presets.
                             Per user spec: "the entered amount as next line
                             instead of inline with the selection". Display
-                            uses MYR [XXX,XXX.XX] format. */}
+                            uses MYR [XXX,XXX.XX] format. Wrapped in the
+                            shared MoneyTextField so the focus/blur behaviour
+                            (plain digits while focused, formatted on blur)
+                            is consistent across the entire contribution
+                            journey — per the restructure spec. */}
                         <div>
                           <Label className="text-[10px] text-muted-foreground mb-1.5 block">Custom Amount</Label>
                           <div className="relative">
                             <span className="absolute left-3 top-2.5 text-sm font-semibold text-muted-foreground pointer-events-none">MYR</span>
-                            <Input
-                              type="text"
-                              value={amount > 0 ? fmtNum(amount) : ''}
-                              onChange={e => {
-                                // Strip non-numeric chars (except decimal point)
-                                const cleaned = e.target.value.replace(/[^0-9.]/g, '');
-                                const num = Number(cleaned);
-                                setAmount(isNaN(num) ? 0 : num);
-                              }}
+                            <MoneyTextField
+                              value={amount}
+                              onChange={v => setAmount(v)}
                               className="h-9 text-sm font-semibold pl-12 text-right"
                               placeholder="0.00"
                             />
@@ -788,28 +1176,152 @@ export function WFContribution() {
                       </>
                     )}
 
-                    {/* §Zakat mode — single MYR amount input + simple frequency
-                        toggle (Once-Off or Continuous Monthly) + Zakat
-                        Calculator show/hide link. */}
+                    {/* §Zakat mode — calculator (if applicable) appears ABOVE
+                        the amount field per Task 4 (calculator position),
+                        then a single MYR amount input + simple frequency
+                        toggle (Once-Off or Continuous Monthly). The
+                        calculator that shows depends on the chosen Zakat
+                        sub-type (Task 5):
+                          - earnings    → Pendapatan calculator (Had Kifayah)
+                          - savings     → Simpanan calculator (5 bank rows)
+                          - business    → Perniagaan calculator (assets − deductions)
+                          - epf         → KWSP calculator (single input)
+                          - share       → Saham calculator (5-row share table)
+                          - gold-silver → EmasPerak calculator (gold + silver
+                                           + nisab rate input — sets nisab
+                                           for ALL calculators via ZakatContext)
+                          - livestock   → Livestock calculator (Task 4 —
+                                           Camels/Cattle/Goats-Sheep tabs)
+                        §Per Task 4 — every calculator is wrapped in a
+                        Show/Hide Calculator toggle so the user can collapse
+                        the calculator and just enter an amount directly. */}
                     {isZakatMode && (
-                      <div className="space-y-3">
+                      <div className="space-y-4">
+                        {/* §Calculator header + Show/Hide toggle (Task 4).
+                            Per Task 4 the livestock "coming soon" placeholder
+                            has been replaced with the full LivestockCalculator,
+                            so the toggle now applies to ALL Zakat sub-types
+                            (including livestock). */}
+                        {(
+                          <div className="flex items-center justify-between gap-2 pb-2 border-b border-amber-200">
+                            <div>
+                              <div className="text-[13px] font-semibold text-amber-900">
+                                {ZAKAT_SUB_TYPES.find(s => s.v === zakatSubType)?.l} Calculator
+                              </div>
+                              <div className="text-[11px] text-muted-foreground italic">
+                                {ZAKAT_SUB_TYPES.find(s => s.v === zakatSubType)?.bm}
+                              </div>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => setShowCalculator(s => !s)}
+                              className="flex items-center gap-1.5 px-2.5 h-8 rounded-md border border-amber-300 text-amber-700 hover:bg-amber-50 text-[11px] font-medium flex-shrink-0"
+                              title={showCalculator ? 'Hide the calculator' : 'Show the calculator'}
+                            >
+                              <svg className={`w-3.5 h-3.5 transition-transform ${showCalculator ? 'rotate-180' : ''}`} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><polyline points="6 9 12 15 18 9" /></svg>
+                              {showCalculator ? 'Hide Calculator' : 'Show Calculator'}
+                            </button>
+                          </div>
+                        )}
+
+                        {/* §Calculator body — only rendered when the toggle
+                            is on (or for livestock when there's no
+                            calculator). */}
+                        {showCalculator && zakatSubType === 'earnings' && (
+                          <PendapatanCalculator
+                            goldPrice={goldPrice}
+                            nisab={zakatNisab}
+                            onApplyAmount={(v) => setAmount(v)}
+                          />
+                        )}
+                        {showCalculator && zakatSubType === 'savings' && (
+                          <SimpananCalculator
+                            nisab={zakatNisab}
+                            onApplyAmount={(v) => setAmount(v)}
+                          />
+                        )}
+                        {showCalculator && zakatSubType === 'business' && (
+                          <PerniagaanCalculator
+                            nisab={zakatNisab}
+                            onApplyAmount={(v) => setAmount(v)}
+                          />
+                        )}
+                        {showCalculator && zakatSubType === 'epf' && (
+                          <KwspCalculator
+                            nisab={zakatNisab}
+                            onApplyAmount={(v) => setAmount(v)}
+                          />
+                        )}
+                        {showCalculator && zakatSubType === 'share' && (
+                          <SahamCalculator
+                            nisab={zakatNisab}
+                            onApplyAmount={(v) => setAmount(v)}
+                          />
+                        )}
+                        {showCalculator && zakatSubType === 'gold-silver' && (
+                          <EmasPerakCalculator
+                            goldPrice={goldPrice}
+                            onGoldPriceChange={setGoldPrice}
+                            nisab={zakatNisab}
+                            onApplyAmount={(v) => setAmount(v)}
+                          />
+                        )}
+                        {showCalculator && zakatSubType === 'fitrah' && (
+                          <FitrahCalculator
+                            nisab={zakatNisab}
+                            onApplyAmount={(v) => setAmount(v)}
+                          />
+                        )}
+                        {/* §Livestock — full calculator (Task 4). Replaces the
+                            old "coming soon" placeholder. Tab switcher
+                            (Camels | Cattle | Goats/Sheep), input, calculate
+                            button, result panel, collapsible Nisab table.
+                            Livestock Zakat is paid in-kind so no Apply Amount
+                            button — the donor enters the cash equivalent
+                            payable to the Amil in the MYR field below. */}
+                        {showCalculator && zakatSubType === 'livestock' && (
+                          <LivestockCalculator />
+                        )}
+
+                        {/* §Amount field — label changes per sub-type. For
+                            non-calculator sub-types, the label is
+                            "Enter your {type} Zakat amount" per Task 1.
+                            §Per the restructure spec — defaults to "0.00"
+                            (not empty), auto-reflects the calculated Zakat
+                            amount when the user clicks "Apply Zakat Amount"
+                            (via onApplyAmount → setAmount), AND remains
+                            editable manually afterwards (the user can
+                            override the calculated amount). Wrapped in the
+                            shared MoneyTextField with showZero=true so the
+                            focus/blur behaviour (plain digits while
+                            focused, formatted on blur) is consistent. */}
                         <div>
-                          <Label className="text-[10px] text-muted-foreground">Amount (MYR)</Label>
-                          <div className="relative mt-1">
-                            <span className="absolute left-3 top-2.5 text-[11px] font-semibold text-muted-foreground pointer-events-none">MYR</span>
-                            <Input
-                              type="text"
-                              value={amount > 0 ? fmtNum(amount) : ''}
-                              onChange={e => {
-                                const cleaned = e.target.value.replace(/[^0-9.]/g, '');
-                                const num = Number(cleaned);
-                                setAmount(isNaN(num) ? 0 : num);
-                              }}
+                          <Label className="text-[10px] text-muted-foreground block mb-1.5">
+                            {zakatSubType === 'earnings'
+                              ? 'Amount (MYR) — from Zakat Earnings calculator'
+                              : zakatSubType === 'gold-silver'
+                                ? 'Amount (MYR) — from Gold & Silver calculator'
+                                : zakatSubType === 'livestock'
+                                  ? 'Enter your Livestock Zakat amount'
+                                  : `Enter your ${ZAKAT_SUB_TYPES.find(s => s.v === zakatSubType)?.l ?? 'Zakat'} amount`}
+                          </Label>
+                          <div className="relative">
+                            <span className="absolute left-3 top-2.5 text-sm font-semibold text-muted-foreground pointer-events-none">MYR</span>
+                            <MoneyTextField
+                              value={amount}
+                              onChange={v => setAmount(v)}
+                              showZero
                               className="h-9 text-sm font-semibold pl-12 text-right"
                               placeholder="0.00"
                             />
                           </div>
+                          {zakatSubType !== 'earnings' && zakatSubType !== 'gold-silver' && zakatSubType !== 'savings' && (
+                            <p className="text-[11px] text-muted-foreground mt-1 italic">
+                              Zakat rate is 2.5% of the eligible amount. Enter the Zakat amount payable for the {ZAKAT_SUB_TYPES.find(s => s.v === zakatSubType)?.l} type.
+                            </p>
+                          )}
                         </div>
+
                         <div>
                           <Label className="text-[10px] text-muted-foreground mb-1.5 block">Frequency</Label>
                           <div className="grid grid-cols-2 gap-2">
@@ -830,27 +1342,6 @@ export function WFContribution() {
                             <p className="text-[9px] text-muted-foreground mt-1.5 italic">Your Zakat will be deducted monthly until you cancel. You can adjust or cancel at any time.</p>
                           )}
                         </div>
-
-                        {/* §Show/Hide Zakat Calculator link + full calculator
-                            widget (sections A–I). Calculator presets in B
-                            and the calculator pyscript are managed in the
-                            Contribution Management backend. */}
-                        <div>
-                          <button
-                            onClick={() => setShowZakatCalculator(!showZakatCalculator)}
-                            className="text-[10px] text-amber-700 underline font-medium flex items-center gap-1"
-                          >
-                            <svg className="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><rect x="4" y="2" width="16" height="20" rx="2" /><line x1="8" y1="6" x2="16" y2="6" /><circle cx="12" cy="14" r="4" /></svg>
-                            {showZakatCalculator ? 'Hide Zakat Calculator' : 'Show Zakat Calculator'}
-                          </button>
-                        </div>
-
-                        {showZakatCalculator && (
-                          <ZakatCalculator
-                            presets={zakatCalculatorPresets}
-                            onApplyAmount={(v) => setAmount(v)}
-                          />
-                        )}
                       </div>
                     )}
                   </CardContent>
@@ -859,36 +1350,50 @@ export function WFContribution() {
                 {/* §3 — ABOUT ME */}
                 <Card className="border-2 border-emerald-200"><CardHeader className="pb-2"><CardTitle className="text-sm flex items-center gap-2"><span className="w-6 h-6 rounded-full bg-emerald-600 text-white flex items-center justify-center text-[10px] font-bold">3</span>About Me</CardTitle></CardHeader>
                   <CardContent className="space-y-4">
-                    {/* §Donor type — In Zakat mode the label changes to "I am
-                        paying zakat as:" and only Individual / Company options
-                        are shown (no Anonymous). */}
+                    {/* §Donor type — Individual / Company only (per Task 3 the
+                        "Anonymous" donor-type option is removed; anonymous
+                        intent is now captured via the isAnonymous checkbox
+                        below). In Zakat mode the label changes to "I am
+                        paying zakat as:". */}
                     <div><Label className="text-[10px] text-muted-foreground mb-1.5 block">{isZakatMode ? 'I am paying zakat as:' : 'I am donating as:'}</Label>
-                      <div className="grid grid-cols-3 gap-2">
-                        {(isZakatMode
-                          ? [{v:'individual',l:'Individual'},{v:'company',l:'Company'}]
-                          : [{v:'anonymous',l:'Anonymous'},{v:'individual',l:'Individual'},{v:'company',l:'Company'}]
-                        ).map(o => <div key={o.v} onClick={() => setDonorType(o.v as any)} className={`border-2 rounded-lg p-3 cursor-pointer transition-all ${donorType === o.v ? 'border-emerald-400 bg-emerald-50/50' : 'hover:bg-muted/30'}`}><div className="flex items-center gap-2"><input type="radio" checked={donorType === o.v} onChange={() => setDonorType(o.v as any)} className="w-3.5 h-3.5 accent-emerald-600" /><span className="text-[11px] font-semibold">{o.l}</span></div></div>)}
+                      <div className="grid grid-cols-2 gap-2">
+                        {[{v:'individual',l:'Individual'},{v:'company',l:'Company'}].map(o => <div key={o.v} onClick={() => setDonorType(o.v as any)} className={`border-2 rounded-lg p-3 cursor-pointer transition-all ${donorType === o.v ? 'border-emerald-400 bg-emerald-50/50' : 'hover:bg-muted/30'}`}><div className="flex items-center gap-2"><input type="radio" checked={donorType === o.v} onChange={() => setDonorType(o.v as any)} className="w-3.5 h-3.5 accent-emerald-600" /><span className="text-[11px] font-semibold">{o.l}</span></div></div>)}
                       </div>
                     </div>
-                    {/* §If user enters Zakat mode with anonymous selected,
-                        auto-switch to individual so the form stays usable. */}
-                    {isZakatMode && donorType === 'anonymous' && (
-                      <div className="p-3 bg-amber-50 border border-amber-200 rounded-lg text-[10px] text-amber-900">Anonymous is not available for Zakat contributions. Please select Individual or Company.</div>
-                    )}
-                    {!isZakatMode && donorType === 'anonymous' && <div className="p-3 bg-amber-50 border border-amber-200 rounded-lg text-[10px] text-amber-900"><strong>Note:</strong> You will not receive a tax exemption receipt for anonymous donations.</div>}
 
-                    {/* §Zakat mode banner — confirms Zakat mode is active and
-                        provides a clear exit. Also shows the Zakat declaration
-                        that replaces the standard T&C checkbox below. */}
-                    {isZakatMode && (
-                      <div className="p-3 border-2 border-amber-300 bg-amber-50/40 rounded-lg text-[10px] text-amber-900 space-y-1">
-                        <div className="font-semibold flex items-center gap-2">
-                          <span className="w-5 h-5 rounded-full bg-amber-500 text-white flex items-center justify-center text-[9px] font-bold">Z</span>
-                          Zakat (TAZU) mode is active
+                    {/* §Anonymous contribution checkbox (non-Zakat mode only).
+                        Replaces the old "Anonymous" donor-type option. When
+                        ticked: hides the tax-exemption checkbox below and the
+                        ENTIRE "On Behalf Of" section (per Task 2), and shows
+                        the IRBM confidentiality note (donor details still
+                        retained for audit / statutory purposes). */}
+                    {!isZakatMode && (
+                      <div className="space-y-2">
+                        <div className={`flex items-center gap-3 p-3 border-2 rounded-lg ${isAnonymous ? 'border-blue-300 bg-blue-50/30' : 'border-muted-foreground/20 bg-muted/10'}`}>
+                          <Checkbox id="anon-contrib" checked={isAnonymous} onCheckedChange={c => {
+                            const next = c === true;
+                            setIsAnonymous(next);
+                            if (next) {
+                              // §Anonymous checkbox hides BOTH the tax-exemption
+                              // option AND the entire "On Behalf Of" section
+                              // per Task 2. The previous behalfMode/behalfName
+                              // state is preserved (so unchecking restores it).
+                              setRequestTaxReceipt(false);
+                            }
+                          }} />
+                          <Label htmlFor="anon-contrib" className="text-[10px] cursor-pointer font-medium">This contribution is anonymous</Label>
                         </div>
-                        <p className="text-[9px] text-muted-foreground">Amount field is now Zakat-specific (no frequency). Payment options limited to Mastercard/VISA, QR Payment Slip, FPX. Tax-exemption instructions are replaced with the Zakat declaration below.</p>
+                        {isAnonymous && (
+                          <div className="p-3 bg-blue-50/40 border border-blue-200 rounded-lg text-[10px] text-blue-900 leading-relaxed">
+                            Your details will be retained for <strong>IRBM audit and statutory requirements</strong>, but will remain confidential and excluded from annual reports and donor listings.
+                          </div>
+                        )}
                       </div>
                     )}
+
+                    {/* §Zakat mode banner — removed per the restructure spec.
+                        The sub-type buttons + calculators still render below
+                        without a banner above them. */}
 
                     {/* §Title + Full Name + Contact No + Email — shown only
                         when donorType === 'individual'. When Company is
@@ -922,35 +1427,46 @@ export function WFContribution() {
                                 title="I am a UTP Alumnus — Sign in with Microsoft Entra ID to pre-fill your details"
                               >
                                 <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" /><circle cx="12" cy="7" r="4" /></svg>
-                                <span>{alumniSignedIn ? '✓ Alumni' : 'Alumni'}</span>
+                                <span>{alumniSignedIn ? ' Alumni' : 'Alumni'}</span>
                               </Button>
                             </div>
                             <p className="text-[8px] text-red-600 mt-0.5">Mandatory.</p>
                           </div>
                         </div>
+                        {/* §Email — moved ABOVE contact number per Task 3.
+                            Email is now MANDATORY (red asterisk + red border)
+                            for both Zakat and non-Zakat contribution flows. */}
+                        <div>
+                          <Label className="text-[10px] text-muted-foreground">Email <span className="text-red-500">*</span></Label>
+                          <Input type="email" value={email} onChange={e => setEmail(e.target.value)} className="h-9 text-[11px] mt-1 border-red-400 focus:border-red-500" placeholder="your@email.com" />
+                          <p className="text-[8px] text-red-600 mt-0.5">Mandatory. Used for payment acknowledgement receipt + IRBM audit.</p>
+                        </div>
                         <div className="grid md:grid-cols-3 gap-3">
                           <div><Label className="text-[10px] text-muted-foreground">Country Code</Label><select value={countryCode} onChange={e => setCountryCode(e.target.value)} className="w-full h-9 text-[11px] border rounded-md px-2 mt-1 bg-white">{COUNTRY_CODES.map(cc => <option key={cc} value={cc}>{cc}</option>)}</select></div>
                           <div className="md:col-span-2"><Label className="text-[10px] text-muted-foreground">Contact No.</Label><Input value={contactNo} onChange={e => setContactNo(e.target.value)} className="h-9 text-[11px] mt-1" /></div>
                         </div>
-                        <div>
-                          <Label className="text-[10px] text-muted-foreground">Email</Label>
-                          <Input type="email" value={email} onChange={e => setEmail(e.target.value)} className="h-9 text-[11px] mt-1" placeholder="your@email.com" />
-                        </div>
                       </div>
                     )}
 
-                    {/* §On Behalf Of — radio: As myself / On behalf of / In
-                        honour of. Shown for non-anonymous donors, before tax
-                        exemption. In Zakat mode this entire block is hidden
-                        (Zakat contributions don't have an "on behalf of" or
-                        "in honour of" attribution). */}
-                    {donorType !== 'anonymous' && !isZakatMode && (
+                    {/* §On Behalf Of — radio: As myself / In honour of
+                        (a person, batch, event, etc.) / On behalf of an
+                        organisation/body. Per the restructure spec, BOTH
+                        Individual and Company donor types now have access
+                        to the same set of three attribution options.
+                        §Per Task 2 — the "In memory of someone" option has
+                        been removed entirely. When the anonymous checkbox
+                        is ticked, the ENTIRE "On Behalf Of" section is
+                        hidden (no radio buttons shown at all). The previous
+                        behalfMode/behalfName state is preserved so unchecking
+                        anonymous restores the user's selection. */}
+                    {!isZakatMode && !isAnonymous && (
                       <div className="space-y-2"><Label className="text-[10px] text-muted-foreground mb-1 block">This contribution is:</Label>
-                        <div className="grid grid-cols-3 gap-2">
-                          {(donorType === 'individual'
-                            ? [{v:'myself',l:'As myself'},{v:'behalf',l:'On behalf of'},{v:'honour',l:'In honour of'}]
-                            : [{v:'org-body',l:'As organisation / body / state'},{v:'behalf',l:'On behalf of'},{v:'honour',l:'In honour of'}]
-                          ).map(o => <div key={o.v} onClick={() => setBehalfMode(o.v as any)} className={`border-2 rounded-lg p-2.5 cursor-pointer transition-all ${behalfMode === o.v ? 'border-emerald-400 bg-emerald-50/50' : 'hover:bg-muted/30'}`}><div className="flex items-center gap-1.5"><input type="radio" checked={behalfMode === o.v} onChange={() => setBehalfMode(o.v as any)} className="w-3 h-3 accent-emerald-600" /><span className="text-[10px] font-medium">{o.l}</span></div></div>)}
+                        <div className="grid gap-2 grid-cols-3">
+                          {[
+                                {v:'myself',l:'As myself'},
+                                {v:'honour',l:'In honour of'},
+                                {v:'behalf',l:'On behalf of an organisation/body'},
+                          ].map(o => <div key={o.v} onClick={() => setBehalfMode(o.v as any)} className={`border-2 rounded-lg p-2.5 cursor-pointer transition-all ${behalfMode === o.v ? 'border-emerald-400 bg-emerald-50/50' : 'hover:bg-muted/30'}`}><div className="flex items-center gap-1.5"><input type="radio" checked={behalfMode === o.v} onChange={() => setBehalfMode(o.v as any)} className="w-3 h-3 accent-emerald-600" /><span className="text-[10px] font-medium">{o.l}</span></div></div>)}
                         </div>
                         {(behalfMode === 'behalf' || behalfMode === 'honour') && <div><Label className="text-[10px] text-muted-foreground">{behalfMode === 'behalf' ? 'On behalf of — Name:' : 'In honour of — Name:'}</Label><Input value={behalfName} onChange={e => setBehalfName(e.target.value)} className="h-9 text-[11px] mt-1" placeholder="Enter name" /></div>}
                       </div>
@@ -958,8 +1474,10 @@ export function WFContribution() {
 
                     {/* §Tax exemption checkbox — toggles the ID/TIN + address
                         fields below. Hidden in Zakat mode (Zakat contributions
-                        use the tax-rebate declaration instead). */}
-                    {donorType !== 'anonymous' && !isZakatMode && (
+                        use the tax-rebate declaration instead) AND hidden when
+                        the anonymous checkbox is ticked (per Task 3, the
+                        anonymous option removes the tax-exemption option). */}
+                    {!isZakatMode && !isAnonymous && (
                       <div className="flex items-center gap-3 p-3 border-2 rounded-lg bg-emerald-50/30">
                         <Checkbox id="tax-exempt" checked={requestTaxReceipt} onCheckedChange={c => setRequestTaxReceipt(c === true)} />
                         <Label htmlFor="tax-exempt" className="text-[10px] cursor-pointer font-medium">I would like to receive <strong>tax exemption instructions</strong> for this donation.</Label>
@@ -1112,13 +1630,17 @@ export function WFContribution() {
                                 <p className="text-[8px] text-red-600 mt-0.5">Mandatory.</p>
                               </div>
                             </div>
+                            {/* §Email — moved ABOVE contact number per Task 3.
+                                For Malaysian Co., email is MANDATORY (red
+                                asterisk + red border). */}
+                            <div>
+                              <Label className="text-[10px] text-muted-foreground">Email (multi, separated by ;) <span className="text-red-500">*</span></Label>
+                              <Input type="email" value={companyEmail} onChange={e => setCompanyEmail(e.target.value)} className="h-9 text-[11px] mt-1 border-red-400 focus:border-red-500" placeholder="email1@co.com; email2@co.com" />
+                              <p className="text-[8px] text-red-600 mt-0.5">Mandatory. Used for payment acknowledgement receipt + IRBM audit.</p>
+                            </div>
                             <div className="grid md:grid-cols-3 gap-3">
                               <div><Label className="text-[10px] text-muted-foreground">Country Code</Label><select value={countryCode} onChange={e => setCountryCode(e.target.value)} className="w-full h-9 text-[11px] border rounded-md px-2 mt-1 bg-white">{COUNTRY_CODES.map(cc => <option key={cc} value={cc}>{cc}</option>)}</select></div>
                               <div className="md:col-span-2"><Label className="text-[10px] text-muted-foreground">Contact No. (optional)</Label><Input value={primaryContactNo} onChange={e => setPrimaryContactNo(e.target.value)} className="h-9 text-[11px] mt-1" /></div>
-                            </div>
-                            <div>
-                              <Label className="text-[10px] text-muted-foreground">Email (multi, separated by ;, optional)</Label>
-                              <Input type="email" value={companyEmail} onChange={e => setCompanyEmail(e.target.value)} className="h-9 text-[11px] mt-1" placeholder="email1@co.com; email2@co.com" />
                             </div>
 
                             {/* §Tax exemption block — BRN old, Sales Tax, Service Tax, SIC/MISC.
@@ -1185,11 +1707,11 @@ export function WFContribution() {
                               </div>
                               <div>
                                 <Label className="text-[10px] text-muted-foreground">
-                                  Email (multi, separated by ;)
+                                  Email (multi, separated by ;) <span className="text-red-500">*</span>
                                   {govEmailMandatory && !govEmail && <span className="text-red-500 ml-0.5">*</span>}
                                 </Label>
-                                <Input type="email" value={govEmail} onChange={e => setGovEmail(e.target.value)} className={`h-9 text-[11px] mt-1 ${govEmailMandatory && !govEmail ? 'border-red-400 focus:border-red-500' : ''}`} placeholder="email1@gov.my; email2@gov.my" />
-                                {govEmailMandatory && !govEmail && <p className="text-[8px] text-red-600 mt-0.5">Mandatory because &quot;Sign me up for news and updates&quot; is ticked.</p>}
+                                <Input type="email" value={govEmail} onChange={e => setGovEmail(e.target.value)} className="h-9 text-[11px] mt-1 border-red-400 focus:border-red-500" placeholder="email1@gov.my; email2@gov.my" />
+                                <p className="text-[8px] text-red-600 mt-0.5">Mandatory. Used for payment acknowledgement receipt + IRBM audit.</p>
                               </div>
                             </div>
                             {/* Contact Person Name — optional unless newsletter ticked */}
@@ -1262,11 +1784,10 @@ export function WFContribution() {
                               </div>
                               <div>
                                 <Label className="text-[10px] text-muted-foreground">
-                                  Email (multi, separated by ;)
-                                  {intlEmailMandatory && !intlEmail && <span className="text-red-500 ml-0.5">*</span>}
+                                  Email (multi, separated by ;) <span className="text-red-500">*</span>
                                 </Label>
-                                <Input type="email" value={intlEmail} onChange={e => setIntlEmail(e.target.value)} className={`h-9 text-[11px] mt-1 ${intlEmailMandatory && !intlEmail ? 'border-red-400 focus:border-red-500' : ''}`} placeholder="email1@co.com; email2@co.com" />
-                                {intlEmailMandatory && !intlEmail && <p className="text-[8px] text-red-600 mt-0.5">Mandatory because &quot;Sign me up for news and updates&quot; is ticked.</p>}
+                                <Input type="email" value={intlEmail} onChange={e => setIntlEmail(e.target.value)} className="h-9 text-[11px] mt-1 border-red-400 focus:border-red-500" placeholder="email1@co.com; email2@co.com" />
+                                <p className="text-[8px] text-red-600 mt-0.5">Mandatory. Used for payment acknowledgement receipt + IRBM audit.</p>
                               </div>
                             </div>
                             {showFullFields && (
@@ -1293,55 +1814,73 @@ export function WFContribution() {
                       </div>
                     )}
 
-                    {/* §PAYMENT METHOD — 6 options per user spec.
-                        - Mastercard/VISA, Setel, Touch 'n Go, Standing
-                          Instructions → simple radio selection only (no card
-                          detail box — payment is taken at the gateway).
-                        - QR Payment Slip, FPX → radio selection + bank
-                          dropdown (same dropdown component for both).
-                        - In Zakat mode, only the first 3 are shown
-                          (Mastercard/Visa, QR Payment Slip, FPX). */}
+                    {/* §PAYMENT METHOD — Task 2 + Task 3 restructure.
+                        - Non-Zakat: Mastercard/Visa, QR Payment Slip, FPX,
+                          Touch 'n Go, Standing Instructions (Setel REMOVED
+                          entirely per Task 2).
+                        - Zakat (Task 3): ONLY FPX + QR Payment Slip remain.
+                          Mastercard/Visa, Touch 'n Go, Standing Instructions
+                          are all REMOVED for Zakat (in addition to Setel
+                          which is gone entirely).
+                        Default payment method for Zakat mode = FPX. */}
                     <Separator />
                     <div><Label className="text-sm font-semibold mb-2 block">Payment Method</Label>
-                      <div className="grid grid-cols-2 md:grid-cols-3 gap-3">
-                        <div className={`border-2 rounded-lg p-3 cursor-pointer transition-all ${paymentMethod === 'mastercard' ? 'border-emerald-400 bg-emerald-50/50' : 'hover:bg-muted/30'}`} onClick={() => setPaymentMethod('mastercard')}>
-                          <div className="flex items-center gap-2"><input type="radio" checked={paymentMethod === 'mastercard'} onChange={() => setPaymentMethod('mastercard')} className="w-4 h-4 accent-emerald-600" /><div><div className="text-[11px] font-semibold">Mastercard / Visa</div><div className="text-[9px] text-muted-foreground">Card payment</div></div></div>
+                      <div className={`grid gap-3 ${isZakatMode ? 'grid-cols-2' : 'grid-cols-2 md:grid-cols-3'}`}>
+                        {/* §Mastercard / Visa — non-Zakat mode only. Removed
+                            entirely for Zakat per Task 3. */}
+                        {!isZakatMode && (
+                          <div className={`border-2 rounded-lg p-3 cursor-pointer transition-all ${paymentMethod === 'mastercard' ? 'border-emerald-400 bg-emerald-50/50' : 'hover:bg-muted/30'}`} onClick={() => setPaymentMethod('mastercard')}>
+                            <div className="flex items-center gap-2"><input type="radio" checked={paymentMethod === 'mastercard'} onChange={() => setPaymentMethod('mastercard')} className="w-4 h-4 accent-emerald-600" /><div><div className="text-[11px] font-semibold">Mastercard / Visa</div><div className="text-[9px] text-muted-foreground">Card payment</div></div></div>
+                          </div>
+                        )}
+                        <div className={`border-2 rounded-lg p-3 cursor-pointer transition-all ${paymentMethod === 'fpx' ? 'border-emerald-400 bg-emerald-50/50' : 'hover:bg-muted/30'}`} onClick={() => setPaymentMethod('fpx')}>
+                          <div className="flex items-center gap-2"><input type="radio" checked={paymentMethod === 'fpx'} onChange={() => setPaymentMethod('fpx')} className="w-4 h-4 accent-emerald-600" /><div><div className="text-[11px] font-semibold">FPX</div><div className="text-[9px] text-muted-foreground">Online Banking</div></div></div>
                         </div>
                         <div className={`border-2 rounded-lg p-3 cursor-pointer transition-all ${paymentMethod === 'qr' ? 'border-emerald-400 bg-emerald-50/50' : 'hover:bg-muted/30'}`} onClick={() => setPaymentMethod('qr')}>
                           <div className="flex items-center gap-2"><input type="radio" checked={paymentMethod === 'qr'} onChange={() => setPaymentMethod('qr')} className="w-4 h-4 accent-emerald-600" /><div><div className="text-[11px] font-semibold">QR Payment Slip</div><div className="text-[9px] text-muted-foreground">Scan with bank app</div></div></div>
                         </div>
-                        <div className={`border-2 rounded-lg p-3 cursor-pointer transition-all ${paymentMethod === 'fpx' ? 'border-emerald-400 bg-emerald-50/50' : 'hover:bg-muted/30'}`} onClick={() => setPaymentMethod('fpx')}>
-                          <div className="flex items-center gap-2"><input type="radio" checked={paymentMethod === 'fpx'} onChange={() => setPaymentMethod('fpx')} className="w-4 h-4 accent-emerald-600" /><div><div className="text-[11px] font-semibold">FPX</div><div className="text-[9px] text-muted-foreground">Online banking</div></div></div>
-                        </div>
-                        {/* §Setel / Touch 'n Go / Standing Instructions — hidden
-                            in Zakat mode (Zakat only allows Mastercard/Visa,
-                            QR Payment Slip, FPX). */}
+                        {/* §Touch 'n Go — non-Zakat mode only per Task 3. */}
                         {!isZakatMode && (
-                          <>
-                            <div className={`border-2 rounded-lg p-3 cursor-pointer transition-all ${paymentMethod === 'setel' ? 'border-emerald-400 bg-emerald-50/50' : 'hover:bg-muted/30'}`} onClick={() => setPaymentMethod('setel')}>
-                              <div className="flex items-center gap-2"><input type="radio" checked={paymentMethod === 'setel'} onChange={() => setPaymentMethod('setel')} className="w-4 h-4 accent-emerald-600" /><div><div className="text-[11px] font-semibold">Setel</div><div className="text-[9px] text-muted-foreground">PETRONAS loyalty e-wallet</div></div></div>
-                            </div>
-                            <div className={`border-2 rounded-lg p-3 cursor-pointer transition-all ${paymentMethod === 'tng' ? 'border-emerald-400 bg-emerald-50/50' : 'hover:bg-muted/30'}`} onClick={() => setPaymentMethod('tng')}>
-                              <div className="flex items-center gap-2"><input type="radio" checked={paymentMethod === 'tng'} onChange={() => setPaymentMethod('tng')} className="w-4 h-4 accent-emerald-600" /><div><div className="text-[11px] font-semibold">Touch &apos;n Go</div><div className="text-[9px] text-muted-foreground">TNG e-wallet</div></div></div>
-                            </div>
-                            <div className={`border-2 rounded-lg p-3 cursor-pointer transition-all ${paymentMethod === 'standing-instructions' ? 'border-emerald-400 bg-emerald-50/50' : 'hover:bg-muted/30'}`} onClick={() => setPaymentMethod('standing-instructions')}>
-                              <div className="flex items-center gap-2"><input type="radio" checked={paymentMethod === 'standing-instructions'} onChange={() => setPaymentMethod('standing-instructions')} className="w-4 h-4 accent-emerald-600" /><div><div className="text-[11px] font-semibold">Standing Instructions</div><div className="text-[9px] text-muted-foreground">Arrange via email — contacted in 3-5 days</div></div></div>
-                            </div>
-                          </>
+                          <div className={`border-2 rounded-lg p-3 cursor-pointer transition-all ${paymentMethod === 'tng' ? 'border-emerald-400 bg-emerald-50/50' : 'hover:bg-muted/30'}`} onClick={() => setPaymentMethod('tng')}>
+                            <div className="flex items-center gap-2"><input type="radio" checked={paymentMethod === 'tng'} onChange={() => setPaymentMethod('tng')} className="w-4 h-4 accent-emerald-600" /><div><div className="text-[11px] font-semibold">Touch &apos;n Go</div><div className="text-[9px] text-muted-foreground">TNG e-wallet</div></div></div>
+                          </div>
+                        )}
+                        {/* §Setel — REMOVED entirely per Task 2 (was shown in
+                            both modes; now gone from the donor-facing flow).
+                            Kept in the paymentMethod state type for backwards
+                            compatibility but the option is no longer
+                            selectable. */}
+                        {/* §Standing Instructions — non-Zakat mode only per
+                            Task 3. */}
+                        {!isZakatMode && (
+                          <div className={`border-2 rounded-lg p-3 cursor-pointer transition-all ${paymentMethod === 'standing-instructions' ? 'border-emerald-400 bg-emerald-50/50' : 'hover:bg-muted/30'}`} onClick={() => setPaymentMethod('standing-instructions')}>
+                            <div className="flex items-center gap-2"><input type="radio" checked={paymentMethod === 'standing-instructions'} onChange={() => setPaymentMethod('standing-instructions')} className="w-4 h-4 accent-emerald-600" /><div><div className="text-[11px] font-semibold">Standing Instructions</div><div className="text-[9px] text-muted-foreground">Arrange via email — contacted in 3-5 days</div></div></div>
+                          </div>
                         )}
                       </div>
-                      {/* §If Zakat mode is on and the user had a Zakat-incompatible
-                          payment selected (e.g. Setel/TNG/Standing Instructions),
-                          reset to Mastercard as default. */}
-                      {isZakatMode && (paymentMethod === 'setel' || paymentMethod === 'tng' || paymentMethod === 'standing-instructions') && (
-                        <p className="text-[9px] text-amber-700 mt-2 bg-amber-50 border border-amber-200 rounded px-2 py-1">Setel / Touch &apos;n Go / Standing Instructions are not available for Zakat contributions. Please select Mastercard/Visa, QR Payment Slip, or FPX above.</p>
+                      {/* §If Zakat mode is on and the user somehow had a
+                          Zakat-incompatible payment selected (e.g. they
+                          toggled modes), reset to FPX. Per Task 3, only
+                          FPX + QR Payment Slip are valid for Zakat. */}
+                      {isZakatMode && paymentMethod !== 'fpx' && paymentMethod !== 'qr' && (
+                        <p className="text-[9px] text-amber-700 mt-2 bg-amber-50 border border-amber-200 rounded px-2 py-1">
+                          The selected payment method is not available for Zakat contributions. Please select <strong>FPX</strong> or <strong>QR Payment Slip</strong> above (the only Zakat-eligible payment methods).
+                        </p>
                       )}
 
-                      {/* §Mastercard/Setel/Touch'n Go — radio-only selection, no
-                          card details box. Payment is taken at the gateway. */}
-                      {(paymentMethod === 'mastercard' || paymentMethod === 'setel' || paymentMethod === 'tng') && (
+                      {/* §Touch 'n Go — radio-only selection, no card
+                          details box. Payment is taken at the gateway. Setel
+                          was removed entirely (Task 2); the Setel redirect
+                          block below is kept only as a defensive fallback
+                          for legacy state. */}
+                      {paymentMethod === 'tng' && !isZakatMode && (
                         <div className="mt-3 p-3 border rounded-lg bg-emerald-50/20 text-[10px] text-muted-foreground leading-relaxed">
-                          You will be redirected to the {paymentMethod === 'mastercard' ? 'card issuer' : paymentMethod === 'setel' ? 'Setel app' : 'Touch \'n Go app'} to complete the payment securely.
+                          You will be redirected to the Touch &apos;n Go app to complete the payment securely.
+                        </div>
+                      )}
+                      {paymentMethod === 'setel' && !isZakatMode && (
+                        <div className="mt-3 p-3 border rounded-lg bg-amber-50/30 text-[10px] text-amber-800 leading-relaxed">
+                          Setel is no longer available as a payment method. Please select another option above.
                         </div>
                       )}
 
@@ -1354,12 +1893,12 @@ export function WFContribution() {
                           <p className="text-[10px] text-muted-foreground">You will get an electronic QR payment slip that you can scan with your bank&apos;s mobile app to finish the payment.</p>
                           <div><Label className="text-[10px] text-muted-foreground">Select your bank:</Label>
                             <button onClick={() => setShowQrModal(true)} className="w-full h-9 text-[11px] border rounded-md px-3 bg-white text-left hover:bg-muted/50 mt-1 flex items-center gap-2">
-                              <div className="w-7 h-7 bg-muted rounded-md flex items-center justify-center text-[8px] font-bold flex-shrink-0">{qrBank ? qrBank.slice(0, 2).toUpperCase() : '🏦'}</div>
+                              <div className="w-7 h-7 bg-muted rounded-md flex items-center justify-center text-[8px] font-bold flex-shrink-0">{qrBank ? qrBank.slice(0, 2).toUpperCase() : 'BANK'}</div>
                               <span className={qrBank ? 'font-medium text-foreground' : 'text-muted-foreground'}>{qrBank || 'Select a bank...'}</span>
                               {qrBank && <span className="ml-auto text-emerald-600">{'\u2713'}</span>}
                             </button>
                           </div>
-                          {donorType === 'anonymous' && <p className="text-[9px] text-emerald-700 bg-emerald-50 border border-emerald-200 rounded px-2 py-1">For anonymous donations, a QR payment slip will be shown directly in the payment gateway.</p>}
+                          {isAnonymous && <p className="text-[9px] text-emerald-700 bg-emerald-50 border border-emerald-200 rounded px-2 py-1">For anonymous contributions, a QR payment slip will be shown directly in the payment gateway.</p>}
                         </div>
                       )}
 
@@ -1370,7 +1909,7 @@ export function WFContribution() {
                           <p className="text-[10px] text-muted-foreground">Select your bank to complete the online-banking payment securely.</p>
                           <div><Label className="text-[10px] text-muted-foreground">Select your bank:</Label>
                             <button onClick={() => setShowFpxModal(true)} className="w-full h-9 text-[11px] border rounded-md px-3 bg-white text-left hover:bg-muted/50 mt-1 flex items-center gap-2">
-                              <div className="w-7 h-7 bg-muted rounded-md flex items-center justify-center text-[8px] font-bold flex-shrink-0">{fpxBank ? fpxBank.slice(0, 2).toUpperCase() : '🏦'}</div>
+                              <div className="w-7 h-7 bg-muted rounded-md flex items-center justify-center text-[8px] font-bold flex-shrink-0">{fpxBank ? fpxBank.slice(0, 2).toUpperCase() : 'BANK'}</div>
                               <span className={fpxBank ? 'font-medium text-foreground' : 'text-muted-foreground'}>{fpxBank || 'Select a bank...'}</span>
                               {fpxBank && <span className="ml-auto text-emerald-600">{'\u2713'}</span>}
                             </button>
@@ -1436,11 +1975,11 @@ export function WFContribution() {
               <div className="lg:col-span-1">
                 <Card className="border-2 border-muted-foreground/20 lg:sticky lg:top-4">
                   <CardContent className="p-4 space-y-3">
-                    <h4 className="text-xs font-semibold text-foreground">Donation Summary</h4><Separator />
+                    <h4 className="text-xs font-semibold text-foreground">{isZakatMode ? 'Zakat Contribution Summary' : 'Contribution Summary'}</h4><Separator />
                     <div className="space-y-2 text-[11px]">
                       <div className="flex justify-between"><span className="text-muted-foreground">Donor</span><span className="font-medium text-right">{donorDisplayName}</span></div>
-                      {(behalfMode === 'behalf' || behalfMode === 'honour') && behalfName && <div className="flex justify-between"><span className="text-muted-foreground">{behalfMode === 'behalf' ? 'On behalf of' : 'In honour of'}</span><span className="font-medium">{behalfName}</span></div>}
-                      <div className="flex justify-between"><span className="text-muted-foreground">Purpose</span><span className="font-medium text-right">{getSupportLabel()}</span></div>
+                      {(behalfMode === 'behalf' || behalfMode === 'honour') && behalfName && !isAnonymous && <div className="flex justify-between"><span className="text-muted-foreground">{behalfMode === 'behalf' ? 'On behalf of' : 'In honour of'}</span><span className="font-medium">{behalfName}</span></div>}
+                      <div className="flex justify-between"><span className="text-muted-foreground">Purpose</span><span className="font-medium text-right">{getSupportLabelDetailed()}</span></div>
                       {/* §Amount — always shows the monthly amount when in Zakat
                           continuous-monthly mode (per user spec "the amount to
                           be shown is not the full amount on the right side
@@ -1455,7 +1994,7 @@ export function WFContribution() {
                           be shown, not the multiplied total). */}
                       {!isZakatMode && isRecurring && <div className="flex justify-between"><span className="text-muted-foreground">Duration</span><span className="font-medium">{recurringCount} {frequency === 'monthly' ? 'months' : frequency === 'quarterly' ? 'quarters' : 'years'}</span></div>}
                       {!isZakatMode && isRecurring && <div className="flex justify-between"><span className="text-muted-foreground">Total</span><span className="font-medium text-emerald-600">{fmtMYR(recurringTotal)}</span></div>}
-                      <div className="flex justify-between"><span className="text-muted-foreground">Payment</span><span className="font-medium">{paymentMethod === 'mastercard' ? 'Mastercard/Visa' : paymentMethod === 'qr' ? 'QR Payment' : paymentMethod === 'fpx' ? 'FPX' : paymentMethod === 'setel' ? 'Setel' : paymentMethod === 'tng' ? 'Touch \'n Go' : 'Standing Instructions'}</span></div>
+                      <div className="flex justify-between"><span className="text-muted-foreground">Payment</span><span className="font-medium">{paymentMethod === 'mastercard' ? 'Mastercard/Visa' : paymentMethod === 'qr' ? 'QR Payment' : paymentMethod === 'fpx' ? 'FPX' : paymentMethod === 'setel' ? 'Setel (removed)' : paymentMethod === 'tng' ? 'Touch \'n Go' : 'Standing Instructions'}</span></div>
                     </div>
                     <Separator />
                     {/* Sync-only checkboxes */}
@@ -1476,7 +2015,7 @@ export function WFContribution() {
                 <div className="flex items-center justify-between mb-2"><span className="text-[10px] text-muted-foreground">Timeout:</span><span className={`text-[10px] font-mono font-semibold ${gatewayTimer < 60 ? 'text-red-600' : 'text-blue-600'}`}>{fmtTimer(gatewayTimer)}</span></div>
                 <CardTitle className="text-sm flex items-center gap-2">
                   <svg className="w-5 h-5 text-blue-600" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><rect x="3" y="11" width="18" height="11" rx="2" ry="2" /><path d="M7 11V7a5 5 0 0 1 10 0v4" /></svg>
-                  Payment Gateway {paymentMethod === 'mastercard' ? 'Mastercard' : paymentMethod === 'qr' ? 'QR Payment' : paymentMethod === 'fpx' ? `FPX — ${fpxBank || 'Select Bank'}` : paymentMethod === 'setel' ? 'Setel' : paymentMethod === 'tng' ? 'Touch \'n Go' : 'Standing Instructions'}
+                  Payment Gateway {paymentMethod === 'mastercard' ? 'Mastercard' : paymentMethod === 'qr' ? 'QR Payment' : paymentMethod === 'fpx' ? `FPX — ${fpxBank || 'Select Bank'}` : paymentMethod === 'setel' ? 'Setel (removed)' : paymentMethod === 'tng' ? 'Touch \'n Go' : 'Standing Instructions'}
                 </CardTitle>
                 <div className="flex items-center justify-between"><span className="text-[10px] text-muted-foreground">Payment Session: <code className="font-mono font-semibold">{paymentSessionId}</code></span><span className="text-lg font-bold text-blue-600">{fmtMYR(amount)}</span></div>
               </CardHeader>
@@ -1488,35 +2027,43 @@ export function WFContribution() {
                       <svg className="w-32 h-32 text-muted-foreground/50" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="3" width="7" height="7" /><rect x="14" y="3" width="7" height="7" /><rect x="3" y="14" width="7" height="7" /><path d="M14 14h7v7M14 18h3M18 14v3" /></svg>
                     </div>
                     <p className="text-[10px] text-muted-foreground">Scan this QR code with your bank&apos;s mobile app to complete the payment.{qrBank && ` (${qrBank})`}</p>
-                    {donorType === 'anonymous' && <p className="text-[9px] text-emerald-700">Anonymous QR — no further details required.</p>}
+                    {isAnonymous && <p className="text-[9px] text-emerald-700">Anonymous QR — no further details required.</p>}
                   </div>
                 )}
 
                 {/* §Mastercard — redirect to card issuer OTP. (Card details
-                    box removed per user spec — payment is taken at the gateway.) */}
-                {paymentMethod === 'mastercard' && (
+                    box removed per user spec — payment is taken at the gateway.)
+                    Hidden in Zakat mode (Task 4 removed Mastercard/Visa entirely
+                    for Zakat). */}
+                {!isZakatMode && paymentMethod === 'mastercard' && (
                   <div className="text-center py-4 space-y-3">
                     <p className="text-[11px] text-muted-foreground">You will be redirected to your card issuer to verify this transaction via OTP.</p>
                   </div>
                 )}
 
-                {/* §Setel — redirect to Setel app */}
-                {paymentMethod === 'setel' && (
+                {/* §Setel — REMOVED entirely per Task 2 (defensive fallback
+                    only for legacy state). Touch 'n Go, Standing Instructions
+                    also hidden in Zakat mode per Task 3. */}
+                {paymentMethod === 'setel' && !isZakatMode && (
                   <div className="text-center py-4 space-y-3">
-                    <p className="text-[11px] text-muted-foreground">You will be redirected to the <strong>Setel</strong> app to complete the payment securely.</p>
+                    <div className="p-3 bg-amber-50/30 border border-amber-200 rounded-lg text-[10px] text-amber-900 leading-relaxed">
+                      <strong>Setel is no longer available as a payment method.</strong> Please go back and select another option.
+                    </div>
                   </div>
                 )}
 
-                {/* §Touch 'n Go — redirect to TNG app */}
-                {paymentMethod === 'tng' && (
+                {/* §Touch 'n Go — redirect to TNG app. Hidden in Zakat
+                    mode per Task 3 (Touch 'n Go not available for Zakat). */}
+                {paymentMethod === 'tng' && !isZakatMode && (
                   <div className="text-center py-4 space-y-3">
                     <p className="text-[11px] text-muted-foreground">You will be redirected to the <strong>Touch &apos;n Go</strong> e-wallet to complete the payment securely.</p>
                   </div>
                 )}
 
                 {/* §Standing Instructions — payment goes to email + 3-5 day
-                    contact note (per user spec). */}
-                {paymentMethod === 'standing-instructions' && (
+                    contact note (per user spec). Hidden in Zakat mode per
+                    Task 3 (Standing Instructions not available for Zakat). */}
+                {paymentMethod === 'standing-instructions' && !isZakatMode && (
                   <div className="text-center py-4 space-y-3">
                     <div className="p-3 bg-blue-50/30 border border-blue-200 rounded-lg text-[10px] text-blue-900 leading-relaxed space-y-2 text-left">
                       <p><strong>Standing Instructions request received.</strong></p>
@@ -1558,11 +2105,11 @@ export function WFContribution() {
                 <div className="w-16 h-16 bg-emerald-100 rounded-full mx-auto mb-4 flex items-center justify-center text-2xl">{'\u2713'}</div>
                 <h3 className="text-lg font-bold">{isZakatMode ? 'Thank you for your Zakat contribution.' : 'Thank you for your contribution.'}</h3>
                 <p className="text-sm text-muted-foreground mt-2">{isRecurring ? <>Your contribution of <strong>{fmtMYR(amount)} per {frequency === 'monthly' ? 'month' : frequency === 'quarterly' ? 'quarter' : 'year'}</strong> to &quot;{getSupportLabel()}&quot;, over {recurringCount} {frequency === 'monthly' ? 'months' : frequency === 'quarterly' ? 'quarters' : 'years'} ({fmtMYR(recurringTotal)}), has been received as a recurring contribution.</> : <>Your contribution of <strong>{fmtMYR(amount)}</strong>{isZakatMode ? ' in Zakat' : ''} to &quot;{getSupportLabel()}&quot; has been received.</>}</p>
-                {(behalfMode === 'behalf' || behalfMode === 'honour') && behalfName && <p className="text-[10px] text-muted-foreground mt-1">This contribution is {behalfMode === 'behalf' ? 'on behalf of' : 'in honour of'} <strong>{behalfName}</strong>.</p>}
+                {(behalfMode === 'behalf' || behalfMode === 'honour') && behalfName && !isAnonymous && <p className="text-[10px] text-muted-foreground mt-1">This contribution is {behalfMode === 'behalf' ? 'on behalf of' : 'in honour of'} <strong>{behalfName}</strong>.</p>}
                 <div className="mt-4 p-3 bg-white border rounded-lg text-left space-y-2 text-[11px]">
-                  <div className="flex justify-between"><span className="text-muted-foreground">Transaction ID</span><code className="font-mono">{txnId}</code></div><div className="flex justify-between"><span className="text-muted-foreground">Receipt No.</span><code className="font-mono">{receiptNo}</code></div><div className="flex justify-between"><span className="text-muted-foreground">Date</span><span>8 Sep 2026, 16:04 MYT</span></div><div className="flex justify-between"><span className="text-muted-foreground">Status</span><span className="text-emerald-600 font-medium">Successful</span></div><Separator /><p className="text-[9px] text-muted-foreground"><strong>GC015:</strong> Tax-deductible receipt generated. Available for download.</p>
+                  <div className="flex justify-between"><span className="text-muted-foreground">Transaction ID</span><code className="font-mono">{txnId}</code></div><div className="flex justify-between"><span className="text-muted-foreground">Receipt No.</span><code className="font-mono">{receiptNo}</code></div><div className="flex justify-between"><span className="text-muted-foreground">Date</span><span>8 Sep 2026, 16:04 MYT</span></div><div className="flex justify-between"><span className="text-muted-foreground">Status</span><span className="text-emerald-600 font-medium">Successful</span></div><Separator /><p className="text-[9px] text-muted-foreground"><strong>GC015:</strong> Tax-deductible acknowledgement receipt generated. Available for download.</p>
                 </div>
-                <div className="flex gap-2 mt-4"><Button variant="outline" className="text-[10px] flex-1">{'\u2193'} Download Receipt</Button></div>
+                <div className="flex gap-2 mt-4"><Button variant="outline" className="text-[10px] flex-1">{'\u2193'} Download Acknowledgement Receipt</Button></div>
               </CardContent></Card>
 
               {/* §Zakat mode — show the post-payment prayer (Arabic + transliteration
@@ -1697,7 +2244,7 @@ export function WFContribution() {
           </Card>
 
           <Card className="border-2 border-blue-200">
-            <CardHeader className="pb-2"><CardTitle className="text-sm flex items-center gap-2"><span className="w-6 h-6 rounded-full bg-blue-600 text-white flex items-center justify-center text-[10px] font-bold">✎</span>Prefer to discuss your contribution?</CardTitle></CardHeader>
+            <CardHeader className="pb-2"><CardTitle className="text-sm flex items-center gap-2"><span className="w-6 h-6 rounded-full bg-blue-600 text-white flex items-center justify-center text-[10px] font-bold"></span>Prefer to discuss your contribution?</CardTitle></CardHeader>
             <CardContent className="space-y-3 text-[11px] leading-relaxed">
               <p className="text-muted-foreground">If you have a specific contribution planned, an offering you would like to discuss, or an opportunity to collaborate with UTP, you may contact our fundraising support focal point. They can help connect you with the appropriate University representative or change maker to discuss your intended contribution.</p>
               <div className="grid md:grid-cols-3 gap-2">
@@ -2079,7 +2626,7 @@ Kind regards,
                   </div>
                 ) : (
                   <div className="text-[10px] text-emerald-700 bg-white border border-emerald-200 rounded p-2">
-                    ✓ Thank you for your feedback (score: {helpNpsScore}/10). Your request has been logged.
+                     Thank you for your feedback (score: {helpNpsScore}/10). Your request has been logged.
                   </div>
                 )}
               </div>
@@ -2092,326 +2639,426 @@ Kind regards,
 }
 
 /* ============================================================ */
-/* SUB-COMPONENT: ZakatCalculator                                */
-/*                                                              */
-/* Implements the JAWHAR / MAIPk Zakat Pendapatan formula with   */
-/* sections A–I per the user spec. All sections use the same     */
-/* table layout (formula column + computed result column).       */
-/*                                                              */
-/* Behaviour per latest user spec:                               */
-/*  - B.1 Diri (self) — fixed RM 10,800 cap (NOT user-editable). */
-/*  - B.2 Isteri (wife) — count-based (1–4 wives × RM 5,000 max  */
-/*    each), similar to 3a (children).                          */
-/*  - "Calculate Zakat" button — sections C–I only compute on    */
-/*    click.                                                    */
-/*  - Refresh icon button next to G — resets ALL user inputs to  */
-/*    0 (fixed amounts like diri max are preserved).              */
-/*  - If computed amount is negative, show "not required to pay  */
-/*    zakat" message.                                            */
-/*  - NOTA 1–5 explanatory notes shown at the bottom.            */
+/* SUB-COMPONENT: MoneyTextField (helper)                        */
+/* Bare formatted money text input — no label, no RM prefix.     */
+/* Behaviour (Task 1 — input fix):                              */
+/*   • Empty field shows nothing (not "0.00")                    */
+/*   • While focused, shows the raw digits the user typed        */
+/*     (e.g. "5", "50", "500") so editing is friction-free.      */
+/*   • On blur, formats with thousand separators + 2 decimals   */
+/*     (e.g. "5,000.00").                                        */
+/*   • On focus, returns to plain digits for editing.            */
+/*   • `num()` (top-level helper) already strips commas when     */
+/*     calculating, so onChange always receives a plain number.  */
+/* Lives side-by-side with MoneyInput (which wraps this with     */
+/* label + RM prefix) so the Simpanan row inputs, Saham price    */
+/* input, and EmasPerak gold-price input can all reuse the       */
+/* same behaviour without duplicating the focus/blur logic.      */
 /* ============================================================ */
-function ZakatCalculator({
-  presets,
-  onApplyAmount,
-}: {
-  presets: {
-    gajiPokok: number; elaun: number; komisyen: number; bonus: number; lainLain: number;
-    diriMax: number; isteri: number;
-    anakBawahTanggungan: number; anakIPT: number;
-    ibuBapaMax: number; rawatanMax: number; kesihatanKronikMax: number;
-    kwspLtat: number; nisab: number; tabungHaji: number; zakatRate: number;
-    anakBawahPerChild?: number; anakIPTPerChild?: number;
-  };
-  onApplyAmount: (v: number) => void;
+function MoneyTextField({ value, onChange, className, placeholder, onFocus, onBlur, showZero }: {
+  value: number;
+  onChange: (v: number) => void;
+  className?: string;
+  placeholder?: string;
+  onFocus?: () => void;
+  onBlur?: () => void;
+  showZero?: boolean;
 }) {
-  // §Section A — income sources. User-editable.
-  const [gajiPokok, setGajiPokok] = useState(presets.gajiPokok);
-  const [elaun, setElaun] = useState(presets.elaun);
-  const [komisyen, setKomisyen] = useState(presets.komisyen);
-  const [bonus, setBonus] = useState(presets.bonus);
-  const [lainLain, setLainLain] = useState(presets.lainLain);
-
-  // §Section B — deductions. Diri is FIXED at the cap (not editable). Isteri
-  // is count-based (1–4) × RM 5,000 per wife. Anak rows are count-based like
-  // before. Others are user-editable with caps.
-  const [isteriCount, setIsteriCount] = useState(0);
-  const [anakBawahCount, setAnakBawahCount] = useState(0);
-  const [anakIPTCount, setAnakIPTCount] = useState(0);
-  const [ibuBapa, setIbuBapa] = useState(0);
-  const [rawatan, setRawatan] = useState(0);
-  const [kesihatanKronik, setKesihatanKronik] = useState(0);
-  const [kwspLtat, setKwspLtat] = useState(presets.kwspLtat);
-  // §Section F — Tabung Haji annual contribution. Per user spec, this is
-  // now user-editable (default 0, instead of the read-only backend default).
-  const [tabungHaji, setTabungHaji] = useState(0);
-
-  // §Fixed amounts (NOT reset by the refresh button).
-  const ANAK_BAWAH_PER_CHILD = presets.anakBawahPerChild ?? 2300;
-  const ANAK_IPT_PER_CHILD = presets.anakIPTPerChild ?? 2800;
-  const ISTERI_PER_WIFE = 5000; // fixed by JAWHAR formula
-  const DIRI_MAX = presets.diriMax; // fixed at 10,800 per user spec
-
-  // §Computation state — sections C–I are only computed when "Calculate
-  // Zakat" is clicked. Until then, they show "—" placeholders.
-  const [calculated, setCalculated] = useState<{
-    A: number; B: number; C: number; D: number; E: number; F: number; G: number;
-    H_unrounded: number; annualZakat: number; monthlyZakat: number;
-  } | null>(null);
-
-  // §Section A — total annual income (live sum — displayed even before
-  // calculate is clicked, since A is just an input sum).
-  const A_live = (gajiPokok || 0) + (elaun || 0) + (komisyen || 0) + (bonus || 0) + (lainLain || 0);
-
-  // §Section B — live sum (also displayed before calculate, since B is
-  // just an input sum). Diri is fixed at DIRI_MAX.
-  const B_live = DIRI_MAX
-    + (isteriCount * ISTERI_PER_WIFE)
-    + (anakBawahCount * ANAK_BAWAH_PER_CHILD)
-    + (anakIPTCount * ANAK_IPT_PER_CHILD)
-    + Math.min(ibuBapa, presets.ibuBapaMax)
-    + Math.min(rawatan, presets.rawatanMax)
-    + Math.min(kesihatanKronik, presets.kesihatanKronikMax)
-    + (kwspLtat || 0);
-
-  // §Calculate Zakat — compute sections C–I per JAWHAR formula. The monthly
-  // amount is computed from the UNROUNDED annual H value (per user spec).
-  const calculateZakat = () => {
-    const A = A_live;
-    const B = B_live;
-    const C = A - B;
-    const D = presets.nisab;
-    const E = C >= D ? C : 0;
-    const F = tabungHaji || 0; // §user-editable, default 0
-    const G = E - F;
-    const H_unrounded = G * presets.zakatRate;
-    const annualZakat = Number(H_unrounded.toFixed(2));
-    const monthlyZakat = Number((H_unrounded / 12).toFixed(2));
-    setCalculated({ A, B, C, D, E, F, G, H_unrounded, annualZakat, monthlyZakat });
+  // §Local display state — kept in sync with the parent `value`
+  //   whenever the field is NOT focused (so external resets, apply
+  //   buttons, and calculator recomputes still update the field).
+  //   When `showZero` is true, "0.00" is shown for value 0 (used by the
+  //   Zakat amount field per the restructure spec). Otherwise, the field
+  //   shows nothing for 0 (used by the calculator inputs).
+  const formatDisplay = (v: number) => {
+    if (v > 0) return rm(v);
+    return showZero ? '0.00' : '';
   };
+  const [text, setText] = useState(formatDisplay(value));
+  const focusedRef = useRef(false);
 
-  // §Refresh — reset all USER INPUTS to 0 (fixed amounts like diri max
-  // are preserved). Clears the calculation.
-  const resetInputs = () => {
-    setGajiPokok(0); setElaun(0); setKomisyen(0); setBonus(0); setLainLain(0);
-    setIsteriCount(0); setAnakBawahCount(0); setAnakIPTCount(0);
-    setIbuBapa(0); setRawatan(0); setKesihatanKronik(0); setKwspLtat(0);
-    setTabungHaji(0); // §reset F too
-    setCalculated(null);
-  };
-
-  const fmt = (n: number) => `RM ${Number(n).toLocaleString('en-MY', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-  const dash = '—';
+  useEffect(() => {
+    if (!focusedRef.current) {
+      setText(formatDisplay(value));
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [value, showZero]);
 
   return (
-    <div className="mt-2 border-2 border-amber-300 bg-amber-50/30 rounded-lg p-4 space-y-4">
+    <Input
+      type="text"
+      inputMode="decimal"
+      value={text}
+      onChange={e => {
+        // Strip anything that isn't a digit or dot so the user can
+        // type freely; the parent receives a clean number.
+        const cleaned = e.target.value.replace(/[^0-9.]/g, '');
+        setText(cleaned);
+        const n = Number(cleaned);
+        onChange(isNaN(n) ? 0 : n);
+      }}
+      onFocus={() => {
+        focusedRef.current = true;
+        // §Plain digits for editing — drop thousand separators
+        //   and trailing ".00" so the cursor lands naturally.
+        //   When showZero and value is 0, show empty string while
+        //   editing so the user can start typing.
+        setText(value > 0 ? String(value) : '');
+        onFocus?.();
+      }}
+      onBlur={() => {
+        focusedRef.current = false;
+        // §Format on blur — thousand separators + 2 decimals.
+        setText(formatDisplay(value));
+        onBlur?.();
+      }}
+      className={className}
+      placeholder={placeholder ?? '0.00'}
+    />
+  );
+}
+
+/* ============================================================ */
+/* SUB-COMPONENT: MoneyInput (helper)                            */
+/* Reusable labelled money input with RM prefix. Used by all     */
+/* Zakat calculators so the look + feel stays consistent.        */
+/* Per the restructure spec — each row is now a flex container   */
+/* with `justify-between`: label on the LEFT, RM input on the    */
+/* RIGHT. This is the "previous saving calculator view where     */
+/* details are on left amount on right filling" the user         */
+/* mentioned.                                                   */
+/* Wraps MoneyTextField so the Task 1 input-fix behaviour        */
+/* (plain digits while focused, formatted on blur) is shared.    */
+/* ============================================================ */
+function MoneyInput({ label, value, onChange, hint, placeholder }: {
+  label: string;
+  value: number;
+  onChange: (v: number) => void;
+  hint?: string;
+  placeholder?: string;
+}) {
+  return (
+    <div className="flex items-center justify-between gap-4 py-1.5">
+      <div className="text-left flex-1 min-w-0">
+        <Label className="text-[12px] text-muted-foreground block">{label}</Label>
+        {/* §Threshold helper text — shown as small text ABOVE the
+            readonly/result value (per the restructure spec —
+            "threshold text should appear as small text ABOVE the
+            readonly amount field, not below the label"). When `hint`
+            is provided it renders immediately below the label so the
+            user sees the cap/threshold context alongside the input. */}
+        {hint && <p className="text-[10px] text-muted-foreground mt-0.5">{hint}</p>}
+      </div>
+      <div className="relative w-44 flex-shrink-0">
+        <span className="absolute left-3 top-2.5 text-[12px] font-semibold text-muted-foreground pointer-events-none">RM</span>
+        <MoneyTextField
+          value={value}
+          onChange={onChange}
+          className="h-9 text-[12px] font-medium pl-10 text-right"
+          placeholder={placeholder}
+        />
+      </div>
+    </div>
+  );
+}
+
+/* ============================================================ */
+/* SUB-COMPONENT: CountInput (helper)                            */
+/* Reusable labelled number input for count-based rows (wives,   */
+/* children, etc.). Same flex justify-between layout as          */
+/* MoneyInput so the rows stay aligned.                          */
+/* ============================================================ */
+function CountInput({ label, value, onChange, min = 0, max, suffix, hint }: {
+  label: string;
+  value: number;
+  onChange: (v: number) => void;
+  min?: number;
+  max?: number;
+  suffix?: string;
+  hint?: string;
+}) {
+  return (
+    <div className="flex items-center justify-between gap-4 py-1.5">
+      <div className="text-left flex-1 min-w-0">
+        <Label className="text-[12px] text-muted-foreground block">{label}</Label>
+        {/* §Threshold helper text — small text above the readonly result
+            (per the restructure spec). */}
+        {hint && <p className="text-[10px] text-muted-foreground mt-0.5">{hint}</p>}
+      </div>
+      <div className="flex items-center gap-2 flex-shrink-0">
+        <Input
+          type="number"
+          min={min}
+          max={max}
+          step={1}
+          value={value}
+          onChange={e => {
+            let v = Math.max(min, Math.floor(Number(e.target.value)));
+            if (max !== undefined) v = Math.min(max, v);
+            onChange(isNaN(v) ? 0 : v);
+          }}
+          className="h-9 text-[12px] w-20 text-right"
+        />
+        {suffix && <span className="text-[10px] text-muted-foreground">{suffix}</span>}
+      </div>
+    </div>
+  );
+}
+
+/* ============================================================ */
+/* SUB-COMPONENT: ResultBox (helper)                             */
+/* Reusable result display: label + value with optional amber    */
+/* highlight when the value is non-zero. Per the restructure     */
+/* spec — now a flex row with label on LEFT and value (RM        */
+/* prefix) on RIGHT.                                            */
+/* ============================================================ */
+function ResultBox({ label, value, highlight }: {
+  label: string;
+  value: string;
+  highlight?: boolean;
+}) {
+  // §Per the restructure spec — read-only auto-calculated fields are
+  //   plain result rows: label on the LEFT, value on the RIGHT. No
+  //   circles, badges, or pills. Highlight (amber) when the value is
+  //   non-zero so the user can scan results at a glance.
+  return (
+    <div className={`p-2 border rounded-md flex items-center justify-between gap-2 ${highlight ? 'border-amber-300 bg-amber-50/60' : 'border-muted-foreground/20 bg-muted/10'}`}>
+      <div className="text-[12px] font-medium text-foreground text-left">{label}</div>
+      <div className={`text-[14px] font-bold ${highlight ? 'text-amber-900' : 'text-foreground'}`}>RM {value}</div>
+    </div>
+  );
+}
+
+/* ============================================================ */
+/* SUB-COMPONENT: NisabThresholdBadge (helper)                  */
+/* Shows the read-only Nisab Threshold at the top of every      */
+/* Zakat calculator. Reads from the backend config pushed to    */
+/* sessionStorage 'contribution_zakat_nisab_config'. On hover or */
+/* click, shows a modal/tooltip with the calculation breakdown:  */
+/*   Total Gold Price × 85g ÷ 21 Trading Days = Nisab           */
+/* The same threshold applies to ALL Zakat calculators — it is  */
+/* a shared global value (not per-type).                         */
+/* ============================================================ */
+function NisabThresholdBadge({ nisab }: { nisab: number }) {
+  // §Read the live nisab config snapshot from sessionStorage on mount.
+  // Falls back to DEFAULT_NISAB_CONFIG if not yet pushed.
+  const [cfg, setCfg] = useState<NisabConfig | null>(null);
+  const [showBreakdown, setShowBreakdown] = useState(false);
+  useEffect(() => {
+    try {
+      const raw = sessionStorage.getItem('contribution_zakat_nisab_config');
+      if (raw) {
+        const d = JSON.parse(raw);
+        if (d && Array.isArray(d.rates)) {
+          setCfg({
+            month: typeof d.month === 'string' ? d.month : DEFAULT_NISAB_CONFIG.month,
+            year: typeof d.year === 'string' ? d.year : DEFAULT_NISAB_CONFIG.year,
+            rates: d.rates,
+            total: Number(d.total) || DEFAULT_NISAB_CONFIG.total,
+            lowest: Number(d.lowest) || DEFAULT_NISAB_CONFIG.lowest,
+            highest: Number(d.highest) || DEFAULT_NISAB_CONFIG.highest,
+            average: Number(d.average) || DEFAULT_NISAB_CONFIG.average,
+            tradingDays: Number(d.tradingDays) || DEFAULT_NISAB_CONFIG.tradingDays,
+            nisab: Number(d.nisab) || DEFAULT_NISAB_CONFIG.nisab,
+          });
+          return;
+        }
+      }
+    } catch (e) {}
+    setCfg(DEFAULT_NISAB_CONFIG);
+  }, []);
+
+  const total = cfg?.total ?? DEFAULT_NISAB_CONFIG.total;
+  const tradingDays = cfg?.tradingDays ?? DEFAULT_NISAB_CONFIG.tradingDays;
+  const month = cfg?.month ?? DEFAULT_NISAB_CONFIG.month;
+  const year = cfg?.year ?? DEFAULT_NISAB_CONFIG.year;
+
+  return (
+    <div className="relative inline-block">
+      <button
+        type="button"
+        onClick={() => setShowBreakdown(s => !s)}
+        onMouseEnter={() => setShowBreakdown(true)}
+        onMouseLeave={() => setShowBreakdown(false)}
+        className="w-full flex items-center justify-between gap-2 p-2.5 border-2 border-amber-400 bg-amber-100/60 rounded-md hover:bg-amber-100 cursor-help"
+        title="Click or hover to see the Nisab calculation breakdown"
+      >
+        <div className="flex items-center gap-2">
+          <span className="w-5 h-5 rounded-full bg-amber-500 text-white flex items-center justify-center text-[9px] font-bold">N</span>
+          <div className="text-left">
+            <div className="text-[8px] text-muted-foreground uppercase tracking-wide">Nisab Threshold</div>
+            <div className="text-[9px] text-amber-900 font-mono">{month} {year}</div>
+          </div>
+        </div>
+        <div className="text-[14px] font-bold text-amber-900 font-mono">RM {rm(nisab)}</div>
+      </button>
+      {showBreakdown && (
+        <div className="absolute left-0 right-0 top-full mt-1 z-50 p-3 border border-amber-300 bg-white rounded-md shadow-lg text-[10px] text-amber-900 leading-relaxed space-y-1.5">
+          <div className="font-bold text-[11px] border-b border-amber-200 pb-1 mb-1">Nisab Calculation Breakdown</div>
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-muted-foreground">Total Gold Price:</span>
+            <span className="font-mono font-bold">RM {rm(total)}</span>
+          </div>
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-muted-foreground">× 85g (Nisab grams):</span>
+            <span className="font-mono">× 85</span>
+          </div>
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-muted-foreground">÷ {tradingDays} (Trading Days):</span>
+            <span className="font-mono">÷ {tradingDays}</span>
+          </div>
+          <div className="border-t border-amber-200 pt-1.5 flex items-center justify-between gap-2">
+            <span className="font-bold">= Nisab Threshold:</span>
+            <span className="font-mono font-bold text-[12px]">RM {rm(nisab)}</span>
+          </div>
+          <p className="text-[9px] text-muted-foreground italic pt-1">
+            Nisab = (Total Gold Price × 85g) ÷ {tradingDays} Trading Days. Same threshold applies to all Zakat types.
+          </p>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/* ============================================================ */
+/* SUB-COMPONENT: NisabStatus (helper)                           */
+/* Shows "Zakat WAJIB" (green) or "Zakat TIDAK wajib" (red)      */
+/* based on whether the amount meets the Nisab threshold.       */
+/* ============================================================ */
+function NisabStatus({ amount, nisab }: { amount: number; nisab: number }) {
+  const wajib = amount >= nisab && amount > 0;
+  return (
+    <div className={`p-2.5 rounded-md border-2 text-[11px] leading-relaxed ${wajib ? 'border-emerald-300 bg-emerald-50/50 text-emerald-900' : 'border-red-300 bg-red-50/40 text-red-900'}`}>
+      <div className="flex items-center gap-2">
+        <span className={`w-5 h-5 rounded-full flex items-center justify-center text-[11px] font-bold ${wajib ? 'bg-emerald-600 text-white' : 'bg-red-500 text-white'}`}>{wajib ? 'Z' : '!'}</span>
+        <strong>{wajib ? 'Zakat Obligatory' : 'Zakat Not Obligatory'}</strong>
+      </div>
+      <p className="mt-1">
+        {wajib
+          ? <>Your total <strong>RM {rm(amount)}</strong> meets or exceeds the Nisab threshold of <strong>RM {rm(nisab)}</strong>. Zakat is obligatory at 2.5% of the eligible amount.</>
+          : <>Your total <strong>RM {rm(amount)}</strong> is below the Nisab threshold of <strong>RM {rm(nisab)}</strong>. Zakat is not obligatory at this time.</>}
+      </p>
+    </div>
+  );
+}
+
+/* ============================================================ */
+/* SUB-COMPONENT: AmilContact (helper)                          */
+/* Reusable contact footer for the Amil / Zakat representative.  */
+/* Shown at the bottom of EVERY Zakat calculator (Pendapatan,   */
+/* Simpanan, Perniagaan, Kwsp, Saham, EmasPerak, Fitrah,        */
+/* Livestock) per the restructure spec.                         */
+/* ============================================================ */
+function AmilContact({ heading = 'For clarity or guidance on your Zakat calculation, contact our Amil or Zakat representative:' }: { heading?: string }) {
+  return (
+    <div className="p-3 bg-amber-50 border border-amber-200 rounded-md text-[11px] text-amber-900 leading-relaxed">
+      <div className="font-semibold mb-1.5">{heading}</div>
+      <div className="space-y-1">
+        <div className="flex items-center gap-1.5">
+          <svg className="w-3 h-3 flex-shrink-0 text-amber-700" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z" /></svg>
+          <span className="font-mono">+605-368-8000 ext. 8505</span>
+        </div>
+        <div className="flex items-center gap-1.5">
+          <svg className="w-3 h-3 flex-shrink-0 text-amber-700" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z" /><polyline points="22,6 12,13 2,6" /></svg>
+          <a href="mailto:zakat@utp.edu.my" className="text-blue-600 underline">zakat@utp.edu.my</a>
+        </div>
+      </div>
+      <div className="text-[10px] text-muted-foreground italic mt-1.5">Office hours: Monday - Friday, 8:30 AM - 5:00 PM (MYT).</div>
+    </div>
+  );
+}
+
+/* ============================================================ */
+/* SUB-COMPONENT: PendapatanCalculator (Zakat Earnings)          */
+/*                                                              */
+/* Implements the JAWHAR / MAIPk Had Kifayah formula with         */
+/* sections A (income sources) + B (allowed deductions) + the    */
+/* results grid (gross income, total deductions, net income,     */
+/* annual zakat 2.5%, monthly zakat ÷12).                        */
+/*                                                              */
+/* Per Task 5 — the old sections A–I table layout (read from     */
+/* backend presets) has been replaced with the user-provided     */
+/* inline calculator. All text in English.                       */
+/* ============================================================ */
+function PendapatanCalculator({
+  goldPrice,
+  nisab,
+  onApplyAmount,
+}: {
+  goldPrice: number;
+  nisab: number;
+  onApplyAmount: (v: number) => void;
+}) {
+  // §Section A — income sources (user-editable, default 0).
+  const [gaji, setGaji] = useState(0);          // Basic Salary
+  const [elaun, setElaun] = useState(0);        // Allowance
+  const [komisyen, setKomisyen] = useState(0);   // Commission
+  const [bonus, setBonus] = useState(0);          // Bonus
+  const [lainLain, setLainLain] = useState(0);   // Others
+
+  // §Section B — allowed deductions.
+  // B.1 Self — fixed at DEDUCTIONS.DIRI_MAX (RM 10,800) per JAWHAR.
+  // B.2 Wife — count-based (1–4) × DEDUCTIONS.ISTRI_PER_HEAD.
+  const [isteriCount, setIsteriCount] = useState(0);
+  // B.3a Dependent children below 18 — count × DEDUCTIONS.ANAK_BAWAH_18.
+  const [anakBawahCount, setAnakBawahCount] = useState(0);
+  // B.3b Children in higher education (IPT) — count × DEDUCTIONS.ANAK_IPT.
+  const [anakIPTCount, setAnakIPTCount] = useState(0);
+  // B.4 Contribution to parents — capped at DEDUCTIONS.IBU_BAPA_MAX.
+  const [ibuBapa, setIbuBapa] = useState(0);
+  // B.5a Basic medical expenses — capped at DEDUCTIONS.RAWATAN_ASAS.
+  const [rawatanAsas, setRawatanAsas] = useState(0);
+  // B.5b Chronic illness — capped at DEDUCTIONS.RAWATAN_KRONIK per dependent.
+  const [rawatanKronikCount, setRawatanKronikCount] = useState(0);
+  // B.6 EPF / LTAT actual deduction.
+  const [kwsp, setKwsp] = useState(0);
+  // B.7 Tabung Haji annual contribution (user-editable, default 0).
+  const [tabungHaji, setTabungHaji] = useState(0);
+
+  // §Live computation — no "Calculate" button needed (matches the
+  // user-provided code pattern). All results recompute on every render.
+  const A_gross = num(gaji) + num(elaun) + num(komisyen) + num(bonus) + num(lainLain);
+  const B_self = DEDUCTIONS.DIRI_MAX;
+  const B_isteri = Math.min(Math.max(0, isteriCount), DEDUCTIONS.ISTRI_MAX_COUNT) * DEDUCTIONS.ISTRI_PER_HEAD;
+  const B_anakBawah = Math.max(0, anakBawahCount) * DEDUCTIONS.ANAK_BAWAH_18;
+  const B_anakIPT = Math.max(0, anakIPTCount) * DEDUCTIONS.ANAK_IPT;
+  const B_ibuBapa = Math.min(Math.max(0, ibuBapa), DEDUCTIONS.IBU_BAPA_MAX);
+  const B_rawatanAsas = Math.min(Math.max(0, rawatanAsas), DEDUCTIONS.RAWATAN_ASAS);
+  const B_rawatanKronik = Math.max(0, rawatanKronikCount) * DEDUCTIONS.RAWATAN_KRONIK;
+  const B_kwsp = num(kwsp);
+  const B_tabungHaji = num(tabungHaji);
+  const B_total = B_self + B_isteri + B_anakBawah + B_anakIPT + B_ibuBapa + B_rawatanAsas + B_rawatanKronik + B_kwsp + B_tabungHaji;
+  const C_net = A_gross - B_total;
+  // §Eligible Zakat Income — only if C >= Nisab (else 0).
+  const E_eligible = C_net >= nisab ? C_net : 0;
+  // §G = E - F (Tabung Haji). F is part of B above, so G = E here per
+  // the user-provided code pattern (Tabung Haji was already in the B
+  // deductions row). Annual zakat = 2.5% × G.
+  const G_afterTabungHaji = Math.max(0, E_eligible);
+  const annualZakat = zakatOf(G_afterTabungHaji);
+  const monthlyZakat = annualZakat / 12;
+
+  // §Reset all user inputs to 0 (fixed amounts like B_self are preserved).
+  const resetInputs = () => {
+    setGaji(0); setElaun(0); setKomisyen(0); setBonus(0); setLainLain(0);
+    setIsteriCount(0); setAnakBawahCount(0); setAnakIPTCount(0);
+    setIbuBapa(0); setRawatanAsas(0); setRawatanKronikCount(0);
+    setKwsp(0); setTabungHaji(0);
+  };
+
+  return (
+    <div className="mt-2 border-2 border-amber-300 bg-amber-50/30 rounded-lg p-4 space-y-3">
       {/* Title */}
-      <div>
-        <h5 className="text-[12px] font-bold text-amber-900">Income Zakat Calculation (Had Kifayah Method)</h5>
-        <p className="text-[9px] text-muted-foreground italic mt-0.5">Calculate your annual / monthly Zakat Pendapatan based on the JAWHAR / MAIPk formula.</p>
-      </div>
-
-      {/* §A — Income from all sources (table layout) */}
-      <div className="space-y-2">
-        <div className="text-[10px] font-bold text-amber-800 border-b border-amber-300 pb-1">A. Income from All Sources</div>
-        <table className="w-full text-[10px]">
-          <thead>
-            <tr className="text-muted-foreground text-[9px]">
-              <th className="text-left font-medium py-1">Component</th>
-              <th className="text-left font-medium py-1">Formula / Input</th>
-              <th className="text-right font-medium py-1">Amount (RM)</th>
-            </tr>
-          </thead>
-          <tbody>
-            {[
-              { label: 'Basic Salary',     val: gajiPokok, set: setGajiPokok },
-              { label: 'Allowance',        val: elaun,    set: setElaun },
-              { label: 'Commission',       val: komisyen, set: setKomisyen },
-              { label: 'Bonus',            val: bonus,    set: setBonus },
-              { label: 'Others',           val: lainLain, set: setLainLain },
-            ].map(row => (
-              <tr key={row.label} className="border-t border-amber-200/50">
-                <td className="py-1">{row.label}</td>
-                <td className="py-1 text-muted-foreground text-[9px]">Annual income</td>
-                <td className="py-1 text-right">
-                  <Input type="number" min={0} step="0.01" value={row.val} onChange={e => row.set(Math.max(0, Number(e.target.value)))} className="h-7 text-[10px] text-right w-28 ml-auto" />
-                </td>
-              </tr>
-            ))}
-            <tr className="bg-amber-100/50 font-bold border-t-2 border-amber-300">
-              <td className="py-1.5" colSpan={2}>TOTAL INCOME (A)</td>
-              <td className="py-1.5 text-right font-mono">{fmt(A_live)}</td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
-
-      {/* §B — Less allowed expenses (table layout) */}
-      <div className="space-y-2">
-        <div className="text-[10px] font-bold text-amber-800 border-b border-amber-300 pb-1">B. Less Allowed Expenses</div>
-        <table className="w-full text-[10px]">
-          <thead>
-            <tr className="text-muted-foreground text-[9px]">
-              <th className="text-left font-medium py-1">Component</th>
-              <th className="text-left font-medium py-1">Calculation Method</th>
-              <th className="text-right font-medium py-1">Amount (RM)</th>
-            </tr>
-          </thead>
-          <tbody>
-            {/* §1. Diri — fixed at DIRI_MAX, NOT user-editable per user spec */}
-            <tr className="border-t border-amber-200/50 bg-amber-100/30">
-              <td className="py-1">1. Self <span className="text-[8px] text-amber-700 ml-1">(fixed)</span></td>
-              <td className="py-1 text-muted-foreground text-[9px]">Up to maximum {fmt(DIRI_MAX)} per year</td>
-              <td className="py-1 text-right font-mono">{fmt(DIRI_MAX)}</td>
-            </tr>
-            {/* §2. Isteri — count-based (1–4) × RM 5,000 max each, similar to 3a */}
-            <tr className="border-t border-amber-200/50">
-              <td className="py-1">2. Wife</td>
-              <td className="py-1 text-muted-foreground text-[9px]">{fmt(ISTERI_PER_WIFE)} × number of wives (max 4)</td>
-              <td className="py-1 text-right">
-                <div className="flex items-center justify-end gap-1">
-                  <Input type="number" min={0} max={4} step="1" value={isteriCount} onChange={e => setIsteriCount(Math.min(4, Math.max(0, Math.floor(Number(e.target.value)))))} className="h-7 text-[10px] text-right w-16" />
-                  <span className="text-[9px] text-muted-foreground">×{fmt(ISTERI_PER_WIFE)}</span>
-                </div>
-                <div className="text-[9px] text-right font-mono mt-0.5">{fmt(isteriCount * ISTERI_PER_WIFE)}</div>
-              </td>
-            </tr>
-            <tr className="border-t border-amber-200/50">
-              <td className="py-1">3a. Dependent Children</td>
-              <td className="py-1 text-muted-foreground text-[9px]">{fmt(ANAK_BAWAH_PER_CHILD)} × number of children</td>
-              <td className="py-1 text-right">
-                <div className="flex items-center justify-end gap-1">
-                  <Input type="number" min={0} step="1" value={anakBawahCount} onChange={e => setAnakBawahCount(Math.max(0, Math.floor(Number(e.target.value))))} className="h-7 text-[10px] text-right w-16" />
-                  <span className="text-[9px] text-muted-foreground">×{fmt(ANAK_BAWAH_PER_CHILD)}</span>
-                </div>
-                <div className="text-[9px] text-right font-mono mt-0.5">{fmt(anakBawahCount * ANAK_BAWAH_PER_CHILD)}</div>
-              </td>
-            </tr>
-            <tr className="border-t border-amber-200/50">
-              <td className="py-1">3b. Children in Higher Education (IPT)</td>
-              <td className="py-1 text-muted-foreground text-[9px]">{fmt(ANAK_IPT_PER_CHILD)} × number of children</td>
-              <td className="py-1 text-right">
-                <div className="flex items-center justify-end gap-1">
-                  <Input type="number" min={0} step="1" value={anakIPTCount} onChange={e => setAnakIPTCount(Math.max(0, Math.floor(Number(e.target.value))))} className="h-7 text-[10px] text-right w-16" />
-                  <span className="text-[9px] text-muted-foreground">×{fmt(ANAK_IPT_PER_CHILD)}</span>
-                </div>
-                <div className="text-[9px] text-right font-mono mt-0.5">{fmt(anakIPTCount * ANAK_IPT_PER_CHILD)}</div>
-              </td>
-            </tr>
-            <tr className="border-t border-amber-200/50">
-              <td className="py-1">4. Contribution to Parents</td>
-              <td className="py-1 text-muted-foreground text-[9px]">Up to maximum {fmt(presets.ibuBapaMax)} per year</td>
-              <td className="py-1 text-right">
-                <Input type="number" min={0} max={presets.ibuBapaMax} step="0.01" value={ibuBapa} onChange={e => setIbuBapa(Math.min(Math.max(0, Number(e.target.value)), presets.ibuBapaMax))} className="h-7 text-[10px] text-right w-28 ml-auto" />
-              </td>
-            </tr>
-            <tr className="border-t border-amber-200/50">
-              <td className="py-1">5a. Medical Expenses</td>
-              <td className="py-1 text-muted-foreground text-[9px]">Up to {fmt(presets.rawatanMax)}</td>
-              <td className="py-1 text-right">
-                <Input type="number" min={0} max={presets.rawatanMax} step="0.01" value={rawatan} onChange={e => setRawatan(Math.min(Math.max(0, Number(e.target.value)), presets.rawatanMax))} className="h-7 text-[10px] text-right w-28 ml-auto" />
-              </td>
-            </tr>
-            <tr className="border-t border-amber-200/50">
-              <td className="py-1">5b. Chronic Illness</td>
-              <td className="py-1 text-muted-foreground text-[9px]">Up to {fmt(presets.kesihatanKronikMax)}</td>
-              <td className="py-1 text-right">
-                <Input type="number" min={0} max={presets.kesihatanKronikMax} step="0.01" value={kesihatanKronik} onChange={e => setKesihatanKronik(Math.min(Math.max(0, Number(e.target.value)), presets.kesihatanKronikMax))} className="h-7 text-[10px] text-right w-28 ml-auto" />
-              </td>
-            </tr>
-            <tr className="border-t border-amber-200/50">
-              <td className="py-1">6. EPF / LTAT</td>
-              <td className="py-1 text-muted-foreground text-[9px]">Actual deduction</td>
-              <td className="py-1 text-right">
-                <Input type="number" min={0} step="0.01" value={kwspLtat} onChange={e => setKwspLtat(Math.max(0, Number(e.target.value)))} className="h-7 text-[10px] text-right w-28 ml-auto" />
-              </td>
-            </tr>
-            <tr className="bg-amber-100/50 font-bold border-t-2 border-amber-300">
-              <td className="py-1.5" colSpan={2}>TOTAL ALLOWED EXPENSES (B)</td>
-              <td className="py-1.5 text-right font-mono">{fmt(B_live)}</td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
-
-
-      {/* §C — Net Income (no table header, just formula + result) */}
-      <div className="space-y-1.5">
-        <div className="text-[10px] font-bold text-amber-800 border-b border-amber-300 pb-1">C. Net Income</div>
-        <div className="flex items-center justify-between text-[10px] py-1">
-          <div className="text-muted-foreground font-mono text-[9px]">C = A − B</div>
-          <div className="text-right font-mono">
-            {calculated ? (
-              <span>
-                {fmt(calculated.A)} − {fmt(calculated.B)} = <strong className="text-amber-900">{fmt(calculated.C)}</strong>
-              </span>
-            ) : dash}
-          </div>
+      <div className="flex items-start justify-between gap-2">
+        <div>
+          <h5 className="text-[13px] font-bold text-amber-900">Income Zakat Calculation (Had Kifayah Method)</h5>
+          <p className="text-[11px] text-muted-foreground italic mt-1">JAWHAR / MAIPk formula - calculate your annual and monthly Zakat Pendapatan.</p>
         </div>
-      </div>
-
-      {/* §D — Current Nisab Threshold (no table header) */}
-      <div className="space-y-1.5">
-        <div className="text-[10px] font-bold text-amber-800 border-b border-amber-300 pb-1">D. Current Nisab Threshold</div>
-        <div className="flex items-center justify-between text-[10px] py-1">
-          <div className="text-muted-foreground text-[9px]">Backend-managed threshold</div>
-          <div className="text-right font-mono font-bold text-amber-900">{fmt(presets.nisab)}</div>
-        </div>
-      </div>
-
-      {/* §E — Eligible Zakat Income (no table header) */}
-      <div className="space-y-1.5">
-        <div className="text-[10px] font-bold text-amber-800 border-b border-amber-300 pb-1">E. Eligible Zakat Income</div>
-        <div className="flex items-center justify-between text-[10px] py-1">
-          <div className="text-muted-foreground font-mono text-[9px]">E = C if C ≥ D, else 0</div>
-          <div className="text-right font-mono">
-            {calculated ? (
-              calculated.E > 0 ? (
-                <span>
-                  {fmt(calculated.C)} ≥ {fmt(calculated.D)} ⇒ <strong className="text-amber-900">{fmt(calculated.E)}</strong>
-                </span>
-              ) : (
-                <span className="text-red-700">
-                  {fmt(calculated.C)} &lt; {fmt(calculated.D)} ⇒ <strong>0 (below Nisab)</strong>
-                </span>
-              )
-            ) : dash}
-          </div>
-        </div>
-      </div>
-
-      {/* §F — Tabung Haji Deduction — user-editable, default 0 per user spec (no table header) */}
-      <div className="space-y-1.5">
-        <div className="text-[10px] font-bold text-amber-800 border-b border-amber-300 pb-1">F. Tabung Haji Deduction</div>
-        <div className="flex items-center justify-between text-[10px] py-1">
-          <div className="text-muted-foreground text-[9px]">Annual Tabung Haji contribution</div>
-          <div className="text-right">
-            <Input
-              type="number"
-              min={0}
-              step="0.01"
-              value={tabungHaji}
-              onChange={e => setTabungHaji(Math.max(0, Number(e.target.value)))}
-              className="h-7 text-[10px] text-right w-28 ml-auto"
-            />
-          </div>
-        </div>
-      </div>
-
-      {/* §Calculate Zakat button + Reset icon button — side by side per user
-          spec ("move the refresh button next to the calculate zakat"). */}
-      <div className="flex items-center gap-2 pt-1">
-        <Button
-          size="sm"
-          className="text-[11px] h-9 bg-amber-600 hover:bg-amber-700 text-white font-semibold flex-1"
-          onClick={calculateZakat}
-        >
-          Calculate Zakat
-        </Button>
         <button
           onClick={resetInputs}
           title="Reset all fields to 0 (fixed amounts preserved)"
           aria-label="Reset calculator fields"
-          className="flex items-center gap-1.5 px-2.5 h-9 rounded-md border border-amber-300 text-amber-700 hover:bg-amber-100 text-[10px] font-medium flex-shrink-0"
+          className="flex items-center gap-1.5 px-2.5 h-8 rounded-md border border-amber-300 text-amber-700 hover:bg-amber-100 text-[11px] font-medium flex-shrink-0"
         >
           <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
             <polyline points="23 4 23 10 17 10" />
@@ -2421,96 +3068,1207 @@ function ZakatCalculator({
         </button>
       </div>
 
-      {/* §G — Net Income after Tabung Haji Deduction (no table header) */}
-      <div className="space-y-1.5">
-        <div className="text-[10px] font-bold text-amber-800 border-b border-amber-300 pb-1">G. Net Income after Tabung Haji Deduction</div>
-        <div className="flex items-center justify-between text-[10px] py-1">
-          <div className="text-muted-foreground font-mono text-[9px]">G = E − F</div>
-          <div className="text-right font-mono">
-            {calculated ? (
-              <span>
-                {fmt(calculated.E)} − {fmt(calculated.F)} = <strong className="text-amber-900">{fmt(calculated.G)}</strong>
-              </span>
-            ) : dash}
-          </div>
-        </div>
+      {/* §Nisab Threshold — read-only, same value across ALL Zakat calculators.
+          Per the restructure spec, this badge sits at the top of every
+          calculator. Hover or click to reveal the breakdown modal. */}
+      <NisabThresholdBadge nisab={nisab} />
+
+      {/* §A - Income from All Sources (plain text heading, no circles). */}
+      <div className="space-y-2">
+        <div className="text-[13px] font-bold text-amber-800 border-b border-amber-300 pb-1">A. Income from All Sources (Annual)</div>
+        <MoneyInput label="Basic Salary" value={gaji} onChange={setGaji} placeholder="0.00" />
+        <MoneyInput label="Allowance" value={elaun} onChange={setElaun} placeholder="0.00" />
+        <MoneyInput label="Commission" value={komisyen} onChange={setKomisyen} placeholder="0.00" />
+        <MoneyInput label="Bonus" value={bonus} onChange={setBonus} placeholder="0.00" />
+        <MoneyInput label="Others" value={lainLain} onChange={setLainLain} placeholder="0.00" />
+        <ResultBox label="A. Gross Income" value={rm(A_gross)} highlight={A_gross > 0} />
       </div>
 
-      {/* §H — Annual Zakat (no table header) */}
-      <div className="space-y-1.5">
-        <div className="text-[10px] font-bold text-amber-800 border-b border-amber-300 pb-1">H. Annual Zakat</div>
-        <div className="flex items-center justify-between text-[10px] py-1">
-          <div className="text-muted-foreground font-mono text-[9px]">H = G × {(presets.zakatRate * 100).toFixed(1)}% (unrounded)</div>
-          <div className="text-right font-mono">
-            {calculated ? (
-              <span>
-                {fmt(calculated.G)} × {presets.zakatRate} = <strong className="text-amber-900">{fmt(calculated.annualZakat)}</strong>
-                <div className="text-[8px] text-muted-foreground">unrounded: {calculated.H_unrounded.toFixed(3)}</div>
-              </span>
-            ) : dash}
+      {/* §B - Less Allowed Expenses (plain text heading). */}
+      <div className="space-y-2">
+        <div className="text-[13px] font-bold text-amber-800 border-b border-amber-300 pb-1">B. Less Allowed Expenses</div>
+        {/* B.1 Self - fixed at DIRI_MAX. Plain row style, no border/box. */}
+        <div className="flex items-center justify-between gap-4 py-1.5">
+          <Label className="text-[12px] text-muted-foreground text-left flex-1 min-w-0">1. Self (fixed cap — RM {rm(DEDUCTIONS.DIRI_MAX)}/year)</Label>
+          <span className="text-[14px] font-bold text-amber-900 w-32 text-right">RM {rm(B_self)}</span>
+        </div>
+        {/* B.2 Wife - count-based × ISTRI_PER_HEAD. Threshold text ABOVE the
+            readonly result (per the restructure spec). */}
+        <div className="space-y-1.5 py-1.5">
+          <div className="flex items-center justify-between gap-4">
+            <Label className="text-[12px] text-muted-foreground text-left flex-1 min-w-0">2. Wife</Label>
+            <Input type="number" min={0} max={DEDUCTIONS.ISTRI_MAX_COUNT} step={1} value={isteriCount} onChange={e => setIsteriCount(Math.min(DEDUCTIONS.ISTRI_MAX_COUNT, Math.max(0, Math.floor(Number(e.target.value)))))} className="h-9 text-[12px] w-20 text-right" />
+          </div>
+          <div className="flex flex-col items-end gap-0.5">
+            <p className="text-[10px] text-muted-foreground">Max 4 × RM 5,000</p>
+            <span className="text-[14px] font-bold text-amber-900">RM {rm(B_isteri)}</span>
           </div>
         </div>
-      </div>
-
-      {/* §I — Monthly Zakat Deduction (from UNROUNDED H, no table header) */}
-      <div className="space-y-1.5">
-        <div className="text-[10px] font-bold text-emerald-800 border-b border-emerald-300 pb-1">I. Monthly Zakat Deduction</div>
-        <div className="flex items-center justify-between text-[10px] py-1 bg-emerald-50/40 -mx-1 px-1 rounded">
-          <div className="text-muted-foreground font-mono text-[9px]">I = H (unrounded) ÷ 12</div>
-          <div className="text-right font-mono font-bold text-emerald-900">
-            {calculated ? (
-              <span>
-                {calculated.H_unrounded.toFixed(3)} ÷ 12 = <strong>{fmt(calculated.monthlyZakat)}</strong>
-              </span>
-            ) : dash}
+        {/* B.3a Dependent children below 18. */}
+        <div className="space-y-1.5 py-1.5">
+          <div className="flex items-center justify-between gap-4">
+            <Label className="text-[12px] text-muted-foreground text-left flex-1 min-w-0">3a. Dependent Children (below 18)</Label>
+            <Input type="number" min={0} step={1} value={anakBawahCount} onChange={e => setAnakBawahCount(Math.max(0, Math.floor(Number(e.target.value))))} className="h-9 text-[12px] w-20 text-right" />
+          </div>
+          <div className="flex flex-col items-end gap-0.5">
+            <p className="text-[10px] text-muted-foreground">RM 2,300 per child</p>
+            <span className="text-[14px] font-bold text-amber-900">RM {rm(B_anakBawah)}</span>
           </div>
         </div>
+        {/* B.3b Children in higher education. */}
+        <div className="space-y-1.5 py-1.5">
+          <div className="flex items-center justify-between gap-4">
+            <Label className="text-[12px] text-muted-foreground text-left flex-1 min-w-0">3b. Children in Higher Education (IPT)</Label>
+            <Input type="number" min={0} step={1} value={anakIPTCount} onChange={e => setAnakIPTCount(Math.max(0, Math.floor(Number(e.target.value))))} className="h-9 text-[12px] w-20 text-right" />
+          </div>
+          <div className="flex flex-col items-end gap-0.5">
+            <p className="text-[10px] text-muted-foreground">RM 2,800 per child</p>
+            <span className="text-[14px] font-bold text-amber-900">RM {rm(B_anakIPT)}</span>
+          </div>
+        </div>
+        {/* B.4 Contribution to parents */}
+        <MoneyInput label={`4. Contribution to Parents (cap RM ${rm(DEDUCTIONS.IBU_BAPA_MAX)})`} value={ibuBapa} onChange={v => setIbuBapa(Math.min(v, DEDUCTIONS.IBU_BAPA_MAX))} placeholder="0.00" />
+        {/* B.5a Basic medical expenses */}
+        <MoneyInput label={`5a. Basic Medical Expenses (cap RM ${rm(DEDUCTIONS.RAWATAN_ASAS)})`} value={rawatanAsas} onChange={v => setRawatanAsas(Math.min(v, DEDUCTIONS.RAWATAN_ASAS))} placeholder="0.00" />
+        {/* B.5b Chronic illness - count × RAWATAN_KRONIK. Threshold text ABOVE
+            the readonly result. */}
+        <div className="space-y-1.5 py-1.5">
+          <div className="flex items-center justify-between gap-4">
+            <Label className="text-[12px] text-muted-foreground text-left flex-1 min-w-0">5b. Chronic Illness Dependents</Label>
+            <Input type="number" min={0} step={1} value={rawatanKronikCount} onChange={e => setRawatanKronikCount(Math.max(0, Math.floor(Number(e.target.value))))} className="h-9 text-[12px] w-20 text-right" />
+          </div>
+          <div className="flex flex-col items-end gap-0.5">
+            <p className="text-[10px] text-muted-foreground">RM 2,400 per person</p>
+            <span className="text-[14px] font-bold text-amber-900">RM {rm(B_rawatanKronik)}</span>
+          </div>
+        </div>
+        {/* B.6 EPF / LTAT */}
+        <MoneyInput label="6. EPF / LTAT (actual deduction)" value={kwsp} onChange={setKwsp} placeholder="0.00" />
+        {/* B.7 Tabung Haji */}
+        <MoneyInput label="7. Tabung Haji (annual contribution)" value={tabungHaji} onChange={setTabungHaji} placeholder="0.00" />
+        <ResultBox label="B. Total Allowed Deductions" value={rm(B_total)} highlight={B_total > 0} />
       </div>
 
-      {/* §Negative-amount / below-Nisab notice — English */}
-      {calculated && (calculated.C < 0 || calculated.E === 0) && (
-        <div className="p-3 bg-red-50 border-2 border-red-300 rounded-md text-[11px] text-red-900 leading-relaxed">
-          <strong>Not required to pay Zakat.</strong>{' '}
-          {calculated.C < 0
-            ? <>Net income (C = {fmt(calculated.C)}) is negative. There is no Zakat Pendapatan obligation for this year.</>
-            : <>Net income (C = {fmt(calculated.C)}) does not exceed the Current Nisab Threshold (D = {fmt(calculated.D)}). There is no Zakat Pendapatan obligation for this year.</>}
-        </div>
-      )}
+      {/* §Results grid - net income, annual zakat, monthly zakat. All
+          read-only auto-calculated fields are plain result rows with the
+          label on the left and value on the right (no circles/badges). */}
+      <div className="space-y-2 mt-3">
+        <div className="text-[13px] font-bold text-amber-800 border-b border-amber-300 pb-1">Results</div>
+        <ResultBox label="C. Net Income (A - B)" value={rm(C_net)} />
+        <ResultBox label="D. Nisab Threshold" value={rm(nisab)} />
+        <ResultBox label="E. Eligible Zakat Income" value={rm(E_eligible)} highlight={E_eligible > 0} />
+        <ResultBox label="Annual Zakat (2.5%)" value={rm(annualZakat)} highlight={annualZakat > 0} />
+        <ResultBox label="Monthly Zakat (÷12)" value={rm(monthlyZakat)} highlight={monthlyZakat > 0} />
+        <NisabStatus amount={C_net} nisab={nisab} />
+      </div>
 
-      {/* §Apply buttons — only enabled when calculation succeeds + amount > 0 */}
-      {calculated && calculated.annualZakat > 0 && (
+      {/* §Apply buttons - only enabled when annual zakat > 0 */}
+      {annualZakat > 0 && (
         <div className="flex flex-col sm:flex-row gap-2 pt-2 border-t border-amber-300">
-          <Button variant="outline" size="sm" className="text-[10px] h-8 flex-1 border-amber-300 text-amber-700 hover:bg-amber-50" onClick={() => onApplyAmount(calculated.monthlyZakat)}>
-            Apply Monthly Amount — RM {calculated.monthlyZakat.toFixed(2)}
+          <Button variant="outline" size="sm" className="text-[11px] h-8 flex-1 border-amber-300 text-amber-700 hover:bg-amber-50" onClick={() => onApplyAmount(Number(monthlyZakat.toFixed(2)))}>
+            Apply Monthly Amount - RM {rm(monthlyZakat)}
           </Button>
-          <Button variant="outline" size="sm" className="text-[10px] h-8 flex-1 border-amber-300 text-amber-700 hover:bg-amber-50" onClick={() => onApplyAmount(calculated.annualZakat)}>
-            Apply Annual Amount — RM {calculated.annualZakat.toFixed(2)}
+          <Button variant="outline" size="sm" className="text-[11px] h-8 flex-1 border-amber-300 text-amber-700 hover:bg-amber-50" onClick={() => onApplyAmount(Number(annualZakat.toFixed(2)))}>
+            Apply Annual Amount - RM {rm(annualZakat)}
           </Button>
         </div>
       )}
 
-      {/* §NOTES 1-5 — translated to English per user spec */}
+      {/* §NOTES - translated to English */}
       <div className="p-3 bg-amber-50 border border-amber-200 rounded-md space-y-1.5">
-        <div className="text-[10px] font-bold text-amber-900 mb-1">NOTES</div>
-        <ol className="text-[9px] text-amber-900 leading-relaxed list-decimal pl-4 space-y-1">
+        <div className="text-[12px] font-bold text-amber-900 mb-1">NOTES</div>
+        <ol className="text-[11px] text-amber-900 leading-relaxed list-decimal pl-4 space-y-1">
           <li>The self deduction takes into account a minimum monthly income of RM 900.00 based on the expenditure for the basic needs of an individual.</li>
-          <li>Dependent children are allowed a deduction of RM 2,300.00 per person per year, including children who are not yet working, while children still studying at higher-education institutions (IPT) are allowed a deduction of RM 2,800.00 per year.</li>
-          <li>Deduction is only allowed if there is a contribution to parents, and is limited to RM 3,000.00 per year.</li>
-          <li>The deduction for medical treatment is only allowed for oneself and household members up to RM 500.00. If the cost of treatment is borne by the employer or takaful, the deduction is not allowed.</li>
-          <li>For those with dependants who have chronic health problems, an additional deduction of RM 2,400.00 per year per individual is allowed.</li>
+          <li>Dependent children are allowed a deduction of RM {rm(DEDUCTIONS.ANAK_BAWAH_18)} per person per year, including children who are not yet working, while children still studying at higher-education institutions (IPT) are allowed a deduction of RM {rm(DEDUCTIONS.ANAK_IPT)} per year.</li>
+          <li>Deduction is only allowed if there is a contribution to parents, and is limited to RM {rm(DEDUCTIONS.IBU_BAPA_MAX)} per year.</li>
+          <li>The deduction for medical treatment is only allowed for oneself and household members up to RM {rm(DEDUCTIONS.RAWATAN_ASAS)}. If the cost of treatment is borne by the employer or takaful, the deduction is not allowed.</li>
+          <li>For those with dependants who have chronic health problems, an additional deduction of RM {rm(DEDUCTIONS.RAWATAN_KRONIK)} per year per individual is allowed.</li>
         </ol>
       </div>
 
       {/* §Contact our Amil / Zakat representative */}
-      <div className="p-2.5 bg-amber-50 border border-amber-200 rounded-md text-[10px] text-amber-900 leading-relaxed">
-        <div className="font-semibold mb-0.5">For clarity or guidance on your Zakat calculation, contact our Amil or Zakat representative:</div>
-        <div className="text-[10px] font-mono">📞 +605-368-8000 ext. 8505</div>
-        <div className="text-[10px]"><a href="mailto:zakat@utp.edu.my" className="text-blue-600 underline">✉ zakat@utp.edu.my</a></div>
-        <div className="text-[9px] text-muted-foreground italic mt-1">Office hours: Monday – Friday, 8:30 AM – 5:00 PM (MYT).</div>
+      <AmilContact />
+    </div>
+  );
+}
+
+/* ============================================================ */
+/* SUB-COMPONENT: SimpananCalculator (Zakat Savings)             */
+/*                                                              */
+/* Dynamic bank rows. Per the restructure spec — starts with    */
+/* ONE row (was 5 pre-filled). Each row has bank name (LEFT) +  */
+/* lowest balance RM input (RIGHT) — flex justify-between.     */
+/* "+ Add another row" button adds a new row; each row has a    */
+/* "remove" (×) button to delete it. Total = sum of all rows;  */
+/* if total >= nisab, Zakat = 2.5% of total.                    */
+/* ============================================================ */
+function SimpananCalculator({ nisab, onApplyAmount }: {
+  nisab: number;
+  onApplyAmount: (v: number) => void;
+}) {
+  // §Start with ONE empty row. Per Task 6 — dynamic add/remove so
+  // the donor only sees the rows they need.
+  const [rows, setRows] = useState([{ name: '', baki: 0 }]);
+  const updateRow = (i: number, patch: Partial<{ name: string; baki: number }>) => {
+    setRows(prev => prev.map((r, idx) => idx === i ? { ...r, ...patch } : r));
+  };
+  const addRow = () => setRows(prev => [...prev, { name: '', baki: 0 }]);
+  const removeRow = (i: number) => setRows(prev => prev.filter((_, idx) => idx !== i));
+  const total = rows.reduce((s, r) => s + num(r.baki), 0);
+  const zakat = total >= nisab ? zakatOf(total) : 0;
+
+  return (
+    <div className="mt-2 border-2 border-amber-300 bg-amber-50/30 rounded-lg p-4 space-y-3">
+      <div>
+        <h5 className="text-[13px] font-bold text-amber-900">Savings Zakat Calculator</h5>
+        <p className="text-[11px] text-muted-foreground italic mt-1">Enter your lowest bank balances for the year. Click "+ Add another row" to add more banks.</p>
+      </div>
+
+      {/* §Nisab Threshold — read-only, same value across ALL Zakat calculators. */}
+      <NisabThresholdBadge nisab={nisab} />
+
+      <div className="space-y-3">
+        <div className="text-[13px] font-bold text-amber-800 border-b border-amber-300 pb-1">Bank Balances (lowest for the year)</div>
+        {rows.map((r, i) => (
+          <div key={i} className="flex items-center gap-2 p-2.5 border border-amber-200 rounded-md bg-white">
+            <span className="text-[11px] text-muted-foreground font-mono w-6 text-center flex-shrink-0">{i + 1}.</span>
+            <div className="flex-1 min-w-0">
+              <Label className="text-[12px] text-muted-foreground">Bank Name</Label>
+              <Input value={r.name} onChange={e => updateRow(i, { name: e.target.value })} className="h-9 text-[12px] mt-0.5" placeholder="e.g. Maybank, CIMB, RHB..." />
+            </div>
+            <div className="w-44 flex-shrink-0">
+              <Label className="text-[12px] text-muted-foreground">Lowest Balance</Label>
+              <div className="relative mt-0.5">
+                <span className="absolute left-3 top-2.5 text-[12px] font-semibold text-muted-foreground pointer-events-none">RM</span>
+                <MoneyTextField
+                  value={r.baki}
+                  onChange={v => updateRow(i, { baki: v })}
+                  className="h-9 text-[12px] font-medium pl-9 text-right"
+                  placeholder="0.00"
+                />
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => removeRow(i)}
+              disabled={rows.length === 1}
+              title={rows.length === 1 ? 'Cannot remove the last row' : 'Remove this row'}
+              aria-label="Remove this row"
+              className="w-7 h-7 flex items-center justify-center rounded-md border border-red-300 text-red-600 hover:bg-red-50 disabled:opacity-30 disabled:cursor-not-allowed flex-shrink-0 mt-3"
+            >
+              <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" /></svg>
+            </button>
+          </div>
+        ))}
+        <button
+          type="button"
+          onClick={addRow}
+          className="w-full flex items-center justify-center gap-1.5 py-2 border-2 border-dashed border-amber-300 rounded-md text-[11px] font-medium text-amber-700 hover:bg-amber-50"
+        >
+          <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" /></svg>
+          Add another row
+        </button>
+      </div>
+      <div className="space-y-2 mt-3">
+        <ResultBox label="Total Savings" value={rm(total)} highlight={total > 0} />
+        <ResultBox label="Zakat (2.5%)" value={rm(zakat)} highlight={zakat > 0} />
+      </div>
+      <NisabStatus amount={total} nisab={nisab} />
+      {zakat > 0 && (
+        <Button variant="outline" size="sm" className="text-[11px] h-8 w-full border-amber-300 text-amber-700 hover:bg-amber-50" onClick={() => onApplyAmount(Number(zakat.toFixed(2)))}>
+          Apply Zakat Amount - RM {rm(zakat)}
+        </Button>
+      )}
+      <AmilContact />
+    </div>
+  );
+}
+
+/* ============================================================ */
+/* SUB-COMPONENT: PerniagaanCalculator (Zakat Business)         */
+/*                                                              */
+/* A. Assets - 6 items (stok, tunai bank, tunai tangan,         */
+/*    penghutang, pelaburan, aset dibeli).                      */
+/* B. Deductions - 12 items (hutang operasi, hutang lapuk,      */
+/*    hutang pembekal, gaji, sewa, takaful, penyelenggaraan,     */
+/*    cukai, GST, derma, zakat dibayar, promosi).               */
+/* Net = A - B. If net >= nisab, Zakat = 2.5% of net.            */
+/* ============================================================ */
+
+/* §Business Zakat Definitions modal — opens when the user clicks
+   "View Definitions" inside PerniagaanCalculator. Contains the
+   15 BM-to-English translated definitions (each with sub-points
+   a, b, c, d) covering assets and deductions used in the
+   Business Zakat calculation. */
+const BUSINESS_ZAKAT_DEFINITIONS: { n: string; t: string; subs: string[] }[] = [
+  {
+    n: '1', t: 'Stock Value',
+    subs: [
+      'a. Finished goods ready for sale.',
+      'b. Goods directly involved in the trader\'s business.',
+      'c. Raw materials are NOT counted as finished stock.',
+      'd. Perishable goods that have expired are not counted for zakat.',
+    ],
+  },
+  {
+    n: '2', t: 'Cash in Bank',
+    subs: [
+      'a. Funds allocated for business only.',
+      'b. Money in Islamic or conventional banks is both counted.',
+      'c. Bank loans used as business capital are included.',
+      'd. Mixed accounts (business + personal) — estimate the ratio; if mostly business, count it as business source.',
+    ],
+  },
+  {
+    n: '3', t: 'Cash on Hand',
+    subs: [
+      'a. Cash held by the trader for business purposes.',
+      'b. Cash owed to third parties but still in hand at haul time is still zakatable by the holder.',
+    ],
+  },
+  {
+    n: '4', t: 'Receivables',
+    subs: [
+      'a. Business debts certain to be paid before or after haul period.',
+      'b. Debts paid in valuable goods (e.g. gold/silver) must be re-estimated in cash value.',
+    ],
+  },
+  {
+    n: '5', t: 'Fixed Deposit (FD)',
+    subs: [
+      'a. Fixed deposits without pledging — fully owned.',
+      'b. Conventional bank FDs — zakat on principal only (dividends deducted first).',
+    ],
+  },
+  {
+    n: '6', t: 'Assets Purchased at End of Haul',
+    subs: [
+      'a. All assets purchased at the end of the haul period, whether to avoid tax or zakat, must be reconsidered.',
+      'b. Both movable and immovable assets are included.',
+    ],
+  },
+  {
+    n: '7', t: 'Business Operating Bills/Debts',
+    subs: [
+      'a. Payments to be settled to third parties for business operations (e.g. electricity, water, phone bills).',
+      'b. Unpaid amounts before haul ends.',
+    ],
+  },
+  {
+    n: '8', t: 'Bad Debts',
+    subs: [
+      'a. Debts the trader is certain will not be paid in the current year.',
+      'b. If the debtor pays that year, it is added back as income.',
+    ],
+  },
+  {
+    n: '9', t: 'Supplier Debts (Current)',
+    subs: [
+      'a. Payments or purchases for business operations not yet settled with suppliers.',
+    ],
+  },
+  {
+    n: '10', t: 'Employee Salaries (Current)',
+    subs: [
+      'a. Employee cost payments throughout the business year including employer SOCSO and EPF contributions.',
+    ],
+  },
+  {
+    n: '11', t: 'Shop Rent',
+    subs: [
+      'a. Rental payments for business premises for the current business year.',
+    ],
+  },
+  {
+    n: '12', t: 'Takaful / Insurance',
+    subs: [
+      'a. Business insurance costs + employee medical insurance.',
+    ],
+  },
+  {
+    n: '13', t: 'Maintenance Costs',
+    subs: [
+      'a. Periodic or non-periodic asset maintenance bills.',
+    ],
+  },
+  {
+    n: '14', t: 'Current Year Zakat Already Paid',
+    subs: [
+      'a. Business income that has been zakatted (e.g. monthly business zakat payments).',
+    ],
+  },
+  {
+    n: '15', t: 'Promotion Payments (Current)',
+    subs: [
+      'a. Purchase of items/advertising for business promotion for the business year.',
+    ],
+  },
+];
+
+function BusinessZakatDefinitionsModal({ onClose }: { onClose: () => void }) {
+  return (
+    <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/50 backdrop-blur-sm p-4" onClick={onClose}>
+      <div className="bg-white rounded-xl shadow-2xl w-full max-w-3xl max-h-[90vh] flex flex-col" onClick={e => e.stopPropagation()}>
+        <div className="p-5 pb-3 flex items-center justify-between border-b">
+          <div className="flex items-center gap-2">
+            <div className="w-8 h-8 bg-amber-100 rounded-lg flex items-center justify-center text-amber-700 flex-shrink-0">
+              <svg className="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" /><polyline points="14 2 14 8 20 8" /></svg>
+            </div>
+            <div>
+              <h3 className="text-sm font-bold">Business Zakat — Asset &amp; Deduction Definitions</h3>
+              <p className="text-[11px] text-muted-foreground">Reference guide for the Business Zakat calculation items (15 items).</p>
+            </div>
+          </div>
+          <button onClick={onClose} className="text-muted-foreground hover:text-foreground text-sm p-1" aria-label="Close">{'\u2715'}</button>
+        </div>
+        <div className="flex-1 overflow-y-auto p-5 space-y-3 text-[11px] leading-relaxed text-muted-foreground">
+          <div className="p-3 bg-amber-50/40 border border-amber-200 rounded-lg">
+            <p className="text-amber-900">
+              <strong>Note:</strong> The following definitions clarify what should and should not be included for each Business Zakat line item. The Business Zakat base is calculated as <strong>Net Working Capital = Total Assets &minus; Total Deductions</strong>. Zakat of 2.5% is payable when the net amount meets or exceeds the Nisab threshold and the haul (one lunar year) condition is satisfied.
+            </p>
+          </div>
+          {BUSINESS_ZAKAT_DEFINITIONS.map(s => (
+            <div key={s.n} className="border border-amber-200 rounded-lg p-3">
+              <h4 className="text-[12px] font-semibold text-foreground mb-1.5">{s.n}. {s.t}</h4>
+              <ul className="pl-4 space-y-1 list-disc text-muted-foreground">
+                {s.subs.map((sub, i) => <li key={i}>{sub}</li>)}
+              </ul>
+            </div>
+          ))}
+          <div className="pt-2 border-t text-center text-[10px] text-muted-foreground">Reference only — for guidance on your specific circumstances, please contact our Amil.</div>
+        </div>
+        <div className="p-4 pt-3 border-t flex items-center justify-end">
+          <Button variant="outline" size="sm" className="text-[11px] h-8" onClick={onClose}>Close</Button>
+        </div>
       </div>
     </div>
   );
 }
+
+function PerniagaanCalculator({ nisab, onApplyAmount }: {
+  nisab: number;
+  onApplyAmount: (v: number) => void;
+}) {
+  // §A. Assets - 6 items.
+  const [asetStok, setAsetStok] = useState(0);
+  const [asetTunaiBank, setAsetTunaiBank] = useState(0);
+  const [asetTunaiTangan, setAsetTunaiTangan] = useState(0);
+  const [asetPenghutang, setAsetPenghutang] = useState(0);
+  const [asetPelaburan, setAsetPelaburan] = useState(0);
+  const [asetDibeli, setAsetDibeli] = useState(0);
+  // §B. Deductions - 12 items.
+  const [tolHutangOperasi, setTolHutangOperasi] = useState(0);
+  const [tolHutangLapuk, setTolHutangLapuk] = useState(0);
+  const [tolHutangPembekal, setTolHutangPembekal] = useState(0);
+  const [tolGaji, setTolGaji] = useState(0);
+  const [tolSewa, setTolSewa] = useState(0);
+  const [tolTakaful, setTolTakaful] = useState(0);
+  const [tolSelenggara, setTolSelenggara] = useState(0);
+  const [tolCukai, setTolCukai] = useState(0);
+  const [tolGST, setTolGST] = useState(0);
+  const [tolDerma, setTolDerma] = useState(0);
+  const [tolZakatDibayar, setTolZakatDibayar] = useState(0);
+  const [tolPromosi, setTolPromosi] = useState(0);
+  // §Definitions modal — opened by the "View Definitions" button.
+  const [showDefinitions, setShowDefinitions] = useState(false);
+
+  const totalAset = num(asetStok) + num(asetTunaiBank) + num(asetTunaiTangan) + num(asetPenghutang) + num(asetPelaburan) + num(asetDibeli);
+  const totalTolakan = num(tolHutangOperasi) + num(tolHutangLapuk) + num(tolHutangPembekal) + num(tolGaji) + num(tolSewa) + num(tolTakaful) + num(tolSelenggara) + num(tolCukai) + num(tolGST) + num(tolDerma) + num(tolZakatDibayar) + num(tolPromosi);
+  const net = totalAset - totalTolakan;
+  const zakat = net >= nisab ? zakatOf(net) : 0;
+
+  return (
+    <div className="mt-2 border-2 border-amber-300 bg-amber-50/30 rounded-lg p-4 space-y-3">
+      <div className="flex items-start justify-between gap-2">
+        <div>
+          <h5 className="text-[13px] font-bold text-amber-900">Business Zakat Calculator</h5>
+          <p className="text-[11px] text-muted-foreground italic mt-1">Net working capital = Total Assets - Total Deductions.</p>
+        </div>
+        {/* §View Definitions button — opens the modal with the 15 BM-to-English
+            translated definitions (each with sub-points a, b, c, d). */}
+        <button
+          type="button"
+          onClick={() => setShowDefinitions(true)}
+          className="flex items-center gap-1.5 px-2.5 h-8 rounded-md border border-amber-300 text-amber-700 hover:bg-amber-100 text-[11px] font-medium flex-shrink-0"
+          title="View definitions for each Business Zakat line item"
+        >
+          <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" /><polyline points="14 2 14 8 20 8" /><line x1="9" y1="13" x2="15" y2="13" /><line x1="9" y1="17" x2="15" y2="17" /></svg>
+          View Definitions
+        </button>
+      </div>
+
+      {/* §Nisab Threshold — read-only, same value across ALL Zakat calculators. */}
+      <NisabThresholdBadge nisab={nisab} />
+
+      <div className="space-y-2">
+        <div className="text-[13px] font-bold text-amber-800 border-b border-amber-300 pb-1">A. Assets</div>
+        <MoneyInput label="1. Stock / Inventory" value={asetStok} onChange={setAsetStok} placeholder="0.00" />
+        <MoneyInput label="2. Cash at Bank" value={asetTunaiBank} onChange={setAsetTunaiBank} placeholder="0.00" />
+        <MoneyInput label="3. Cash on Hand" value={asetTunaiTangan} onChange={setAsetTunaiTangan} placeholder="0.00" />
+        <MoneyInput label="4. Receivables (Debtors)" value={asetPenghutang} onChange={setAsetPenghutang} placeholder="0.00" />
+        <MoneyInput label="5. Investments" value={asetPelaburan} onChange={setAsetPelaburan} placeholder="0.00" />
+        <MoneyInput label="6. Fixed Assets Purchased" value={asetDibeli} onChange={setAsetDibeli} placeholder="0.00" />
+        <ResultBox label="Total Assets (A)" value={rm(totalAset)} highlight={totalAset > 0} />
+      </div>
+      <div className="space-y-2">
+        <div className="text-[13px] font-bold text-amber-800 border-b border-amber-300 pb-1">B. Deductions</div>
+        <MoneyInput label="1. Operating Payables" value={tolHutangOperasi} onChange={setTolHutangOperasi} placeholder="0.00" />
+        <MoneyInput label="2. Bad Debts" value={tolHutangLapuk} onChange={setTolHutangLapuk} placeholder="0.00" />
+        <MoneyInput label="3. Supplier Payables" value={tolHutangPembekal} onChange={setTolHutangPembekal} placeholder="0.00" />
+        <MoneyInput label="4. Salaries" value={tolGaji} onChange={setTolGaji} placeholder="0.00" />
+        <MoneyInput label="5. Rent" value={tolSewa} onChange={setTolSewa} placeholder="0.00" />
+        <MoneyInput label="6. Takaful" value={tolTakaful} onChange={setTolTakaful} placeholder="0.00" />
+        <MoneyInput label="7. Maintenance" value={tolSelenggara} onChange={setTolSelenggara} placeholder="0.00" />
+        <MoneyInput label="8. Tax" value={tolCukai} onChange={setTolCukai} placeholder="0.00" />
+        <MoneyInput label="9. GST" value={tolGST} onChange={setTolGST} placeholder="0.00" />
+        <MoneyInput label="10. Donations" value={tolDerma} onChange={setTolDerma} placeholder="0.00" />
+        <MoneyInput label="11. Zakat Paid" value={tolZakatDibayar} onChange={setTolZakatDibayar} placeholder="0.00" />
+        <MoneyInput label="12. Promotion" value={tolPromosi} onChange={setTolPromosi} placeholder="0.00" />
+        <ResultBox label="Total Deductions (B)" value={rm(totalTolakan)} highlight={totalTolakan > 0} />
+      </div>
+      <div className="space-y-2 mt-3">
+        <ResultBox label="Net (A - B)" value={rm(net)} highlight={net > 0} />
+        <ResultBox label="Nisab Threshold" value={rm(nisab)} />
+        <ResultBox label="Zakat (2.5%)" value={rm(zakat)} highlight={zakat > 0} />
+      </div>
+      <NisabStatus amount={net} nisab={nisab} />
+      {zakat > 0 && (
+        <Button variant="outline" size="sm" className="text-[11px] h-8 w-full border-amber-300 text-amber-700 hover:bg-amber-50" onClick={() => onApplyAmount(Number(zakat.toFixed(2)))}>
+          Apply Zakat Amount - RM {rm(zakat)}
+        </Button>
+      )}
+      <AmilContact />
+      {showDefinitions && <BusinessZakatDefinitionsModal onClose={() => setShowDefinitions(false)} />}
+    </div>
+  );
+}
+
+/* ============================================================ */
+/* SUB-COMPONENT: KwspCalculator (EPF Zakat)                     */
+/*                                                              */
+/* Single input - total eligible EPF withdrawal amount. Zakat =  */
+/* 2.5% of that amount. No nisab check needed (the withdrawal    */
+/* itself is the Zakat-eligible event).                          */
+/* ============================================================ */
+
+/* §EPF Zakat Notes modal — opens when the user clicks "View Notes"
+   inside KwspCalculator. Contains the 2 numbered notes per the
+   restructure spec. */
+function EpfZakatNotesModal({ onClose }: { onClose: () => void }) {
+  return (
+    <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/50 backdrop-blur-sm p-4" onClick={onClose}>
+      <div className="bg-white rounded-xl shadow-2xl w-full max-w-2xl max-h-[90vh] flex flex-col" onClick={e => e.stopPropagation()}>
+        <div className="p-5 pb-3 flex items-center justify-between border-b">
+          <div className="flex items-center gap-2">
+            <div className="w-8 h-8 bg-amber-100 rounded-lg flex items-center justify-center text-amber-700 flex-shrink-0">
+              <svg className="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" /><polyline points="14 2 14 8 20 8" /></svg>
+            </div>
+            <div>
+              <h3 className="text-sm font-bold">EPF (KWSP) Zakat — Notes</h3>
+              <p className="text-[11px] text-muted-foreground">When to consider EPF savings for Zakat purposes.</p>
+            </div>
+          </div>
+          <button onClick={onClose} className="text-muted-foreground hover:text-foreground text-sm p-1" aria-label="Close">{'\u2715'}</button>
+        </div>
+        <div className="flex-1 overflow-y-auto p-5 space-y-3 text-[11px] leading-relaxed text-muted-foreground">
+          <div className="p-3 bg-amber-50/40 border border-amber-200 rounded-lg">
+            <p className="text-amber-900">
+              <strong>Important:</strong> The treatment of EPF savings for Zakat purposes depends on whether you have met the full withdrawal criteria. Please review both scenarios below.
+            </p>
+          </div>
+          <div className="border border-amber-200 rounded-lg p-3 space-y-2">
+            <h4 className="text-[12px] font-semibold text-foreground">1. Full Withdrawal Criteria Met / Above 55 Years Old</h4>
+            <p className="pl-4">
+              If you have met the full withdrawal criteria / are above 55 years old, you must consider the <strong>TOTAL amount eligible for withdrawal</strong> from your EPF account, <strong>even if you have not withdrawn it</strong>.
+            </p>
+            <p className="pl-4 italic text-muted-foreground/80">
+              In this scenario, the entire eligible EPF balance becomes Zakat-eligible (subject to the haul and nisab conditions being met on the eligible amount).
+            </p>
+          </div>
+          <div className="border border-amber-200 rounded-lg p-3 space-y-2">
+            <h4 className="text-[12px] font-semibold text-foreground">2. Withdrawals Before Meeting the Full Criteria</h4>
+            <p className="pl-4">
+              Withdrawals before meeting the full criteria: you must consider the <strong>amount withdrawn</strong>, provided the accumulated amount meets the nisab and haul requirements.
+            </p>
+            <p className="pl-4 italic text-muted-foreground/80">
+              Examples of such withdrawals include: buying a house, building a house, monthly housing installments, education, Hajj, etc.
+            </p>
+          </div>
+          <div className="pt-2 border-t text-center text-[10px] text-muted-foreground">Reference only — for guidance on your specific circumstances, please contact our Amil.</div>
+        </div>
+        <div className="p-4 pt-3 border-t flex items-center justify-end">
+          <Button variant="outline" size="sm" className="text-[11px] h-8" onClick={onClose}>Close</Button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function KwspCalculator({ onApplyAmount, nisab }: {
+  onApplyAmount: (v: number) => void;
+  nisab: number;
+}) {
+  const [jumlahKeluar, setJumlahKeluar] = useState(0);
+  // §Notes modal — opened by the "View Notes" button.
+  const [showNotes, setShowNotes] = useState(false);
+  const zakat = zakatOf(num(jumlahKeluar));
+  return (
+    <div className="mt-2 border-2 border-amber-300 bg-amber-50/30 rounded-lg p-4 space-y-3">
+      <div className="flex items-start justify-between gap-2">
+        <div>
+          <h5 className="text-[13px] font-bold text-amber-900">EPF (KWSP) Zakat Calculator</h5>
+          <p className="text-[11px] text-muted-foreground italic mt-1">Enter the total eligible EPF withdrawal amount. Zakat = 2.5% of that amount.</p>
+        </div>
+        {/* §View Notes button — opens the modal with the 2 EPF Zakat notes. */}
+        <button
+          type="button"
+          onClick={() => setShowNotes(true)}
+          className="flex items-center gap-1.5 px-2.5 h-8 rounded-md border border-amber-300 text-amber-700 hover:bg-amber-100 text-[11px] font-medium flex-shrink-0"
+          title="View notes on when to consider EPF savings for Zakat"
+        >
+          <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" /><polyline points="14 2 14 8 20 8" /><line x1="9" y1="13" x2="15" y2="13" /><line x1="9" y1="17" x2="15" y2="17" /></svg>
+          View Notes
+        </button>
+      </div>
+
+      {/* §Nisab Threshold — read-only, same value across ALL Zakat calculators.
+          Note: EPF Zakat applies to the eligible withdrawn amount regardless
+          of the Nisab threshold for other Zakat types, but the threshold is
+          still shown here for consistency across all calculators. */}
+      <NisabThresholdBadge nisab={nisab} />
+
+      <MoneyInput label="Total Eligible EPF Withdrawal (RM)" value={jumlahKeluar} onChange={setJumlahKeluar} placeholder="0.00" />
+      <div className="space-y-2 mt-3">
+        <ResultBox label="Eligible Withdrawal" value={rm(num(jumlahKeluar))} highlight={jumlahKeluar > 0} />
+        <ResultBox label="Zakat (2.5%)" value={rm(zakat)} highlight={zakat > 0} />
+      </div>
+      {zakat > 0 && (
+        <Button variant="outline" size="sm" className="text-[11px] h-8 w-full border-amber-300 text-amber-700 hover:bg-amber-50" onClick={() => onApplyAmount(Number(zakat.toFixed(2)))}>
+          Apply Zakat Amount - RM {rm(zakat)}
+        </Button>
+      )}
+      <div className="p-3 bg-amber-50 border border-amber-200 rounded-md text-[11px] text-amber-900 leading-relaxed">
+        <strong>EPF Zakat note.</strong> Zakat on EPF is payable when savings are withdrawn (either in full or in eligible tranches). The 2.5% rate applies to the eligible withdrawn amount, regardless of the Nisab threshold for other Zakat types.
+      </div>
+      <AmilContact />
+      {showNotes && <EpfZakatNotesModal onClose={() => setShowNotes(false)} />}
+    </div>
+  );
+}
+
+/* ============================================================ */
+/* SUB-COMPONENT: SahamCalculator (Share Zakat)                 */
+/*                                                              */
+/* Dynamic share rows. Per the restructure spec — starts with   */
+/* ONE row (was 5 pre-filled). Each row has share name + units  */
+/* + price + auto-calculated value. Total = sum of all rows;   */
+/* if total >= nisab, Zakat = 2.5% of total.                   */
+/* ============================================================ */
+function SahamCalculator({ nisab, onApplyAmount }: {
+  nisab: number;
+  onApplyAmount: (v: number) => void;
+}) {
+  // §Start with ONE empty row. Per Task 6 — dynamic add/remove so
+  // the donor only sees the rows they need.
+  const [rows, setRows] = useState([{ name: '', units: 0, price: 0 }]);
+  const updateRow = (i: number, patch: Partial<{ name: string; units: number; price: number }>) => {
+    setRows(prev => prev.map((r, idx) => idx === i ? { ...r, ...patch } : r));
+  };
+  const addRow = () => setRows(prev => [...prev, { name: '', units: 0, price: 0 }]);
+  const removeRow = (i: number) => setRows(prev => prev.filter((_, idx) => idx !== i));
+  const values = rows.map(r => num(r.units) * num(r.price));
+  const total = values.reduce((s, v) => s + v, 0);
+  const zakat = total >= nisab ? zakatOf(total) : 0;
+
+  return (
+    <div className="mt-2 border-2 border-amber-300 bg-amber-50/30 rounded-lg p-4 space-y-3">
+      <div>
+        <h5 className="text-[13px] font-bold text-amber-900">Share Zakat Calculator</h5>
+        <p className="text-[11px] text-muted-foreground italic mt-1">List your listed shares. Value auto-calculated as units × current price. Click "+ Add another row" to add more shares.</p>
+      </div>
+
+      {/* §Nisab Threshold — read-only, same value across ALL Zakat calculators. */}
+      <NisabThresholdBadge nisab={nisab} />
+
+      <div className="space-y-3">
+        <div className="text-[13px] font-bold text-amber-800 border-b border-amber-300 pb-1">Shareholdings</div>
+        {rows.map((r, i) => (
+          <div key={i} className="flex items-center gap-2 p-2.5 border border-amber-200 rounded-md bg-white">
+            <span className="text-[11px] text-muted-foreground font-mono w-6 text-center flex-shrink-0">{i + 1}.</span>
+            <div className="flex-1 min-w-0">
+              <Label className="text-[12px] text-muted-foreground">Share Name</Label>
+              <Input value={r.name} onChange={e => updateRow(i, { name: e.target.value })} className="h-9 text-[12px] mt-0.5" placeholder="e.g. PETRONAS Chemicals" />
+            </div>
+            <div className="w-24 flex-shrink-0">
+              <Label className="text-[12px] text-muted-foreground">Units</Label>
+              <Input type="number" min={0} step="1" value={r.units} onChange={e => updateRow(i, { units: Math.max(0, Number(e.target.value)) })} className="h-9 text-[12px] mt-0.5 text-right" />
+            </div>
+            <div className="w-28 flex-shrink-0">
+              <Label className="text-[12px] text-muted-foreground">Price (RM)</Label>
+              <MoneyTextField value={r.price} onChange={v => updateRow(i, { price: v })} className="h-9 text-[12px] mt-0.5 text-right" placeholder="0.00" />
+            </div>
+            <div className="w-32 flex-shrink-0">
+              <Label className="text-[12px] text-muted-foreground">Value (RM)</Label>
+              <div className="h-9 mt-0.5 px-2 flex items-center justify-end text-[14px] font-bold text-amber-900 border border-amber-200 rounded-md bg-amber-50/40">{rm(values[i])}</div>
+            </div>
+            <button
+              type="button"
+              onClick={() => removeRow(i)}
+              disabled={rows.length === 1}
+              title={rows.length === 1 ? 'Cannot remove the last row' : 'Remove this row'}
+              aria-label="Remove this row"
+              className="w-7 h-7 flex items-center justify-center rounded-md border border-red-300 text-red-600 hover:bg-red-50 disabled:opacity-30 disabled:cursor-not-allowed flex-shrink-0 mt-3"
+            >
+              <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" /></svg>
+            </button>
+          </div>
+        ))}
+        <button
+          type="button"
+          onClick={addRow}
+          className="w-full flex items-center justify-center gap-1.5 py-2 border-2 border-dashed border-amber-300 rounded-md text-[11px] font-medium text-amber-700 hover:bg-amber-50"
+        >
+          <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" /></svg>
+          Add another row
+        </button>
+      </div>
+      <div className="space-y-2 mt-3">
+        <ResultBox label="Total Share Value" value={rm(total)} highlight={total > 0} />
+        <ResultBox label="Zakat (2.5%)" value={rm(zakat)} highlight={zakat > 0} />
+      </div>
+      <NisabStatus amount={total} nisab={nisab} />
+      {zakat > 0 && (
+        <Button variant="outline" size="sm" className="text-[11px] h-8 w-full border-amber-300 text-amber-700 hover:bg-amber-50" onClick={() => onApplyAmount(Number(zakat.toFixed(2)))}>
+          Apply Zakat Amount - RM {rm(zakat)}
+        </Button>
+      )}
+      <AmilContact />
+    </div>
+  );
+}
+
+/* ============================================================ */
+/* SUB-COMPONENT: EmasPerakCalculator (Gold & Silver Zakat)     */
+/*                                                              */
+/* This calculator IS the Nisab rate calculator (Task 5).       */
+/*   1. The gold price input at the top sets the nisab for ALL  */
+/*      donor-facing Zakat calculators (via the shared           */
+/*      ZakatContext state in WFContribution - goldPrice prop).  */
+/*   2. Nisab display = GOLD_NISAB_GRAMS (85) × goldPrice.       */
+/*   3. A. Gold worn (uruf 500g) - Zakat on EXCESS (berat - 500)  */
+/*      × harga × 2.5%, only if berat > 500.                     */
+/*   4. B. Gold stored (uruf 85g) - Zakat on FULL value × 2.5%,  */
+/*      only if berat >= 85.                                      */
+/*   5. C. Silver (uruf 595g) - Zakat on EXCESS (berat - 595)    */
+/*      × harga × 2.5%, only if berat > 595.                     */
+/*                                                              */
+/* The 21-day JAWHAR gold-rate table stays in the backend       */
+/* (already implemented in the "Nisab Rate Configuration"       */
+/* section). The frontend reads the final nisab value.           */
+/* Saturday/Sunday rates are NA (not included in the 21 business */
+/* day calculation).                                            */
+/* ============================================================ */
+function EmasPerakCalculator({
+  goldPrice,
+  onGoldPriceChange,
+  nisab,
+  onApplyAmount,
+}: {
+  goldPrice: number;
+  onGoldPriceChange: (v: number) => void;
+  nisab: number;
+  onApplyAmount: (v: number) => void;
+}) {
+  // §Per Task 6 — dynamic rows for each gold/silver category. Each
+  // row has a description (e.g. "Ring", "Bracelet") + weight in
+  // grams. Category subtotal = sum of row weights; zakat is then
+  // computed on the subtotal using the formula for that category.
+  const [emasDipakaiRows, setEmasDipakaiRows] = useState([{ name: '', berat: 0 }]);
+  const [emasDisimpanRows, setEmasDisimpanRows] = useState([{ name: '', berat: 0 }]);
+  const [perakRows, setPerakRows] = useState([{ name: '', berat: 0 }]);
+
+  const updateRow = <T,>(setter: Dispatch<SetStateAction<T[]>>, i: number, patch: Partial<T>) =>
+    setter((prev: T[]) => prev.map((r, idx) => idx === i ? { ...r, ...patch } : r));
+  const addRow = <T,>(setter: Dispatch<SetStateAction<T[]>>, blank: T) =>
+    setter((prev: T[]) => [...prev, blank]);
+  const removeRow = <T,>(setter: Dispatch<SetStateAction<T[]>>, i: number) =>
+    setter((prev: T[]) => prev.filter((_, idx) => idx !== i));
+
+  const emasDipakaiBerat = emasDipakaiRows.reduce((s, r) => s + num(r.berat), 0);
+  const emasDisimpanBerat = emasDisimpanRows.reduce((s, r) => s + num(r.berat), 0);
+  const perakBerat = perakRows.reduce((s, r) => s + num(r.berat), 0);
+
+  // §Zakat computations per user-provided code:
+  //   A. Gold worn - zakat on EXCESS over uruf (500g).
+  //   B. Gold stored - zakat on FULL value (uruf = 85g = nisab threshold;
+  //      zakat only applies if berat >= 85).
+  //   C. Silver - zakat on EXCESS over uruf (595g).
+  const emasDipakaiExcess = Math.max(0, emasDipakaiBerat - URUF_EMAS_DIPAKAI);
+  const emasDipakaiZakat = emasDipakaiExcess > 0 ? emasDipakaiExcess * goldPrice * KADAR_ZAKAT : 0;
+  const emasDisimpanEligible = emasDisimpanBerat >= GOLD_NISAB_GRAMS ? emasDisimpanBerat : 0;
+  const emasDisimpanZakat = emasDisimpanEligible > 0 ? emasDisimpanEligible * goldPrice * KADAR_ZAKAT : 0;
+  const perakExcess = Math.max(0, perakBerat - URUF_PERAK);
+  const perakZakat = perakExcess > 0 ? perakExcess * goldPrice * KADAR_ZAKAT : 0;
+  const totalZakat = emasDipakaiZakat + emasDisimpanZakat + perakZakat;
+
+  // §Reusable row renderer for a gold/silver category.
+  const renderRowList = (
+    rows: { name: string; berat: number }[],
+    setter: Dispatch<SetStateAction<{ name: string; berat: number }[]>>,
+    label: string
+  ) => (
+    <div className="space-y-2">
+      {rows.map((r, i) => (
+        <div key={i} className="flex items-center gap-2 p-2.5 border border-amber-200 rounded-md bg-white">
+          <span className="text-[11px] text-muted-foreground font-mono w-6 text-center flex-shrink-0">{i + 1}.</span>
+          <div className="flex-1 min-w-0">
+            <Label className="text-[12px] text-muted-foreground">{label} Description</Label>
+            <Input value={r.name} onChange={e => updateRow(setter, i, { name: e.target.value })} className="h-9 text-[12px] mt-0.5" placeholder={`e.g. Ring, Bracelet, Necklace...`} />
+          </div>
+          <div className="w-36 flex-shrink-0">
+            <Label className="text-[12px] text-muted-foreground">Weight (g)</Label>
+            <Input type="number" min={0} step="0.001" value={r.berat} onChange={e => updateRow(setter, i, { berat: Math.max(0, Number(e.target.value)) })} className="h-9 text-[12px] mt-0.5 text-right" />
+          </div>
+          <button
+            type="button"
+            onClick={() => removeRow(setter, i)}
+            disabled={rows.length === 1}
+            title={rows.length === 1 ? 'Cannot remove the last row' : 'Remove this row'}
+            aria-label="Remove this row"
+            className="w-7 h-7 flex items-center justify-center rounded-md border border-red-300 text-red-600 hover:bg-red-50 disabled:opacity-30 disabled:cursor-not-allowed flex-shrink-0 mt-3"
+          >
+            <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" /></svg>
+          </button>
+        </div>
+      ))}
+      <button
+        type="button"
+        onClick={() => addRow(setter, { name: '', berat: 0 })}
+        className="w-full flex items-center justify-center gap-1.5 py-2 border-2 border-dashed border-amber-300 rounded-md text-[11px] font-medium text-amber-700 hover:bg-amber-50"
+      >
+        <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" /></svg>
+        Add another row
+      </button>
+    </div>
+  );
+
+  return (
+    <div className="mt-2 border-2 border-amber-300 bg-amber-50/30 rounded-lg p-4 space-y-3">
+      <div>
+        <h5 className="text-[13px] font-bold text-amber-900">Gold &amp; Silver Zakat Calculator</h5>
+        <p className="text-[11px] text-muted-foreground italic mt-1">The gold price below sets the Nisab threshold for ALL Zakat calculators (Pendapatan, Simpanan, Perniagaan, Saham). Saturday and Sunday rates are NA - only 21 business days are used for the JAWHAR monthly average.</p>
+        {/* §Pure gold weight note — per the restructure spec. Reminds the
+            donor to exclude non-gold components (metals, stones, finishing)
+            when entering the weight for each gold item. */}
+        <div className="mt-2 p-2.5 border border-amber-300 bg-amber-50/60 rounded-md text-[11px] text-amber-900 leading-relaxed flex items-start gap-2">
+          <svg className="w-3.5 h-3.5 flex-shrink-0 mt-0.5 text-amber-600" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="10" /><line x1="12" y1="8" x2="12" y2="12" /><line x1="12" y1="16" x2="12.01" y2="16" /></svg>
+          <span><strong>Important:</strong> Enter the weight of <strong>pure gold only</strong>. Do not include the weight of other metals, gemstones, or decorative finishing.</span>
+        </div>
+      </div>
+
+      {/* §Nisab Threshold — read-only, same value across ALL Zakat calculators. */}
+      <NisabThresholdBadge nisab={nisab} />
+
+      {/* §Gold price input — sets the shared goldPrice state which
+          drives the nisab for ALL calculators. Kept editable per the
+          existing Task 5 design so the donor can override the JAWHAR
+          monthly average if needed. */}
+      <div className="flex items-center justify-between gap-4 py-1.5">
+        <Label className="text-[12px] text-muted-foreground text-left flex-1 min-w-0">Gold Price per Gram (editable — drives Nisab for all calculators)</Label>
+        <div className="relative w-44 flex-shrink-0">
+          <span className="absolute left-3 top-2.5 text-[12px] font-semibold text-muted-foreground pointer-events-none">RM</span>
+          <MoneyTextField
+            value={goldPrice}
+            onChange={onGoldPriceChange}
+            className="h-9 text-[12px] font-semibold pl-10 text-right border-amber-400 focus:border-amber-500"
+            placeholder="0.00"
+          />
+        </div>
+      </div>
+
+      {/* §A. Gold worn (dipakai) - uruf 500g, zakat on excess */}
+      <div className="space-y-2">
+        <div className="text-[13px] font-bold text-amber-800 border-b border-amber-300 pb-1">A. Gold Worn (Uruf {URUF_EMAS_DIPAKAI}g — Zakat on excess)</div>
+        {renderRowList(emasDipakaiRows, setEmasDipakaiRows, 'Gold Worn Item')}
+        <ResultBox label={`Total weight (excess over ${URUF_EMAS_DIPAKAI}g)`} value={`${rm(emasDipakaiBerat)} g  →  ${rm(emasDipakaiExcess)} g`} />
+        <ResultBox label="Zakat (2.5% × excess × price)" value={rm(emasDipakaiZakat)} highlight={emasDipakaiZakat > 0} />
+        {emasDipakaiBerat > 0 && emasDipakaiBerat <= URUF_EMAS_DIPAKAI && (
+          <p className="text-[11px] text-amber-700 italic">Total weight is at or below the uruf threshold ({URUF_EMAS_DIPAKAI}g). No Zakat on worn gold.</p>
+        )}
+      </div>
+
+      {/* §B. Gold stored (disimpan) - uruf 85g, zakat on FULL value */}
+      <div className="space-y-2">
+        <div className="text-[13px] font-bold text-amber-800 border-b border-amber-300 pb-1">B. Gold Stored (Uruf {GOLD_NISAB_GRAMS}g — Zakat on full value if &gt;= nisab)</div>
+        {renderRowList(emasDisimpanRows, setEmasDisimpanRows, 'Gold Stored Item')}
+        <ResultBox label={`Total weight (eligible if &gt;= ${GOLD_NISAB_GRAMS}g)`} value={`${rm(emasDisimpanBerat)} g  →  ${rm(emasDisimpanEligible)} g`} />
+        <ResultBox label="Zakat (2.5% × weight × price)" value={rm(emasDisimpanZakat)} highlight={emasDisimpanZakat > 0} />
+        {emasDisimpanBerat > 0 && emasDisimpanBerat < GOLD_NISAB_GRAMS && (
+          <p className="text-[11px] text-red-700 italic">Stored gold weight is below the Nisab threshold ({GOLD_NISAB_GRAMS}g). No Zakat on stored gold.</p>
+        )}
+      </div>
+
+      {/* §C. Silver - uruf 595g, zakat on excess */}
+      <div className="space-y-2">
+        <div className="text-[13px] font-bold text-amber-800 border-b border-amber-300 pb-1">C. Silver (Uruf {URUF_PERAK}g — Zakat on excess)</div>
+        {renderRowList(perakRows, setPerakRows, 'Silver Item')}
+        <ResultBox label={`Total weight (excess over ${URUF_PERAK}g)`} value={`${rm(perakBerat)} g  →  ${rm(perakExcess)} g`} />
+        <ResultBox label="Zakat (2.5% × excess × price)" value={rm(perakZakat)} highlight={perakZakat > 0} />
+        {perakBerat > 0 && perakBerat <= URUF_PERAK && (
+          <p className="text-[11px] text-amber-700 italic">Silver weight is at or below the uruf threshold ({URUF_PERAK}g). No Zakat on silver.</p>
+        )}
+      </div>
+
+      <div className="space-y-2 mt-3">
+        <ResultBox label="Total Gold & Silver Zakat" value={rm(totalZakat)} highlight={totalZakat > 0} />
+        <div className="p-2.5 border border-amber-200 rounded-md bg-amber-50/40 text-[11px] text-amber-900 leading-relaxed">
+          <strong>Nisab for Gold/Silver Zakat</strong> is calculated per-type (gold worn &gt;= 500g uruf, gold stored &gt;= 85g nisab, silver &gt;= 595g uruf). The shared Nisab threshold of RM {rm(nisab)} applies to other Zakat types (Savings, Business, Shares, EPF, Earnings).
+        </div>
+      </div>
+
+      {totalZakat > 0 && (
+        <Button variant="outline" size="sm" className="text-[11px] h-8 w-full border-amber-300 text-amber-700 hover:bg-amber-50" onClick={() => onApplyAmount(Number(totalZakat.toFixed(2)))}>
+          Apply Zakat Amount - RM {rm(totalZakat)}
+        </Button>
+      )}
+
+      {/* §Contact our Amil / Zakat representative */}
+      <AmilContact heading="For clarity or guidance on your Gold & Silver Zakat, contact our Amil or Zakat representative:" />
+    </div>
+  );
+}
+
+/* ============================================================ */
+/* SUB-COMPONENT: FitrahCalculator (Zakat Fitrah)              */
+/*                                                              */
+/* Per Task 9 — Zakat Fitrah is a per-person flat-rate Zakat     */
+/* paid at the end of Ramadan. The rate is set by the State      */
+/* Religious Council (MAIS) and pushed from the backend's       */
+/* "Fitrah Rate Configuration" section (3 editable rates:        */
+/* 8.00 basic / 15.00 moderate / 25.00 premium). The donor      */
+/* selects the rate via radio buttons + enters the number of     */
+/* people they are paying Fitrah for. Total = people × rate.    */
+/* ============================================================ */
+function FitrahCalculator({ nisab, onApplyAmount }: {
+  nisab: number;
+  onApplyAmount: (v: number) => void;
+}) {
+  // §Fitrah rates — read from sessionStorage on mount. Pushed by the
+  // backend's "Fitrah Rate Configuration" section. Falls back to the
+  // MAIS defaults: 8.00 (basic), 15.00 (moderate), 25.00 (premium).
+  const DEFAULT_FITRAH_RATES = { basic: 8.00, moderate: 15.00, premium: 25.00 };
+  const [rates, setRates] = useState(DEFAULT_FITRAH_RATES);
+  const [peopleCount, setPeopleCount] = useState(1);
+  const [rateTier, setRateTier] = useState<'basic' | 'moderate' | 'premium'>('basic');
+
+  useEffect(() => {
+    try {
+      const raw = sessionStorage.getItem('contribution_zakat_fitrah_rates');
+      if (raw) {
+        const d = JSON.parse(raw);
+        if (d && typeof d === 'object') {
+          setRates({
+            basic: Number(d.basic) || DEFAULT_FITRAH_RATES.basic,
+            moderate: Number(d.moderate) || DEFAULT_FITRAH_RATES.moderate,
+            premium: Number(d.premium) || DEFAULT_FITRAH_RATES.premium,
+          });
+        }
+      }
+    } catch (e) {}
+  }, []);
+
+  const selectedRate = rates[rateTier];
+  const total = Math.max(1, peopleCount) * selectedRate;
+
+  const rateTiers: { v: 'basic' | 'moderate' | 'premium'; l: string; r: number; d: string }[] = [
+    { v: 'basic',    l: 'Basic',    r: rates.basic,    d: 'Standard staple food rate (rice)' },
+    { v: 'moderate', l: 'Moderate', r: rates.moderate, d: 'Mid-tier staple food rate' },
+    { v: 'premium',  l: 'Premium',  r: rates.premium,  d: 'Higher-tier staple food rate' },
+  ];
+
+  return (
+    <div className="mt-2 border-2 border-amber-300 bg-amber-50/30 rounded-lg p-4 space-y-3">
+      <div>
+        <h5 className="text-[13px] font-bold text-amber-900">Zakat Fitrah Calculator</h5>
+        <p className="text-[11px] text-muted-foreground italic mt-1">Calculate your Zakat Fitrah based on the number of people and the rate set by MAIS (State Religious Council).</p>
+      </div>
+
+      {/* §Nisab Threshold — read-only, shown at the top of every Zakat
+          calculator for consistency. Fitrah itself is a per-person rate
+          (not Nisab-based), but the threshold is shown here so the donor
+          sees the same Nisab context as other calculators. */}
+      <NisabThresholdBadge nisab={nisab} />
+
+      {/* §Number of people — count-based input with +/- buttons. */}
+      <div className="flex items-center justify-between gap-4 py-1.5">
+        <Label className="text-[12px] text-muted-foreground text-left flex-1 min-w-0">Number of people (yourself + dependents)</Label>
+        <div className="flex items-center gap-2 flex-shrink-0">
+          <button
+            type="button"
+            onClick={() => setPeopleCount(c => Math.max(1, c - 1))}
+            disabled={peopleCount <= 1}
+            title="Decrease"
+            aria-label="Decrease number of people"
+            className="w-8 h-9 flex items-center justify-center rounded-md border border-amber-300 text-amber-700 hover:bg-amber-50 disabled:opacity-30 disabled:cursor-not-allowed"
+          >
+            <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><line x1="5" y1="12" x2="19" y2="12" /></svg>
+          </button>
+          <Input
+            type="number"
+            min={1}
+            step={1}
+            value={peopleCount}
+            onChange={e => setPeopleCount(Math.max(1, Math.floor(Number(e.target.value)) || 1))}
+            className="h-9 text-[12px] w-16 text-right"
+          />
+          <button
+            type="button"
+            onClick={() => setPeopleCount(c => c + 1)}
+            title="Increase"
+            aria-label="Increase number of people"
+            className="w-8 h-9 flex items-center justify-center rounded-md border border-amber-300 text-amber-700 hover:bg-amber-50"
+          >
+            <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" /></svg>
+          </button>
+        </div>
+      </div>
+
+      {/* §Rate tier — radio buttons for the 3 MAIS rates. */}
+      <div className="space-y-2">
+        <div className="text-[13px] font-bold text-amber-800 border-b border-amber-300 pb-1">Fitrah Rate (per person)</div>
+        {rateTiers.map(t => (
+          <label
+            key={t.v}
+            className={`flex items-center justify-between gap-4 p-2.5 border-2 rounded-md cursor-pointer transition-all ${rateTier === t.v ? 'border-amber-500 bg-amber-50/60' : 'border-muted-foreground/20 hover:bg-muted/30'}`}
+            onClick={() => setRateTier(t.v)}
+          >
+            <div className="flex items-center gap-2 flex-1 min-w-0">
+              <input type="radio" checked={rateTier === t.v} onChange={() => setRateTier(t.v)} className="w-3.5 h-3.5 accent-amber-600 flex-shrink-0" />
+              <div className="text-left">
+                <div className="text-[12px] font-semibold text-foreground">{t.l}</div>
+                <div className="text-[11px] text-muted-foreground italic">{t.d}</div>
+              </div>
+            </div>
+            <div className="text-[13px] font-mono font-bold text-amber-900 flex-shrink-0">RM {t.r.toFixed(2)}</div>
+          </label>
+        ))}
+      </div>
+
+      <div className="space-y-2">
+        <ResultBox label={`People × Rate (${peopleCount} × RM ${selectedRate.toFixed(2)})`} value={rm(total)} highlight={total > 0} />
+      </div>
+
+      {total > 0 && (
+        <Button variant="outline" size="sm" className="text-[11px] h-8 w-full border-amber-300 text-amber-700 hover:bg-amber-50" onClick={() => onApplyAmount(Number(total.toFixed(2)))}>
+          Apply Zakat Amount - RM {rm(total)}
+        </Button>
+      )}
+
+      <div className="p-3 bg-amber-50 border border-amber-200 rounded-md text-[11px] text-amber-900 leading-relaxed">
+        <strong>Zakat Fitrah rate is set by the State Religious Council (MAIS).</strong> Rates: <strong>RM {rates.basic.toFixed(2)}</strong> (basic), <strong>RM {rates.moderate.toFixed(2)}</strong> (moderate), <strong>RM {rates.premium.toFixed(2)}</strong> (premium). The rate corresponds to the value of one staple food (e.g. rice) for one person for one day. Zakat Fitrah is obligatory on every Muslim, male or female, young or old, and is payable during Ramadan or before Eid al-Fitr.
+      </div>
+      <AmilContact heading="For clarity or guidance on your Zakat Fitrah, contact our Amil or Zakat representative:" />
+    </div>
+  );
+}
+
+/* ============================================================ */
+/* SUB-COMPONENT: LivestockCalculator (Zakat Ternakan / Saimah)  */
+/*                                                              */
+/* Per Task 4 — replaces the old "coming soon" placeholder.     */
+/* Tab switcher (Camels | Cattle | Goats/Sheep, default Goats).  */
+/* Number input + Calculate button + result panel + collapsible */
+/* Nisab reference table per animal type.                       */
+/*                                                              */
+/* Livestock Zakat is paid IN KIND (in animals), so unlike the  */
+/* other calculators this one does NOT call onApplyAmount —     */
+/* the donor reviews the due amount and enters the cash         */
+/* equivalent (payable to the Amil) in the MYR field below.     */
+/* Calculation logic lives in the top-level helpers             */
+/* calcGoatsSheep / calcCattle / calcCamels.                    */
+/* ============================================================ */
+function LivestockCalculator() {
+  const [tab, setTab] = useState<'goats' | 'cattle' | 'camels'>('goats');
+  const [count, setCount] = useState<string>('');
+  const [result, setResult] = useState<string | null>(null);
+  const [showTable, setShowTable] = useState(false);
+
+  // §Tabs — Goats / Sheep is the default per spec. Each tab carries
+  // its own inline-SVG icon (no emojis per spec).
+  const tabs: { v: 'goats' | 'cattle' | 'camels'; l: string; icon: ReactNode }[] = [
+    { v: 'camels', l: 'Camels', icon: CAMEL_ICON },
+    { v: 'cattle', l: 'Cattle', icon: CATTLE_ICON },
+    { v: 'goats',  l: 'Goats / Sheep', icon: GOAT_ICON },
+  ];
+
+  const animalLabel = tab === 'goats' ? 'Goats/Sheep' : tab === 'cattle' ? 'Cattle' : 'Camels';
+
+  // §Nisab reference table rows per animal type — kept in sync
+  //   with the top-level calc helpers.
+  const tableRows: [string, string][] = tab === 'goats' ? [
+    ['1–39', 'Nothing due'],
+    ['40–120', '1 goat'],
+    ['121–200', '2 goats'],
+    ['201–300', '3 goats'],
+    ['301–400', '4 goats'],
+  ] : tab === 'cattle' ? [
+    ['1–29', 'Nothing due'],
+    ['30–39', "1 tabi' (1-year-old calf)"],
+    ['40–59', '1 musinn (2-year-old calf)'],
+    ['60–69', "2 tabi'"],
+    ['70–79', "1 musinn + 1 tabi'"],
+    ['80–89', '2 musinn'],
+    ['90–99', "3 tabi'"],
+    ['100–109', "3 tabi' + 1 musinn (pattern continues)"],
+  ] : [
+    ['1–4', 'Nothing due'],
+    ['5–9', '1 goat'],
+    ['10–14', '2 goats'],
+    ['15–19', '3 goats'],
+    ['20–24', '4 goats'],
+    ['25–35', '1 bint makhad (1-year-old she-camel)'],
+    ['36–45', '1 bint labun (2-year-old she-camel)'],
+    ['46–60', '1 hiqqah (3-year-old she-camel)'],
+    ['61–75', "1 jadh'ah (4-year-old she-camel)"],
+  ];
+
+  const calculate = () => {
+    const n = Math.max(0, Math.floor(Number(count) || 0));
+    if (tab === 'goats') {
+      setResult(calcGoatsSheep(n));
+    } else if (tab === 'cattle') {
+      setResult(calcCattle(n));
+    } else {
+      setResult(calcCamels(n));
+    }
+  };
+
+  // §Reference market value — used as a starting example for the cash
+  //   equivalent calculation. Per the restructure spec 8a — the
+  //   donor enters the actual cash equivalent (current market value
+  //   of the animal(s) due) in the MYR amount field below the
+  //   calculator. The field defaults to 0 (empty, editable).
+  const [marketValuePerAnimal, setMarketValuePerAnimal] = useState(0);
+
+  return (
+    <div className="mt-2 border-2 border-amber-300 bg-amber-50/30 rounded-lg p-4 space-y-3">
+      <div>
+        <h5 className="text-[13px] font-bold text-amber-900">Livestock Zakat Calculator</h5>
+        <p className="text-[11px] text-muted-foreground italic mt-1">Zakat on livestock (Saimah) — goats, cattle, and camels that graze freely for most of the year.</p>
+        {/* §Per the restructure spec 8b — note that the cash equivalent
+            the donor enters in the amount field below is based on the
+            current market day rate for the animal type. */}
+        <div className="mt-2 p-2.5 border border-amber-300 bg-amber-50/60 rounded-md text-[11px] text-amber-900 leading-relaxed flex items-start gap-2">
+          <svg className="w-3.5 h-3.5 flex-shrink-0 mt-0.5 text-amber-600" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="10" /><line x1="12" y1="8" x2="12" y2="12" /><line x1="12" y1="16" x2="12.01" y2="16" /></svg>
+          <span><strong>Note:</strong> Zakat rate is 2.5% of the eligible amount. Enter the Zakat amount payable for the Livestock Zakat type. The amount is based on the animal type. Enter the current market value of the animal(s) due.</span>
+        </div>
+      </div>
+
+      {/* §Tab switcher — Goats / Sheep is the default active tab. */}
+      <div className="grid grid-cols-3 gap-2">
+        {tabs.map(t => (
+          <button
+            key={t.v}
+            type="button"
+            onClick={() => { setTab(t.v); setResult(null); }}
+            className={`flex flex-col items-center justify-center gap-1 p-2.5 rounded-md border-2 transition-all ${tab === t.v ? 'border-amber-500 bg-amber-100 text-amber-900' : 'border-amber-200 text-amber-700 hover:bg-amber-50'}`}
+          >
+            {t.icon}
+            <span className="text-[11px] font-semibold">{t.l}</span>
+          </button>
+        ))}
+      </div>
+
+      {/* §Number input — large, centered. type="number" per spec. */}
+      <div>
+        <Label className="text-[11px] text-muted-foreground block mb-1.5">Number of {animalLabel}</Label>
+        <Input
+          type="number"
+          min={0}
+          step={1}
+          value={count}
+          onChange={e => setCount(e.target.value)}
+          className="h-12 text-[16px] font-semibold text-center"
+          placeholder="e.g. 35"
+        />
+        <p className="text-[11px] text-muted-foreground italic mt-1.5">Only enter animals that graze freely for most of the year (Saimah). Goats and sheep may be counted together.</p>
+      </div>
+
+      {/* §Reference market value (editable) — the donor enters the
+          current market value of the animal(s) due. Defaults to 0
+          (empty, editable) per the restructure spec. */}
+      <div>
+        <Label className="text-[11px] text-muted-foreground block mb-1.5">Reference Market Value per Animal (editable)</Label>
+        <div className="relative">
+          <span className="absolute left-3 top-2.5 text-[12px] font-semibold text-muted-foreground pointer-events-none">RM</span>
+          <MoneyTextField
+            value={marketValuePerAnimal}
+            onChange={setMarketValuePerAnimal}
+            className="h-9 text-[12px] font-medium pl-10 text-right"
+            placeholder="0.00"
+          />
+        </div>
+      </div>
+
+      {/* §Calculate button */}
+      <Button
+        type="button"
+        onClick={calculate}
+        className="w-full h-10 bg-amber-500 hover:bg-amber-600 text-white text-[12px] font-semibold border-amber-500"
+      >
+        Calculate Zakat
+      </Button>
+
+      {/* §Result panel — plain result row with label on the LEFT and the
+          calculated Zakat due value on the RIGHT (no circles/badges). */}
+      {result && (
+        <div className={`p-2.5 border-2 rounded-md flex items-center justify-between gap-2 ${result === 'Nothing due' ? 'border-emerald-300 bg-emerald-50/60' : 'border-amber-400 bg-amber-50/80'}`}>
+          <div className="text-[11px] font-medium text-foreground text-left">Zakat Due ({animalLabel})</div>
+          <div className={`text-[13px] font-mono font-bold text-right ${result === 'Nothing due' ? 'text-emerald-900' : 'text-amber-900'}`}>{result}</div>
+        </div>
+      )}
+
+      {/* §Note per spec — "For higher counts, the calculator result remains accurate." */}
+      <p className="text-[11px] text-muted-foreground italic text-center">For higher counts, the calculator result remains accurate.</p>
+
+      {/* §Collapsible Nisab reference table — toggle button. */}
+      <div>
+        <button
+          type="button"
+          onClick={() => setShowTable(s => !s)}
+          className="w-full flex items-center justify-between gap-2 p-2 border border-amber-200 rounded-md text-[11px] font-medium text-amber-800 hover:bg-amber-50"
+        >
+          <span>Nisab Reference Table — {animalLabel}</span>
+          <svg className={`w-3 h-3 transition-transform ${showTable ? 'rotate-180' : ''}`} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><polyline points="6 9 12 15 18 9" /></svg>
+        </button>
+        {showTable && (
+          <div className="mt-2 border border-amber-200 rounded-md overflow-hidden">
+            <table className="w-full text-[11px]">
+              <thead>
+                <tr className="bg-amber-100 text-amber-900">
+                  <th className="text-left p-2 font-semibold">Number of {animalLabel}</th>
+                  <th className="text-left p-2 font-semibold">Zakat Due</th>
+                </tr>
+              </thead>
+              <tbody>
+                {tableRows.map((row, i) => (
+                  <tr key={i} className={i % 2 === 0 ? 'bg-white' : 'bg-amber-50/30'}>
+                    <td className="p-2 text-foreground font-medium">{row[0]}</td>
+                    <td className="p-2 text-muted-foreground">{row[1]}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+
+      {/* §Contact Amil — same footer pattern as the other calculators. */}
+      <AmilContact heading="For clarity or guidance on your Livestock Zakat, contact our Amil or Zakat representative:" />
+    </div>
+  );
+}
+
 
 /* DirectDebitTCModal — bilingual EN/BM, language toggle, download, print */
 function DirectDebitTCModal({ onClose }: { onClose: () => void }) {
