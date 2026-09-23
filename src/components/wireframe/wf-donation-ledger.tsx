@@ -1085,20 +1085,15 @@ function ServerStatusView({ donation }: { donation: Donation }) {
   const degraded = serverWasDegraded(readings);
   const barH = 36;
   const barW = 6;
-  /* §Change 4 — read the txn-time reading + the immediate neighbours so we
-     can render the txn footnote line. */
   const center = readings[15];
   const before = readings[14];
   const after = readings[16];
-  /* §DigIT email preview state — when the user clicks "Send to DigIT for
-     further verification", a system-generated email preview is shown.
-     The actual verify / self-verify flow lives in the VERIFY step content
-     area, NOT here. Per user spec: "the verify is in OneUptime — Server
-     Status Window on click GW · Fail" was the issue — the verify logic
-     has been moved out of this ServerStatusView back to the proper
-     VERIFY step content. This view now only shows server status readings
-     + a button to send a DigIT verification email (with email preview). */
+  /* §DigIT email + server verification state. Per user spec: "add the
+     link as to the finance verify payment in UTPCARES360, button option
+     to confirm of the server status. and change the Confirmed status to
+     verified once it is and for payment gateway status." */
   const [digitEmailOpen, setDigitEmailOpen] = useState(false);
+  const [serverVerified, setServerVerified] = useState(false);
   const digitEmailSubject = `Server Status Verification Request – ${donation.id} – ${donation.donor}`;
   const digitEmailPreview = [
     `Transaction ID: ${donation.id}`,
@@ -1118,7 +1113,7 @@ function ServerStatusView({ donation }: { donation: Donation }) {
         <ActivityIcon className="w-3 h-3"/> OneUptime — Server Status Window
         <span className="text-[10px] text-muted-foreground font-normal ml-auto">15 min before / 15 min after txn</span>
       </div>
-      <div className="text-[10px] text-muted-foreground">Transaction time: <span className="font-mono text-indigo-700">{donation.date} {donation.time}HRS</span> · Gateway: <Badge variant="secondary" className={`text-[10px] border-0 ${donation.gatewayStatus==='Pass'?'bg-emerald-100 text-emerald-700':'bg-red-100 text-red-700'}`}>GW · {donation.gatewayStatus}</Badge> · Live server: <Badge variant="outline" className={`text-[10px] ${donation.serverStatus==='Online'?'border-emerald-300 text-emerald-700':'border-amber-300 text-amber-700'}`}>{donation.serverStatus}</Badge></div>
+      <div className="text-[10px] text-muted-foreground">Transaction time: <span className="font-mono text-indigo-700">{donation.date} {donation.time}HRS</span> · Gateway: <Badge variant="secondary" className={`text-[10px] border-0 ${serverVerified ? 'bg-emerald-100 text-emerald-700' : donation.gatewayStatus==='Pass'?'bg-emerald-100 text-emerald-700':'bg-red-100 text-red-700'}`}>GW · {serverVerified ? 'Verified' : donation.gatewayStatus}</Badge> · Live server: <Badge variant="outline" className={`text-[10px] ${serverVerified ? 'border-emerald-300 text-emerald-700' : donation.serverStatus==='Online'?'border-emerald-300 text-emerald-700':'border-amber-300 text-amber-700'}`}>{serverVerified ? 'Verified' : donation.serverStatus}</Badge></div>
 
       {/* §Sparkline — 30 vertical bars, center bar = txn time */}
       <div className="border rounded bg-white p-2">
@@ -1151,30 +1146,6 @@ function ServerStatusView({ donation }: { donation: Donation }) {
         TXN at <span className="text-indigo-700 font-semibold">{donation.date} {donation.time}HRS</span> — Server: <span className={`font-semibold ${center.status === 'Online' ? 'text-emerald-700' : center.status === 'Degraded' ? 'text-amber-700' : 'text-red-700'}`}>{center.status}</span> — 15 min window: <span className={`font-semibold ${before.status === 'Online' ? 'text-emerald-700' : before.status === 'Degraded' ? 'text-amber-700' : 'text-red-700'}`}>{before.status}</span> → <span className={`font-semibold ${center.status === 'Online' ? 'text-emerald-700' : center.status === 'Degraded' ? 'text-amber-700' : 'text-red-700'}`}>{center.status}</span> → <span className={`font-semibold ${after.status === 'Online' ? 'text-emerald-700' : after.status === 'Degraded' ? 'text-amber-700' : 'text-red-700'}`}>{after.status}</span>
       </div>
 
-      {/* §Send to DigIT button + email preview — this view only sends the
-          email. The actual verify / self-verify logic is in the VERIFY
-          step content area. Per user spec: remove the verify logic from
-          the OneUptime Server Status Window. */}
-      {!digitEmailOpen ? (
-        <Button size="sm" variant="outline" className="text-[11px] h-7 w-full border-indigo-300 text-indigo-700 bg-indigo-50/60 hover:bg-indigo-100" onClick={()=>setDigitEmailOpen(true)} title="Generate a system email to DigIT with the server status readings for further verification">
-          <SendIcon className="w-3 h-3 mr-1"/> Send to DigIT for further verification
-        </Button>
-      ) : (
-        <div className="border rounded-md bg-white">
-          <div className="px-2 py-1 border-b bg-gray-50 text-[10px] text-muted-foreground flex items-center justify-between">
-            <span className="inline-flex items-center gap-1"><MailIcon className="w-3 h-3"/> System-generated email preview</span>
-            <button onClick={()=>setDigitEmailOpen(false)} className="text-muted-foreground hover:text-foreground"><CloseIcon className="w-3 h-3"/></button>
-          </div>
-          <div className="p-2 text-[11px] space-y-1">
-            <div><span className="text-muted-foreground">To:</span> digit@utp.edu.my</div>
-            <div><span className="text-muted-foreground">From:</span> yutp-platform@utp.edu.my</div>
-            <div><span className="text-muted-foreground">Subject:</span> <span className="font-medium">{digitEmailSubject}</span></div>
-            <pre className="text-[10px] whitespace-pre-wrap font-mono bg-gray-50 border rounded p-2 mt-1">{digitEmailPreview}</pre>
-            <p className="text-[10px] text-muted-foreground mt-1">Email sent to DigIT. DigIT will respond via the standard verification flow in the VERIFY step.</p>
-          </div>
-        </div>
-      )}
-
       {/* §Server status indicators — uses SVG icons (no emoji). */}
       {donation.serverStatus === 'Maintenance' && (
         <div className="border rounded bg-blue-50 border-blue-200 p-2 text-[11px] text-blue-800 flex items-center gap-1.5">
@@ -1194,10 +1165,54 @@ function ServerStatusView({ donation }: { donation: Donation }) {
           <span><strong>Server offline</strong> — server unreachable during the transaction window.</span>
         </div>
       )}
-      {degraded && (
+      {degraded && !serverVerified && (
         <div className="border rounded bg-amber-50 border-amber-200 p-2 text-[11px] text-amber-800 flex items-center gap-1.5">
           <AlertTriangleIcon className="w-3 h-3 flex-shrink-0"/>
           <span>Server was <strong>degraded or offline</strong> during the transaction window. Forward this incident to DigIT for further verification.</span>
+        </div>
+      )}
+
+      {/* §Verification actions — per user spec: "add the link as to the
+          finance verify payment in UTPCARES360, button option to confirm
+          of the server status. and change the Confirmed status to verified
+          once it is and for payment gateway status."
+          Two actions:
+          (1) Send to DigIT for further verification (email preview)
+          (2) Confirm Server Status (changes status to "Verified") */}
+      {serverVerified ? (
+        <div className="border rounded-md p-2 bg-emerald-50/60 border-emerald-200 text-[11px] text-emerald-800 flex items-center gap-1.5">
+          <CheckIcon className="w-3 h-3 flex-shrink-0"/>
+          <span><strong>Server status verified.</strong> Gateway status and server status have been confirmed as <strong>Verified</strong>.</span>
+        </div>
+      ) : (
+        <div className="flex gap-1.5">
+          {/* §Send to DigIT — similar to Finance Verification's "Verify Payment in UTPCARES360" */}
+          {!digitEmailOpen ? (
+            <Button size="sm" variant="outline" className="text-[11px] h-7 flex-1 border-indigo-300 text-indigo-700 bg-indigo-50/60 hover:bg-indigo-100" onClick={()=>setDigitEmailOpen(true)} title="Generate a system email to DigIT with the server status readings for further verification">
+              <SendIcon className="w-3 h-3 mr-1"/> Send to DigIT
+            </Button>
+          ) : null}
+          {/* §Confirm Server Status — changes "Confirmed" to "Verified" */}
+          <Button size="sm" className="text-[11px] h-7 flex-1 bg-emerald-600 hover:bg-emerald-700 text-white" onClick={()=>setServerVerified(true)} title="Confirm the server status — changes Confirmed to Verified for both server and gateway status">
+            <CheckIcon className="w-3 h-3 mr-1"/> Confirm Server Status
+          </Button>
+        </div>
+      )}
+
+      {/* §DigIT email preview — shown when "Send to DigIT" is clicked */}
+      {digitEmailOpen && !serverVerified && (
+        <div className="border rounded-md bg-white">
+          <div className="px-2 py-1 border-b bg-gray-50 text-[10px] text-muted-foreground flex items-center justify-between">
+            <span className="inline-flex items-center gap-1"><MailIcon className="w-3 h-3"/> System-generated email preview</span>
+            <button onClick={()=>setDigitEmailOpen(false)} className="text-muted-foreground hover:text-foreground"><CloseIcon className="w-3 h-3"/></button>
+          </div>
+          <div className="p-2 text-[11px] space-y-1">
+            <div><span className="text-muted-foreground">To:</span> digit@utp.edu.my</div>
+            <div><span className="text-muted-foreground">From:</span> yutp-platform@utp.edu.my</div>
+            <div><span className="text-muted-foreground">Subject:</span> <span className="font-medium">{digitEmailSubject}</span></div>
+            <pre className="text-[10px] whitespace-pre-wrap font-mono bg-gray-50 border rounded p-2 mt-1">{digitEmailPreview}</pre>
+            <p className="text-[10px] text-muted-foreground mt-1">Email sent to DigIT. Use "Confirm Server Status" above to verify.</p>
+          </div>
         </div>
       )}
     </div>
@@ -4708,6 +4723,15 @@ export function WFDonationLedger() {
      breakdown for that KPI (e.g. Total Raised → YUTP/TAZU/verified/
      unverified split). Per user spec: KPIs expand to lists. */
   const [kpiBreakdownTile, setKpiBreakdownTile] = useState<string | null>(null);
+  /* §LOR transaction detail state — when set, opens a read-only
+     modal showing the full donation details. PII is locked by default;
+     Manager can unlock with audit log tracking. Per user spec:
+     "on click of transaction ID it should show read only details of
+     the donation. the PII is locked with button to unlock only for
+     manager with track record in audit log." */
+  const [lorDetailTxnId, setLorDetailTxnId] = useState<string | null>(null);
+  const [lorPiiUnlocked, setLorPiiUnlocked] = useState(false);
+  const [lorPiiUnlockLogged, setLorPiiUnlockLogged] = useState(false);
 
   // Active sub-tab derived: if mainTab === 'tasks', use subTab; otherwise null.
   const activeTab: SubTabId = mainTab === 'tasks' ? subTab : 'verify';
@@ -6020,10 +6044,16 @@ export function WFDonationLedger() {
                                     <div className="flex flex-col gap-1">
                                       {/* §Change 4 — GW Pass = green bar higher (operational), GW Fail = red bar lower (degraded/down).
                                           Inline sparkline bars beside the badge resembling OneUptime. */}
-                                      <Badge variant="secondary" className={`text-[11px] w-fit border-0 inline-flex items-center gap-1 ${d.gatewayStatus==='Pass'?'bg-emerald-100 text-emerald-700':d.gatewayStatus==='Pending'?'bg-amber-100 text-amber-700':'bg-red-100 text-red-700'}`} title="Gateway status — click in expanded row to see server status window">
-                                        GW · {d.gatewayStatus}
+                                      <Badge variant="secondary" className={`text-[11px] w-fit border-0 inline-flex items-center gap-1 ${(sop.financeVerification.result === 'Confirmed' || sop.verifySubstate === 'Finance Validated' || sop.selfVerifiedGwFail) ? 'bg-emerald-100 text-emerald-700' : d.gatewayStatus==='Pass'?'bg-emerald-100 text-emerald-700':d.gatewayStatus==='Pending'?'bg-amber-100 text-amber-700':'bg-red-100 text-red-700'}`} title="Gateway status — verified status reflects finance verification or self-verify">
+                                        GW · {(sop.financeVerification.result === 'Confirmed' || sop.verifySubstate === 'Finance Validated' || sop.selfVerifiedGwFail) ? 'Verified' : d.gatewayStatus}
                                         <span className="inline-flex items-end gap-px h-2 ml-0.5">
-                                          {d.gatewayStatus === 'Pass' ? (
+                                          {(sop.financeVerification.result === 'Confirmed' || sop.verifySubstate === 'Finance Validated' || sop.selfVerifiedGwFail) ? (
+                                            <>
+                                              <span className="w-0.5 h-2 bg-emerald-500 inline-block rounded-sm"/>
+                                              <span className="w-0.5 h-2 bg-emerald-500 inline-block rounded-sm"/>
+                                              <span className="w-0.5 h-2 bg-emerald-500 inline-block rounded-sm"/>
+                                            </>
+                                          ) : d.gatewayStatus === 'Pass' ? (
                                             <>
                                               <span className="w-0.5 h-1.5 bg-emerald-500 inline-block rounded-sm"/>
                                               <span className="w-0.5 h-2 bg-emerald-500 inline-block rounded-sm"/>
@@ -6044,7 +6074,7 @@ export function WFDonationLedger() {
                                           )}
                                         </span>
                                       </Badge>
-                                      <Badge variant="secondary" className={`text-[11px] w-fit border-0 ${d.financeStatus==='Confirmed'?'bg-gray-100 text-gray-700':d.financeStatus==='Pending Finance'?'bg-amber-100 text-amber-700':d.financeStatus==='Failed'?'bg-red-100 text-red-700':'bg-gray-200 text-gray-600'}`} title="Finance status">Fin · {d.financeStatus==='Pending Finance'?'Pending':d.financeStatus}</Badge>
+                                      <Badge variant="secondary" className={`text-[11px] w-fit border-0 ${(sop.financeVerification.result === 'Confirmed' || sop.verifySubstate === 'Finance Validated') ? 'bg-emerald-100 text-emerald-700' : d.financeStatus==='Confirmed'?'bg-emerald-100 text-emerald-700':d.financeStatus==='Pending Finance'?'bg-amber-100 text-amber-700':d.financeStatus==='Failed'?'bg-red-100 text-red-700':'bg-gray-200 text-gray-600'}`} title="Finance status — reflects verification result">{(sop.financeVerification.result === 'Confirmed' || sop.verifySubstate === 'Finance Validated') ? 'Fin · Verified' : `Fin · ${d.financeStatus==='Pending Finance'?'Pending':d.financeStatus}`}</Badge>
                                       {/* §Mail icon button — click opens the
                                           LinkEmailSideBySideModal which shows the
                                           pool mail (left) + drag-drop target
@@ -6208,9 +6238,14 @@ export function WFDonationLedger() {
                   <tbody>
                     {lockedDonationsFiltered.map(d => {
                       const lockInfo = lockedRecords[d.id];
+                      const sop = getOrCreateSOP(d);
                       return (
                         <tr key={d.id} className="border-b hover:bg-muted/20 bg-gray-50/10">
-                          <td className="p-2 font-mono text-[11px]"><div className="flex items-center gap-1">{d.id}<span title="Fixed Record — Locked" className="text-gray-700"><LockIcon className="w-3 h-3 inline"/></span></div></td>
+                          <td className="p-2 font-mono text-[11px]">
+                            <button onClick={()=>{ setLorDetailTxnId(d.id); setLorPiiUnlocked(false); setLorPiiUnlockLogged(false); }} className="text-blue-600 hover:underline flex items-center gap-1" title="Click to view read-only transaction details">
+                              {d.id}<span title="Fixed Record — Locked" className="text-gray-700"><LockIcon className="w-3 h-3 inline"/></span>
+                            </button>
+                          </td>
                           <td className="p-2">{encryptMode?maskName(d.donor):d.donor}</td>
                           <td className="p-2 text-right font-semibold">{d.amount.toLocaleString()}</td>
                           <td className="p-2"><Badge variant="outline" className="text-[11px]">{d.category}</Badge></td>
@@ -6468,6 +6503,172 @@ export function WFDonationLedger() {
         role={role}
         donations={donations}
       />
+
+      {/* §LOR Transaction Detail Modal — opens when a user clicks a
+          transaction ID in the Ledger of Record. Shows read-only
+          donation details with PII locked by default. Manager can
+          unlock PII (logged to audit log). Includes the full approval
+          flow, email status, and verification details.
+          Per user spec: "on click of transaction ID it should show read
+          only details of the donation. the PII is locked with button
+          to unlock only for manager with track record in audit log. it
+          should include necessary detail leading to the transaction all
+          approval flow, the email and status verification." */}
+      <EmailModal
+        open={lorDetailTxnId !== null}
+        onClose={()=>{ setLorDetailTxnId(null); setLorPiiUnlocked(false); setLorPiiUnlockLogged(false); }}
+        title={<Fragment><LockIcon className="w-3.5 h-3.5"/> Transaction Detail — {lorDetailTxnId ?? ''}</Fragment>}
+        subtitle="Read-only record. PII fields are masked. Manager can unlock."
+        wide
+        fullHeight
+      >
+        {(() => {
+          const d = donations.find(x => x.id === lorDetailTxnId);
+          if (!d) return <div className="p-4 text-center text-[11px] text-muted-foreground">Transaction not found.</div>;
+          const sop = getOrCreateSOP(d);
+          const lockInfo = lockedRecords[d.id];
+          const showPii = lorPiiUnlocked && role === 'Manager';
+          const linkedEmails = (sop.linkedEmailIds ?? []).map(id => emails.find(e => e.id === id)).filter(Boolean) as Email[];
+          const trail = sop.auditTrail ?? { sopType: sop.type };
+
+          function unlockPii() {
+            if (role !== 'Manager') { alert('Only Manager role can unlock PII fields.'); return; }
+            if (!lorPiiUnlockLogged) {
+              logAction('lock_record', 1, `PII unlocked for transaction ${d.id} by ${role === 'Manager' ? 'ahmad.wardi@utp.edu.my' : 'executive@utp.edu.my'}`);
+              setLorPiiUnlockLogged(true);
+            }
+            setLorPiiUnlocked(true);
+          }
+
+          return (
+            <div className="space-y-3 overflow-y-auto h-full">
+              {/* §PII unlock control */}
+              <div className="flex items-center justify-between gap-2 border-b pb-2">
+                <div className="text-[10px] text-muted-foreground flex items-center gap-1.5">
+                  <ShieldIcon className="w-3 h-3"/>
+                  {showPii ? <span className="text-emerald-700 font-medium">PII unlocked — Manager access. Audit log recorded.</span> : <span>PII fields are masked. Manager can unlock.</span>}
+                </div>
+                {role === 'Manager' && !showPii && (
+                  <Button size="sm" className="text-[10px] h-6 bg-purple-600 hover:bg-purple-700 text-white" onClick={unlockPii} title="Unlock PII fields (logged to audit log)">
+                    <UnlockIcon className="w-2.5 h-2.5 mr-0.5"/> Unlock PII
+                  </Button>
+                )}
+                {showPii && (
+                  <Button size="sm" variant="outline" className="text-[10px] h-6" onClick={()=>setLorPiiUnlocked(false)} title="Re-lock PII fields">
+                    <LockIcon className="w-2.5 h-2.5 mr-0.5"/> Re-lock PII
+                  </Button>
+                )}
+              </div>
+
+              {/* §Transaction facts */}
+              <div className="border rounded-md p-2.5 bg-muted/10 space-y-1">
+                <div className="text-[11px] font-semibold mb-1">Transaction Details</div>
+                <div className="grid grid-cols-2 gap-x-3 gap-y-1 text-[10px]">
+                  <div><span className="text-muted-foreground">Transaction ID:</span> <span className="font-mono">{d.id}</span></div>
+                  <div><span className="text-muted-foreground">Amount:</span> <strong>RM {d.amount.toLocaleString()}</strong></div>
+                  <div><span className="text-muted-foreground">Date:</span> {d.date} {d.time}HRS</div>
+                  <div><span className="text-muted-foreground">Method:</span> {d.method}</div>
+                  <div><span className="text-muted-foreground">Category:</span> {d.category}</div>
+                  <div><span className="text-muted-foreground">Campaign:</span> {d.campaign}</div>
+                  <div><span className="text-muted-foreground">SOP Type:</span> <Badge variant="outline" className="text-[9px]">{sop.type}</Badge></div>
+                  <div><span className="text-muted-foreground">Receipt:</span> <span className="font-mono">{sop.receiptNumber ?? d.receipt}</span></div>
+                </div>
+              </div>
+
+              {/* §PII fields — masked unless unlocked */}
+              <div className="border rounded-md p-2.5 bg-amber-50/20 space-y-1">
+                <div className="text-[11px] font-semibold mb-1 flex items-center gap-1.5"><ShieldIcon className="w-3 h-3"/> PII Fields {showPii ? '(unlocked)' : '(locked)'}</div>
+                <div className="grid grid-cols-2 gap-x-3 gap-y-1 text-[10px]">
+                  <div><span className="text-muted-foreground">Donor:</span> {showPii ? d.donor : maskName(d.donor)}</div>
+                  <div><span className="text-muted-foreground">Email:</span> {showPii ? d.email : maskEmail(d.email)}</div>
+                  <div><span className="text-muted-foreground">Phone:</span> {showPii ? d.phone : maskPhone(d.phone)}</div>
+                  <div><span className="text-muted-foreground">IC/Passport:</span> {showPii ? d.icNumber : maskIC(d.icNumber)}</div>
+                  <div className="col-span-2"><span className="text-muted-foreground">Address:</span> {showPii ? d.address : maskAddress(d.address)}</div>
+                </div>
+              </div>
+
+              {/* §Payment + Gateway status */}
+              <div className="border rounded-md p-2.5 space-y-1">
+                <div className="text-[11px] font-semibold mb-1">Payment & Gateway Status</div>
+                <div className="grid grid-cols-2 gap-x-3 gap-y-1 text-[10px]">
+                  <div><span className="text-muted-foreground">Gateway:</span> <Badge variant="secondary" className={`text-[9px] border-0 ${d.gatewayStatus==='Pass'?'bg-emerald-100 text-emerald-700':'bg-red-100 text-red-700'}`}>GW · {d.gatewayStatus}</Badge></div>
+                  <div><span className="text-muted-foreground">Finance:</span> <Badge variant="secondary" className={`text-[9px] border-0 ${d.financeStatus==='Confirmed'?'bg-emerald-100 text-emerald-700':'bg-amber-100 text-amber-700'}`}>Fin · {d.financeStatus==='Pending Finance'?'Pending':d.financeStatus}</Badge></div>
+                  <div><span className="text-muted-foreground">Server:</span> {d.serverStatus}</div>
+                  <div><span className="text-muted-foreground">Tax receipt:</span> {d.taxExemptionRequested ? 'Yes (requested)' : 'No'}</div>
+                  {d.failReason && <div className="col-span-2"><span className="text-muted-foreground">Fail reason:</span> <span className="text-red-700">{d.failReason}</span></div>}
+                </div>
+              </div>
+
+              {/* §Approval flow — SOP steps */}
+              <div className="border rounded-md p-2.5 space-y-1">
+                <div className="text-[11px] font-semibold mb-1">Approval Flow (SOP Workflow)</div>
+                <div className="space-y-1">
+                  {sop.steps.map((s, i) => (
+                    <div key={s.id} className="flex items-center gap-2 text-[10px] border-l-2 pl-2 ${s.completed ? 'border-emerald-400' : 'border-gray-300'}">
+                      <span className={`w-4 h-4 rounded-full flex items-center justify-center text-[8px] ${s.completed ? 'bg-emerald-500 text-white' : 'bg-gray-300 text-gray-600'}`}>
+                        {s.completed ? '✓' : i+1}
+                      </span>
+                      <div className="flex-1 min-w-0">
+                        <span className="font-medium capitalize">{s.id}</span>
+                        <span className="text-muted-foreground ml-1">— {s.status ?? 'Not started'}</span>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              {/* §Audit trail */}
+              <div className="border rounded-md p-2.5 space-y-1">
+                <div className="text-[11px] font-semibold mb-1 flex items-center gap-1.5"><FileTextIcon className="w-3 h-3"/> Audit Trail</div>
+                <div className="space-y-0.5 text-[10px]">
+                  {trail.verifiedBy && <div><span className="text-muted-foreground">Verified by:</span> <span className="font-mono">{trail.verifiedBy}</span> at <span className="font-mono">{trail.verifiedAt}</span> ({trail.verifiedRole})</div>}
+                  {trail.authorisedBy && <div><span className="text-muted-foreground">Authorised by:</span> <span className="font-mono">{trail.authorisedBy}</span> at <span className="font-mono">{trail.authorisedAt}</span> ({trail.authorisedRole})</div>}
+                  {trail.resolvedBy && <div><span className="text-muted-foreground">Resolved by:</span> <span className="font-mono">{trail.resolvedBy}</span> at <span className="font-mono">{trail.resolvedAt}</span> ({trail.resolvedRole})</div>}
+                  {trail.recordedBy && <div><span className="text-muted-foreground">Recorded by:</span> <span className="font-mono">{trail.recordedBy}</span> at <span className="font-mono">{trail.recordedAt}</span> ({trail.recordedRole})</div>}
+                  {trail.receiptNumber && <div><span className="text-muted-foreground">Receipt No:</span> <span className="font-mono">{trail.receiptNumber}</span></div>}
+                  {trail.receiptEmailSentTo && <div><span className="text-muted-foreground">Receipt emailed to:</span> <span className="font-mono">{trail.receiptEmailSentTo}</span></div>}
+                  {lockInfo && <div><span className="text-muted-foreground">Locked at:</span> <span className="font-mono">{lockInfo.lockedAt}</span> by <span className="font-mono">{lockInfo.lockedBy}</span></div>}
+                  {!trail.verifiedBy && !trail.recordedBy && <div className="text-muted-foreground italic">No audit trail entries yet.</div>}
+                </div>
+              </div>
+
+              {/* §Linked emails */}
+              <div className="border rounded-md p-2.5 space-y-1">
+                <div className="text-[11px] font-semibold mb-1 flex items-center gap-1.5"><MailIcon className="w-3 h-3"/> Linked Emails ({linkedEmails.length})</div>
+                {linkedEmails.length === 0 ? (
+                  <div className="text-[10px] text-muted-foreground italic">No emails linked to this transaction.</div>
+                ) : (
+                  <div className="space-y-0.5">
+                    {linkedEmails.map(e => (
+                      <div key={e.id} className="border rounded bg-white px-2 py-1 text-[10px] flex items-center gap-1.5">
+                        <MailIcon className="w-2.5 h-2.5 text-blue-600 flex-shrink-0"/>
+                        <div className="flex-1 min-w-0">
+                          <div className="font-medium truncate">{e.subject}</div>
+                          <div className="text-muted-foreground truncate">{e.from} · {e.date}</div>
+                        </div>
+                        <Badge variant="outline" className={`text-[8px] ${MAIL_STATUS_STYLES[e.status]}`}>{e.status}</Badge>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {/* §Finance verification details */}
+              {sop.financeVerification.result && (
+                <div className="border rounded-md p-2.5 space-y-1">
+                  <div className="text-[11px] font-semibold mb-1">Finance Verification</div>
+                  <div className="text-[10px] space-y-0.5">
+                    <div><span className="text-muted-foreground">Result:</span> <Badge variant="secondary" className={`text-[9px] border-0 ${sop.financeVerification.result === 'Confirmed' ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-700'}`}>{sop.financeVerification.result}</Badge></div>
+                    {sop.financeVerification.amountReceived != null && <div><span className="text-muted-foreground">Amount confirmed:</span> RM {sop.financeVerification.amountReceived.toLocaleString()}</div>}
+                    {sop.financeVerification.remarks && <div><span className="text-muted-foreground">Remarks:</span> {sop.financeVerification.remarks}</div>}
+                    {sop.financeVerification.verifiedBy && <div><span className="text-muted-foreground">Verified by:</span> {sop.financeVerification.verifiedBy}</div>}
+                  </div>
+                </div>
+              )}
+            </div>
+          );
+        })()}
+      </EmailModal>
 
       {/* §Live Chat Windows Panel — multi-window WhatsApp-style chat.
           Renders up to 10 floating chat windows at the bottom-right
