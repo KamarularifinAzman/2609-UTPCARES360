@@ -311,14 +311,13 @@ const DEFAULT_NISAB_CONFIG: NisabConfig = {
 //   - share       → Saham (5-row share table calculator)
 //   - gold-silver → EmasPerak (gold + silver + nisab rate calculator)
 //   - livestock   → Livestock (Camels/Cattle/Goats-Sheep tabs, Task 4)
-const ZAKAT_SUB_TYPES: { v: 'earnings' | 'savings' | 'business' | 'epf' | 'share' | 'gold-silver' | 'livestock' | 'fitrah'; l: string; bm: string; d: string }[] = [
+const ZAKAT_SUB_TYPES: { v: 'earnings' | 'savings' | 'business' | 'epf' | 'share' | 'gold-silver' | 'livestock'; l: string; bm: string; d: string }[] = [
   { v: 'earnings',   l: 'Zakat Earnings',     bm: 'Zakat Pendapatan',      d: 'Income Zakat — Had Kifayah method (sections A–B)' },
   { v: 'savings',    l: 'Zakat Savings',      bm: 'Zakat Simpanan',        d: 'Savings Zakat — 2.5% of qualifying savings (dynamic rows)' },
   { v: 'business',   l: 'Zakat Business',     bm: 'Zakat Perniagaan',      d: 'Business Zakat — assets − deductions (net working capital)' },
   { v: 'epf',        l: 'EPF Zakat',          bm: 'Zakat KWSP',            d: 'EPF Zakat — 2.5% of withdrawn EPF savings' },
   { v: 'share',      l: 'Share Zakat',        bm: 'Zakat Saham',           d: 'Share Zakat — 2.5% of total listed share value' },
   { v: 'gold-silver', l: 'Gold & Silver Zakat', bm: 'Zakat Emas & Perak', d: 'Gold + Silver Zakat + Nisab rate calculator' },
-  { v: 'fitrah',     l: 'Zakat Fitrah',       bm: 'Zakat Fitrah',          d: 'Fitrah Zakat — per-person rate set by MAIS (8/15/25)' },
   { v: 'livestock',  l: 'Livestock Zakat',    bm: 'Zakat Ternakan',         d: 'Livestock Zakat — on goats, cattle, camels' },
 ];
 
@@ -385,12 +384,26 @@ function FocalPersonCard({ focal }: { focal: FocalPerson }) {
   );
 }
 
-function AddressFields({ prefix, state, setState, country, setCountry, addrLine1, setAddrLine1, addrLine2, setAddrLine2, postcode, setPostcode, city, setCity }: any) {
+function AddressFields({ prefix, state, setState, country, setCountry, addrLine1, setAddrLine1, addrLine2, setAddrLine2, postcode, setPostcode, city, setCity, mandatory = false }: any) {
+  // §When `mandatory` is true (e.g. for Zakat mode donors per spec),
+  //   Address Line 1 + Postcode show a red asterisk + red border.
   return (
     <div className="grid md:grid-cols-2 gap-3">
-      <div className="md:col-span-2"><Label className="text-[10px] text-muted-foreground">Address Line 1</Label><Input value={addrLine1} onChange={e => setAddrLine1(e.target.value)} className="h-9 text-[11px] mt-1" /></div>
+      <div className="md:col-span-2">
+        <Label className="text-[10px] text-muted-foreground">
+          Address Line 1 {mandatory && <span className="text-red-500">*</span>}
+        </Label>
+        <Input value={addrLine1} onChange={e => setAddrLine1(e.target.value)} className={`h-9 text-[11px] mt-1 ${mandatory ? 'border-red-400 focus:border-red-500' : ''}`} />
+        {mandatory && <p className="text-[8px] text-red-600 mt-0.5">Mandatory.</p>}
+      </div>
       <div className="md:col-span-2"><Label className="text-[10px] text-muted-foreground">Address Line 2 (optional)</Label><Input value={addrLine2} onChange={e => setAddrLine2(e.target.value)} className="h-9 text-[11px] mt-1" /></div>
-      <div><Label className="text-[10px] text-muted-foreground">Postcode</Label><Input value={postcode} onChange={e => setPostcode(e.target.value)} className="h-9 text-[11px] mt-1" /></div>
+      <div>
+        <Label className="text-[10px] text-muted-foreground">
+          Postcode {mandatory && <span className="text-red-500">*</span>}
+        </Label>
+        <Input value={postcode} onChange={e => setPostcode(e.target.value)} className={`h-9 text-[11px] mt-1 ${mandatory ? 'border-red-400 focus:border-red-500' : ''}`} />
+        {mandatory && <p className="text-[8px] text-red-600 mt-0.5">Mandatory.</p>}
+      </div>
       <div><Label className="text-[10px] text-muted-foreground">City</Label><Input value={city} onChange={e => setCity(e.target.value)} className="h-9 text-[11px] mt-1" /></div>
       {prefix !== 'intl' ? <div className="md:col-span-2"><Label className="text-[10px] text-muted-foreground">State</Label><select value={state} onChange={e => setState(e.target.value)} className="w-full h-9 text-[11px] border rounded-md px-2 mt-1 bg-white"><option value="">Select State</option>{MS_STATES.map(s => <option key={s} value={s}>{s}</option>)}</select></div>
       : <><div><Label className="text-[10px] text-muted-foreground">State / Province</Label><Input value={state} onChange={e => setState(e.target.value)} className="h-9 text-[11px] mt-1" /></div><div><Label className="text-[10px] text-muted-foreground">Country</Label><select value={country} onChange={e => setCountry(e.target.value)} className="w-full h-9 text-[11px] border rounded-md px-2 mt-1 bg-white">{ALL_COUNTRIES.map(c => <option key={c} value={c}>{c}</option>)}</select></div></>}
@@ -445,7 +458,7 @@ export function WFContribution() {
   // Livestock). Each sub-type drives a different calculator / amount field
   // layout in Section 2 (Amount). Default is "earnings" so the
   // PendapatanCalculator (Had Kifayah sections A–B) shows by default.
-  const [zakatSubType, setZakatSubType] = useState<'earnings' | 'savings' | 'business' | 'epf' | 'share' | 'gold-silver' | 'livestock' | 'fitrah'>('earnings');
+  const [zakatSubType, setZakatSubType] = useState<'earnings' | 'savings' | 'business' | 'epf' | 'share' | 'gold-silver' | 'livestock'>('earnings');
   // §"Other Fund-raising Options" dropdown — collapsed by default when in
   // Zakat mode. Expands to reveal the standard campaign category buttons so
   // the donor can switch out of Zakat mode back into a regular donation.
@@ -565,6 +578,35 @@ export function WFContribution() {
   // T&C checkbox
   const [agreedToTC, setAgreedToTC] = useState(false);
   const [showTCModal, setShowTCModal] = useState(false);
+
+  // §Zakat receipt upload state REMOVED — per spec, the receipt upload
+  //   now happens in the Post Receipt step of the ledger, not on the
+  //   contribution page.
+
+  // §Donor Profile Centre — OTP-verified server-side profile, with a
+  // 3-month HttpOnly, Secure, SameSite=Strict JWT cookie as the carrier.
+  // (Previously 30 days — bumped to 3 months per spec; update the cookie
+  // tracker in the Compliance & Trust Centre "Functional Cookies" list
+  // to reflect the new 90-day TTL.)
+  // Phases: idle → otp-sent → otp-entered → verified → profile-loaded.
+  // Mocked here — real flow hits /api/donor/otp/send + /verify + /profile.
+  const [profilePhase, setProfilePhase] = useState<'idle' | 'otp-sent' | 'otp-entered' | 'verified' | 'profile-loaded'>('idle');
+  const [otpValue, setOtpValue] = useState('');
+  const [otpAttemptsLeft, setOtpAttemptsLeft] = useState(3);
+  const [profileLoaded, setProfileLoaded] = useState(false);
+  const [profileToken, setProfileToken] = useState<string | null>(null);
+  const [profileCompanyName, setProfileCompanyName] = useState('');
+  const [profileLastVerified, setProfileLastVerified] = useState<string>('');
+  // §Donor Profile Centre modal — opened by the compact inline
+  // "Sign in and store" buttons next to Alumni / SSM-ROS. The full
+  // OTP flow lives inside this modal so the About Me card stays clean.
+  const [donorProfileModalOpen, setDonorProfileModalOpen] = useState(false);
+  // OTP target email — defaults to the company email if entered, else
+  // the individual email. Pulled live so the banner always shows the
+  // right "Send OTP to ___" preview.
+  const otpTargetEmail = donorType === 'company'
+    ? (companyType === 'malaysian' ? companyEmail : companyType === 'government' ? govEmail : intlEmail)
+    : email;
 
   // §Help tab — contact fundraising modal (3 kinds: email / virtual / visit).
   // Each opens an email-composer with preset title + body. BOTH the user's
@@ -884,6 +926,101 @@ export function WFContribution() {
   const intlEmailMandatory       = newsletterMandatory;
 
   const handleAlumniSignIn = () => { alert('Wireframe: Entra ID SSO.'); setAlumniSignedIn(true); setTitle('Mr.'); setFullName('Ahmad Faisal bin Ismail'); setIdType('nric'); setIdNumber('901234-56-7890'); setCountryCode('+60'); setContactNo('12-345 6789'); setEmail('ahmad.faisal@petronas.com'); setAddrLine1('Block C, Level 8'); setAddrLine2('Permata Sapura, KLCC'); setPostcode('50088'); setCity('Kuala Lumpur'); setState('Kuala Lumpur'); setCountry('Malaysia'); };
+
+  // §Donor Profile Centre — OTP flow helpers (mocked). Real impl hits
+  // /api/donor/otp/send → /verify → /profile. On verify, the server
+  // issues a 3-month HttpOnly, Secure, SameSite=Strict JWT cookie that
+  // silently resolves the profile on next visit.
+  // Cookie name: utp_donor_session. TTL: 90 days (was 30).
+  // ⚠️ Update the Compliance & Trust Centre "Functional Cookies" tracker
+  // to reflect the 90-day TTL on utp_donor_session.
+  const sendOtp = () => {
+    if (!otpTargetEmail || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(otpTargetEmail)) {
+      alert('Enter a valid email first — we\'ll send a 6-digit code to it.');
+      return;
+    }
+    // Mock: real impl POSTs to /api/donor/otp/send with { email }.
+    setProfilePhase('otp-sent');
+    setOtpValue('');
+    setOtpAttemptsLeft(3);
+    // Show a mock OTP hint in dev/wireframe — real flow never reveals this.
+    setTimeout(() => alert('Wireframe: OTP sent to ' + otpTargetEmail + '. (Mock code: 123456)'), 300);
+  };
+  const verifyOtp = () => {
+    // Mock: accept '123456' for the wireframe. Real impl POSTs to
+    // /api/donor/otp/verify with { email, otp } and receives { jwt, profile }.
+    if (otpValue.trim() === '123456') {
+      setProfilePhase('verified');
+      // Mock profile — real impl hydrates from server response.
+      setProfileLoaded(true);
+      setProfileToken('mock-jwt-' + Date.now());
+      setProfileCompanyName(companyName || intlCompanyName || (fullName || 'Individual Donor'));
+      setProfileLastVerified(new Date().toLocaleString('en-MY'));
+      // Pre-fill all the visible fields from the mock profile so the
+      // donor sees the form repopulate immediately.
+      if (!companyName && !fullName) {
+        setFullName('Ahmad Faisal bin Ismail');
+        setEmail(otpTargetEmail);
+        setAddrLine1('Block C, Level 8');
+        setAddrLine2('Permata Sapura, KLCC');
+        setPostcode('50088');
+        setCity('Kuala Lumpur');
+        setState('Kuala Lumpur');
+      }
+    } else {
+      const left = otpAttemptsLeft - 1;
+      setOtpAttemptsLeft(left);
+      if (left <= 0) {
+        alert('Too many failed attempts. OTP reset — click "Send OTP" again.');
+        setProfilePhase('idle');
+        setOtpValue('');
+        setOtpAttemptsLeft(3);
+      } else {
+        alert('Incorrect OTP. ' + left + ' attempt' + (left === 1 ? '' : 's') + ' left.');
+      }
+    }
+  };
+  const forgetDevice = () => {
+    // Mock: real impl clears the utp_donor_session cookie + revokes
+    // the server-side JWT. Profile itself stays on server so the
+    // donor can re-verify from any device.
+    if (!confirm('Forget this device? You\'ll need to re-verify your email next time. Your profile stays on the server — use "Forget me everywhere" in the Compliance & Trust Centre to delete it permanently.')) return;
+    setProfilePhase('idle');
+    setProfileLoaded(false);
+    setProfileToken(null);
+    setProfileCompanyName('');
+    setProfileLastVerified('');
+    setOtpValue('');
+    setOtpAttemptsLeft(3);
+  };
+  const switchProfile = () => {
+    // Reset back to OTP-send phase so the donor can verify a different
+    // email (e.g. switching from personal to company email).
+    setProfilePhase('idle');
+    setProfileLoaded(false);
+    setProfileToken(null);
+    setProfileCompanyName('');
+    setProfileLastVerified('');
+    setOtpValue('');
+    setOtpAttemptsLeft(3);
+  };
+  // §On mount, check for an existing utp_donor_session cookie. If found,
+  // mock-load the profile. Real impl: GET /api/donor/profile with the
+  // JWT — server resolves + returns profile JSON.
+  useEffect(() => {
+    try {
+      const hasCookie = document.cookie.includes('utp_donor_session=');
+      if (hasCookie) {
+        // Mock: hydrate immediately. Real impl fetches the profile.
+        setProfilePhase('profile-loaded');
+        setProfileLoaded(true);
+        setProfileToken('mock-jwt-restored');
+        setProfileCompanyName('Acme Holdings Sdn Bhd');
+        setProfileLastVerified('2 days ago');
+      }
+    } catch (e) {}
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const processPayment = () => { setShowLoading(true); setTimeout(() => { setShowLoading(false); setPaymentResult('success'); }, 3500); };
   const resetPayment = () => { setShowGateway(false); setShowLoading(false); setPaymentResult(null); setGatewayTimer(900); };
@@ -1266,12 +1403,6 @@ export function WFContribution() {
                             onApplyAmount={(v) => setAmount(v)}
                           />
                         )}
-                        {showCalculator && zakatSubType === 'fitrah' && (
-                          <FitrahCalculator
-                            nisab={zakatNisab}
-                            onApplyAmount={(v) => setAmount(v)}
-                          />
-                        )}
                         {/* §Livestock — full calculator (Task 4). Replaces the
                             old "coming soon" placeholder. Tab switcher
                             (Camels | Cattle | Goats/Sheep), input, calculate
@@ -1347,6 +1478,12 @@ export function WFContribution() {
                   </CardContent>
                 </Card>
 
+                {/* §Donor Profile Centre — compact inline buttons next to
+                    Alumni / SSM-ROS below open a modal (donorProfileModalOpen).
+                    The full OTP flow lives in the modal so the About Me card
+                    stays compact. A small footnote under each button reads
+                    "Sign in and store" so the donor knows it's a save flow. */}
+
                 {/* §3 — ABOUT ME */}
                 <Card className="border-2 border-emerald-200"><CardHeader className="pb-2"><CardTitle className="text-sm flex items-center gap-2"><span className="w-6 h-6 rounded-full bg-emerald-600 text-white flex items-center justify-center text-[10px] font-bold">3</span>About Me</CardTitle></CardHeader>
                   <CardContent className="space-y-4">
@@ -1414,8 +1551,8 @@ export function WFContribution() {
                             <Label className="text-[10px] text-muted-foreground">
                               Full Name (As per NIRC/Passport/MyKad/MyKAS/MyPR/MyTentera) <span className="text-red-500">*</span>
                             </Label>
-                            <div className="flex gap-2 mt-1">
-                              <Input value={fullName} onChange={e => setFullName(e.target.value)} className="h-9 text-[11px] flex-1 border-red-400 focus:border-red-500" placeholder="As per NIRC/Passport/MyKad/MyKAS/MyPR/MyTentera" />
+                            <div className="flex gap-2 mt-1 flex-wrap">
+                              <Input value={fullName} onChange={e => setFullName(e.target.value)} className="h-9 text-[11px] flex-1 min-w-[140px] border-red-400 focus:border-red-500" placeholder="As per NIRC/Passport/MyKad/MyKAS/MyPR/MyTentera" />
                               {/* §Alumni Entra ID sign-in — small inline button
                                   with human icon. Replaces the long alumni
                                   checkbox + Sign In button combo. */}
@@ -1429,8 +1566,24 @@ export function WFContribution() {
                                 <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" /><circle cx="12" cy="7" r="4" /></svg>
                                 <span>{alumniSignedIn ? ' Alumni' : 'Alumni'}</span>
                               </Button>
+                              {/* §Donor Profile Centre — compact "Sign in and store"
+                                  button. Opens the modal below with the full OTP
+                                  flow. Smaller + less obtrusive than the previous
+                                  full-width banner. Footnote underneath. */}
+                              <Button
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                className={`h-9 text-[10px] flex items-center gap-1.5 flex-shrink-0 ${profileLoaded ? 'border-emerald-400 text-emerald-700 bg-emerald-50/40' : 'border-blue-400 text-blue-700 bg-blue-50/40'}`}
+                                onClick={() => setDonorProfileModalOpen(true)}
+                                title="Sign in with an OTP and store your details securely — auto-fills next time"
+                              >
+                                <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+                                <span>{profileLoaded ? 'Stored ✓' : 'Sign in & store'}</span>
+                              </Button>
                             </div>
                             <p className="text-[8px] text-red-600 mt-0.5">Mandatory.</p>
+                            <p className="text-[8px] text-muted-foreground mt-0.5 italic">"Sign in & store" verifies your email via OTP — your details are saved securely and auto-fill on your next visit. Manage or delete anytime from the Compliance & Trust Centre.</p>
                           </div>
                         </div>
                         {/* §Email — moved ABOVE contact number per Task 3.
@@ -1445,6 +1598,15 @@ export function WFContribution() {
                           <div><Label className="text-[10px] text-muted-foreground">Country Code</Label><select value={countryCode} onChange={e => setCountryCode(e.target.value)} className="w-full h-9 text-[11px] border rounded-md px-2 mt-1 bg-white">{COUNTRY_CODES.map(cc => <option key={cc} value={cc}>{cc}</option>)}</select></div>
                           <div className="md:col-span-2"><Label className="text-[10px] text-muted-foreground">Contact No.</Label><Input value={contactNo} onChange={e => setContactNo(e.target.value)} className="h-9 text-[11px] mt-1" /></div>
                         </div>
+                        {/* §Zakat-mode address block — per spec, address fields
+                            are required for both Individual and Company Zakat
+                            donors. Address Line 1 + Postcode are mandatory.
+                            Uses the same AddressFields component as the
+                            Specific Area / Campaign tax-exemption block, with
+                            the `mandatory` flag for the red asterisk/border. */}
+                        {isZakatMode && (
+                          <AddressFields prefix="individual" state={state} setState={setState} country={country} setCountry={setCountry} addrLine1={addrLine1} setAddrLine1={setAddrLine1} addrLine2={addrLine2} setAddrLine2={setAddrLine2} postcode={postcode} setPostcode={setPostcode} city={city} setCity={setCity} mandatory />
+                        )}
                       </div>
                     )}
 
@@ -1484,6 +1646,16 @@ export function WFContribution() {
                         <span className="text-[8px] text-muted-foreground ml-auto">{requestTaxReceipt ? 'Full details required' : 'Minimal details only'}</span>
                       </div>
                     )}
+
+                    {/* §Zakat receipt self-upload REMOVED from the contribution
+                        page. Per spec: "not in wf-contribution. it in
+                        wf-donation-ledger." The Zakat receipt upload now
+                        happens in the Post Receipt step of the Fund-Raising
+                        Ledger (wf-donation-ledger.tsx) — the Executive/Manager
+                        drag-drops the receipt there before posting it to the
+                        donor + recording to LOR. This keeps the contribution
+                        page clean (donor just pays; the receipt is handled
+                        by staff in the ledger workflow). */}
 
                     {/* INDIVIDUAL — tax-exemption details block */}
                     {donorType === 'individual' && showFullFields && (
@@ -1588,8 +1760,24 @@ export function WFContribution() {
                                   <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="11" width="18" height="11" rx="2" ry="2" /><path d="M7 11V7a5 5 0 0 1 10 0v4" /></svg>
                                   <span>SSM/ROS</span>
                                 </Button>
+                                {/* §Donor Profile Centre — compact "Sign in and store"
+                                    button next to SSM/ROS. Same UX as the Individual
+                                    version: opens the modal below with the full OTP
+                                    flow. Footnote underneath. */}
+                                <Button
+                                  type="button"
+                                  variant="outline"
+                                  size="sm"
+                                  className={`h-9 text-[10px] flex items-center gap-1.5 flex-shrink-0 ${profileLoaded ? 'border-emerald-400 text-emerald-700 bg-emerald-50/40' : 'border-blue-400 text-blue-700 bg-blue-50/40'}`}
+                                  onClick={() => setDonorProfileModalOpen(true)}
+                                  title="Sign in with an OTP and store your company details securely — auto-fills next time"
+                                >
+                                  <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+                                  <span>{profileLoaded ? 'Stored ✓' : 'Sign in & store'}</span>
+                                </Button>
                               </div>
                               <p className="text-[8px] text-red-600 mt-0.5">Mandatory.</p>
+                              <p className="text-[8px] text-muted-foreground mt-0.5 italic">"Sign in & store" verifies your company email via OTP — your details are saved securely and auto-fill on your next visit. Manage or delete anytime from the Compliance & Trust Centre.</p>
                             </div>
                             {/* §BRN New + TIN — always shown (top section) */}
                             <div className="grid md:grid-cols-2 gap-3">
@@ -1642,6 +1830,13 @@ export function WFContribution() {
                               <div><Label className="text-[10px] text-muted-foreground">Country Code</Label><select value={countryCode} onChange={e => setCountryCode(e.target.value)} className="w-full h-9 text-[11px] border rounded-md px-2 mt-1 bg-white">{COUNTRY_CODES.map(cc => <option key={cc} value={cc}>{cc}</option>)}</select></div>
                               <div className="md:col-span-2"><Label className="text-[10px] text-muted-foreground">Contact No. (optional)</Label><Input value={primaryContactNo} onChange={e => setPrimaryContactNo(e.target.value)} className="h-9 text-[11px] mt-1" /></div>
                             </div>
+
+                            {/* §Zakat-mode address block — per spec, address
+                                fields required for both Individual and Company
+                                Zakat donors. Address Line 1 + Postcode mandatory. */}
+                            {isZakatMode && (
+                              <AddressFields prefix="company" state={state} setState={setState} country={country} setCountry={setCountry} addrLine1={addrLine1} setAddrLine1={setAddrLine1} addrLine2={addrLine2} setAddrLine2={setAddrLine2} postcode={postcode} setPostcode={setPostcode} city={city} setCity={setCity} mandatory />
+                            )}
 
                             {/* §Tax exemption block — BRN old, Sales Tax, Service Tax, SIC/MISC.
                                 Then fine note + secondary fields + create account opt-in. */}
@@ -1723,6 +1918,22 @@ export function WFContribution() {
                               <Input value={primaryContactName} onChange={e => setPrimaryContactName(e.target.value)} className={`h-9 text-[11px] mt-1 ${govContactMandatory ? 'border-red-400 focus:border-red-500' : ''}`} />
                               {govContactMandatory && <p className="text-[8px] text-red-600 mt-0.5">Mandatory because &quot;Sign me up for news and updates&quot; is ticked.</p>}
                             </div>
+                            {/* §Zakat-mode Contact No. + address block — for
+                                Government / State Zakat donors. In Zakat mode
+                                the tax-exemption block below is hidden, so the
+                                Contact No. + address fields would otherwise be
+                                missing. Add them here so the Zakat donor
+                                always provides address (Line 1 + Postcode
+                                mandatory per spec). */}
+                            {isZakatMode && (
+                              <div className="space-y-3">
+                                <div className="grid md:grid-cols-3 gap-3">
+                                  <div><Label className="text-[10px] text-muted-foreground">Country Code</Label><select value={countryCode} onChange={e => setCountryCode(e.target.value)} className="w-full h-9 text-[11px] border rounded-md px-2 mt-1 bg-white">{COUNTRY_CODES.map(cc => <option key={cc} value={cc}>{cc}</option>)}</select></div>
+                                  <div className="md:col-span-2"><Label className="text-[10px] text-muted-foreground">Contact No.</Label><Input value={govContactNo} onChange={e => setGovContactNo(e.target.value)} className="h-9 text-[11px] mt-1" /></div>
+                                </div>
+                                <AddressFields prefix="government" state={state} setState={setState} country={country} setCountry={setCountry} addrLine1={addrLine1} setAddrLine1={setAddrLine1} addrLine2={addrLine2} setAddrLine2={setAddrLine2} postcode={postcode} setPostcode={setPostcode} city={city} setCity={setCity} mandatory />
+                              </div>
+                            )}
                             {showFullFields && (
                               <div className="space-y-3 pt-2 border-t border-emerald-200">
                                 <div className="text-[9px] text-emerald-700 font-medium">Tax exemption details (selective mandatory: TIN <em>or</em> BRN New — either/or):</div>
@@ -1790,6 +2001,22 @@ export function WFContribution() {
                                 <p className="text-[8px] text-red-600 mt-0.5">Mandatory. Used for payment acknowledgement receipt + IRBM audit.</p>
                               </div>
                             </div>
+                            {/* §Zakat-mode Contact No. + address block — for
+                                Non-Malaysian Company Zakat donors. In Zakat
+                                mode the tax-exemption block below is hidden,
+                                so the Contact No. + address fields would
+                                otherwise be missing. Add them here so the
+                                Zakat donor always provides address (Line 1 +
+                                Postcode mandatory per spec). */}
+                            {isZakatMode && (
+                              <div className="space-y-3">
+                                <div className="grid md:grid-cols-3 gap-3">
+                                  <div><Label className="text-[10px] text-muted-foreground">Country Code</Label><select value={intlCountryCode} onChange={e => setIntlCountryCode(e.target.value)} className="w-full h-9 text-[11px] border rounded-md px-2 mt-1 bg-white">{COUNTRY_CODES.map(cc => <option key={cc} value={cc}>{cc}</option>)}</select></div>
+                                  <div className="md:col-span-2"><Label className="text-[10px] text-muted-foreground">Contact No.</Label><Input value={intlContactNo} onChange={e => setIntlContactNo(e.target.value)} className="h-9 text-[11px] mt-1" /></div>
+                                </div>
+                                <AddressFields prefix="intl" state={state} setState={setState} country={country} setCountry={setCountry} addrLine1={addrLine1} setAddrLine1={setAddrLine1} addrLine2={addrLine2} setAddrLine2={setAddrLine2} postcode={postcode} setPostcode={setPostcode} city={city} setCity={setCity} mandatory />
+                              </div>
+                            )}
                             {showFullFields && (
                               <div className="space-y-3 pt-2 border-t border-emerald-200">
                                 <div className="text-[9px] text-emerald-700 font-medium">Tax exemption details:</div>
@@ -2501,6 +2728,109 @@ Kind regards,
       {/* Direct Debit T&C modal */}
       {showTCModal && <DirectDebitTCModal onClose={() => setShowTCModal(false)} />}
 
+      {/* §Donor Profile Centre modal — opened by the compact "Sign in &
+          store" buttons next to Alumni / SSM-ROS. Contains the full OTP
+          flow (idle → otp-sent → verified) + the profile loaded state
+          with switch / forget / Trust Centre link actions. */}
+      {donorProfileModalOpen && (
+        <div className="fixed inset-0 z-[65] flex items-center justify-center bg-black/50 backdrop-blur-sm p-4" onClick={() => setDonorProfileModalOpen(false)}>
+          <div className="bg-white rounded-xl shadow-2xl w-full max-w-md max-h-[90vh] flex flex-col" onClick={e => e.stopPropagation()}>
+            <div className="p-4 pb-3 flex items-center justify-between border-b">
+              <div className="flex items-center gap-2">
+                <div className="w-7 h-7 rounded-full bg-blue-600 text-white flex items-center justify-center text-[10px] font-bold">🔒</div>
+                <div>
+                  <h3 className="text-sm font-bold">Donor Profile Centre</h3>
+                  <p className="text-[10px] text-muted-foreground">OTP-verified · 90-day session · manage anytime in Trust Centre</p>
+                </div>
+              </div>
+              <button onClick={() => setDonorProfileModalOpen(false)} className="text-muted-foreground hover:text-foreground text-sm p-1" aria-label="Close">{'\u2715'}</button>
+            </div>
+            <div className="flex-1 overflow-y-auto p-4 space-y-3">
+              {/* §Short "how it's managed" note */}
+              <div className="p-2.5 border border-blue-200 bg-blue-50/40 rounded-md text-[10px] text-blue-900 leading-relaxed">
+                <strong>How this works.</strong> We send a 6-digit code to your email. Once verified, your details are encrypted + stored server-side; a 90-day <code className="font-mono">utp_donor_session</code> cookie (HttpOnly + Secure + SameSite=Strict) carries only a session token — no PII. On your next visit, your details auto-fill. You can edit or delete your stored profile anytime from the <em>Compliance &amp; Trust Centre → Donor Profile Centre</em> tab; every access + edit is logged in the audit trail.
+              </div>
+
+              {profilePhase === 'idle' && (
+                <div className="space-y-2">
+                  <p className="text-[10px] text-muted-foreground leading-relaxed">Save your details — never re-type them again.</p>
+                  <div>
+                    <Label className="text-[10px] text-muted-foreground">Profile email</Label>
+                    <Input
+                      value={otpTargetEmail}
+                      readOnly
+                      placeholder="Enter your email in the form first, then come back"
+                      className="h-9 text-[11px] mt-1 bg-muted/30"
+                    />
+                    {otpTargetEmail && <p className="text-[9px] text-emerald-700 mt-1">✓ We'll send the OTP to {otpTargetEmail}</p>}
+                  </div>
+                  <Button
+                    type="button"
+                    size="sm"
+                    className="h-9 text-[11px] w-full bg-blue-600 hover:bg-blue-700 text-white"
+                    onClick={sendOtp}
+                    disabled={!otpTargetEmail}
+                  >
+                    Send OTP →
+                  </Button>
+                </div>
+              )}
+
+              {profilePhase === 'otp-sent' && (
+                <div className="space-y-2">
+                  <p className="text-[10px] text-muted-foreground leading-relaxed">Enter the 6-digit code we sent to <strong className="text-foreground">{otpTargetEmail}</strong>. Code expires in 5 minutes; {otpAttemptsLeft} attempt{otpAttemptsLeft === 1 ? '' : 's'} left.</p>
+                  <div>
+                    <Label className="text-[10px] text-muted-foreground">6-digit OTP</Label>
+                    <Input
+                      value={otpValue}
+                      onChange={e => setOtpValue(e.target.value.replace(/[^0-9]/g, '').slice(0, 6))}
+                      className="h-9 text-[14px] tracking-[0.5em] font-mono mt-1 text-center"
+                      placeholder="••••••"
+                      inputMode="numeric"
+                      autoFocus
+                    />
+                  </div>
+                  <Button
+                    type="button"
+                    size="sm"
+                    className="h-9 text-[11px] w-full bg-emerald-600 hover:bg-emerald-700 text-white"
+                    onClick={verifyOtp}
+                    disabled={otpValue.length !== 6}
+                  >
+                    Verify OTP
+                  </Button>
+                  <div className="flex items-center justify-between">
+                    <button type="button" onClick={sendOtp} className="text-[10px] text-blue-600 underline">Resend code</button>
+                    <button type="button" onClick={() => setProfilePhase('idle')} className="text-[10px] text-muted-foreground underline">Back</button>
+                  </div>
+                </div>
+              )}
+
+              {(profilePhase === 'verified' || profilePhase === 'profile-loaded') && profileLoaded && (
+                <div className="space-y-2">
+                  <div className="flex items-start gap-2 p-2.5 bg-emerald-50/60 border border-emerald-200 rounded-md">
+                    <span className="text-emerald-600 mt-0.5"><svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><polyline points="20 6 9 17 4 12"/></svg></span>
+                    <div className="flex-1 min-w-0">
+                      <div className="text-[11px] font-semibold text-emerald-900">Profile loaded — {profileCompanyName}</div>
+                      <div className="text-[10px] text-muted-foreground">Last verified: {profileLastVerified}</div>
+                      <div className="text-[9px] text-muted-foreground mt-1">Cookie: <code className="font-mono">utp_donor_session</code> · 90-day TTL · HttpOnly + Secure + SameSite=Strict</div>
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    <Button type="button" variant="outline" size="sm" className="text-[10px] h-8" onClick={switchProfile}>Switch profile</Button>
+                    <Button type="button" variant="outline" size="sm" className="text-[10px] h-8" onClick={forgetDevice}>Forget this device</Button>
+                  </div>
+                  <a href="#" onClick={e => { e.preventDefault(); alert('Opens the Compliance & Trust Centre → Donor Profile Centre tab where you can edit / delete your stored profile with full audit log.'); }} className="block text-center text-[10px] h-8 leading-8 px-2 border rounded-md text-blue-700 border-blue-300 hover:bg-blue-50">Manage in Trust Centre →</a>
+                </div>
+              )}
+            </div>
+            <div className="p-3 pt-2 border-t flex items-center justify-end">
+              <Button variant="outline" size="sm" className="text-[10px] h-8" onClick={() => setDonorProfileModalOpen(false)}>Close</Button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* §Help — Contact Fundraising email-composer modal (3 kinds: email /
           virtual / visit). Preset title + editable body. Both the user's
           email AND the body are editable (user can amend details before
@@ -2946,8 +3276,7 @@ function NisabStatus({ amount, nisab }: { amount: number; nisab: number }) {
 /* SUB-COMPONENT: AmilContact (helper)                          */
 /* Reusable contact footer for the Amil / Zakat representative.  */
 /* Shown at the bottom of EVERY Zakat calculator (Pendapatan,   */
-/* Simpanan, Perniagaan, Kwsp, Saham, EmasPerak, Fitrah,        */
-/* Livestock) per the restructure spec.                         */
+/* Simpanan, Perniagaan, Kwsp, Saham, EmasPerak, Livestock).    */
 /* ============================================================ */
 function AmilContact({ heading = 'For clarity or guidance on your Zakat calculation, contact our Amil or Zakat representative:' }: { heading?: string }) {
   return (
@@ -3092,53 +3421,59 @@ function PendapatanCalculator({
           <Label className="text-[11px] text-muted-foreground text-left flex-1 min-w-0">1. Self (fixed cap — RM {rm(DEDUCTIONS.DIRI_MAX)}/year)</Label>
           <span className="text-[12px] font-bold font-mono text-amber-900 w-32 text-right">RM {rm(B_self)}</span>
         </div>
-        {/* B.2 Wife - count-based × ISTRI_PER_HEAD. Compact single-row
-            layout: label + inline footnote on the LEFT; read-only sum in
-            FRONT OF (left of) the stepper input on the RIGHT — saves the
-            second stacked row that the previous version used. */}
-        <div className="flex items-center justify-between gap-3 py-0.5">
-          <Label className="text-[11px] text-muted-foreground text-left flex-1 min-w-0">
-            2. Wife <span className="text-[9px] text-muted-foreground/80 italic ml-1">(Max 4 × RM 5,000)</span>
-          </Label>
-          <div className="flex items-center gap-2 flex-shrink-0">
-            <span className="text-[12px] font-bold font-mono text-amber-900 min-w-[88px] text-right">RM {rm(B_isteri)}</span>
+        {/* B.2 Wife - count-based × ISTRI_PER_HEAD. Compact 2-row
+            layout: row 1 = label + stepper input; row 2 = sum amount
+            with the footnote BELOW the amount (right-aligned, inline
+            with the stepper input column). */}
+        <div className="space-y-0.5 py-0.5">
+          <div className="flex items-center justify-between gap-3">
+            <Label className="text-[11px] text-muted-foreground text-left flex-1 min-w-0">2. Wife</Label>
             <Input type="number" min={0} max={DEDUCTIONS.ISTRI_MAX_COUNT} step={1} value={isteriCount} onChange={e => setIsteriCount(Math.min(DEDUCTIONS.ISTRI_MAX_COUNT, Math.max(0, Math.floor(Number(e.target.value)))))} className="h-7 text-[11px] w-16 text-right" />
           </div>
-        </div>
-        {/* B.3a Dependent children below 18 — compact single-row layout. */}
-        <div className="flex items-center justify-between gap-3 py-0.5">
-          <Label className="text-[11px] text-muted-foreground text-left flex-1 min-w-0">
-            3a. Dependent Children (below 18) <span className="text-[9px] text-muted-foreground/80 italic ml-1">(RM 2,300 per child)</span>
-          </Label>
-          <div className="flex items-center gap-2 flex-shrink-0">
-            <span className="text-[12px] font-bold font-mono text-amber-900 min-w-[88px] text-right">RM {rm(B_anakBawah)}</span>
-            <Input type="number" min={0} step={1} value={anakBawahCount} onChange={e => setAnakBawahCount(Math.max(0, Math.floor(Number(e.target.value))))} className="h-7 text-[11px] w-16 text-right" />
+          <div className="flex flex-col items-end gap-0">
+            <span className="text-[12px] font-bold font-mono text-amber-900">RM {rm(B_isteri)}</span>
+            <p className="text-[9px] text-muted-foreground">Max 4 × RM 5,000</p>
           </div>
         </div>
-        {/* B.3b Children in higher education — compact single-row layout. */}
-        <div className="flex items-center justify-between gap-3 py-0.5">
-          <Label className="text-[11px] text-muted-foreground text-left flex-1 min-w-0">
-            3b. Children in Higher Education (IPT) <span className="text-[9px] text-muted-foreground/80 italic ml-1">(RM 2,800 per child)</span>
-          </Label>
-          <div className="flex items-center gap-2 flex-shrink-0">
-            <span className="text-[12px] font-bold font-mono text-amber-900 min-w-[88px] text-right">RM {rm(B_anakIPT)}</span>
+        {/* B.3a Dependent children below 18 — 2-row layout with footnote
+            below the amount, inline with the stepper input column. */}
+        <div className="space-y-0.5 py-0.5">
+          <div className="flex items-center justify-between gap-3">
+            <Label className="text-[11px] text-muted-foreground text-left flex-1 min-w-0">3a. Dependent Children (below 18)</Label>
+            <Input type="number" min={0} step={1} value={anakBawahCount} onChange={e => setAnakBawahCount(Math.max(0, Math.floor(Number(e.target.value))))} className="h-7 text-[11px] w-16 text-right" />
+          </div>
+          <div className="flex flex-col items-end gap-0">
+            <span className="text-[12px] font-bold font-mono text-amber-900">RM {rm(B_anakBawah)}</span>
+            <p className="text-[9px] text-muted-foreground">RM 2,300 per child</p>
+          </div>
+        </div>
+        {/* B.3b Children in higher education — 2-row layout with footnote
+            below the amount, inline with the stepper input column. */}
+        <div className="space-y-0.5 py-0.5">
+          <div className="flex items-center justify-between gap-3">
+            <Label className="text-[11px] text-muted-foreground text-left flex-1 min-w-0">3b. Children in Higher Education (IPT)</Label>
             <Input type="number" min={0} step={1} value={anakIPTCount} onChange={e => setAnakIPTCount(Math.max(0, Math.floor(Number(e.target.value))))} className="h-7 text-[11px] w-16 text-right" />
+          </div>
+          <div className="flex flex-col items-end gap-0">
+            <span className="text-[12px] font-bold font-mono text-amber-900">RM {rm(B_anakIPT)}</span>
+            <p className="text-[9px] text-muted-foreground">RM 2,800 per child</p>
           </div>
         </div>
         {/* B.4 Contribution to parents */}
         <MoneyInput label={`4. Contribution to Parents (cap RM ${rm(DEDUCTIONS.IBU_BAPA_MAX)})`} value={ibuBapa} onChange={v => setIbuBapa(Math.min(v, DEDUCTIONS.IBU_BAPA_MAX))} placeholder="0.00" />
         {/* B.5a Basic medical expenses */}
         <MoneyInput label={`5a. Basic Medical Expenses (cap RM ${rm(DEDUCTIONS.RAWATAN_ASAS)})`} value={rawatanAsas} onChange={v => setRawatanAsas(Math.min(v, DEDUCTIONS.RAWATAN_ASAS))} placeholder="0.00" />
-        {/* B.5b Chronic illness - count × RAWATAN_KRONIK. Compact
-            single-row layout: label + inline footnote on the LEFT;
-            read-only sum in FRONT OF (left of) the stepper input. */}
-        <div className="flex items-center justify-between gap-3 py-0.5">
-          <Label className="text-[11px] text-muted-foreground text-left flex-1 min-w-0">
-            5b. Chronic Illness Dependents <span className="text-[9px] text-muted-foreground/80 italic ml-1">(RM 2,400 per person)</span>
-          </Label>
-          <div className="flex items-center gap-2 flex-shrink-0">
-            <span className="text-[12px] font-bold font-mono text-amber-900 min-w-[88px] text-right">RM {rm(B_rawatanKronik)}</span>
+        {/* B.5b Chronic illness - count × RAWATAN_KRONIK. 2-row layout
+            with footnote below the amount, inline with the stepper
+            input column. */}
+        <div className="space-y-0.5 py-0.5">
+          <div className="flex items-center justify-between gap-3">
+            <Label className="text-[11px] text-muted-foreground text-left flex-1 min-w-0">5b. Chronic Illness Dependents</Label>
             <Input type="number" min={0} step={1} value={rawatanKronikCount} onChange={e => setRawatanKronikCount(Math.max(0, Math.floor(Number(e.target.value))))} className="h-7 text-[11px] w-16 text-right" />
+          </div>
+          <div className="flex flex-col items-end gap-0">
+            <span className="text-[12px] font-bold font-mono text-amber-900">RM {rm(B_rawatanKronik)}</span>
+            <p className="text-[9px] text-muted-foreground">RM 2,400 per person</p>
           </div>
         </div>
         {/* B.6 EPF / LTAT */}
@@ -3933,140 +4268,6 @@ function EmasPerakCalculator({
 
       {/* §Contact our Amil / Zakat representative */}
       <AmilContact heading="For clarity or guidance on your Gold & Silver Zakat, contact our Amil or Zakat representative:" />
-    </div>
-  );
-}
-
-/* ============================================================ */
-/* SUB-COMPONENT: FitrahCalculator (Zakat Fitrah)              */
-/*                                                              */
-/* Per Task 9 — Zakat Fitrah is a per-person flat-rate Zakat     */
-/* paid at the end of Ramadan. The rate is set by the State      */
-/* Religious Council (MAIS) and pushed from the backend's       */
-/* "Fitrah Rate Configuration" section (3 editable rates:        */
-/* 8.00 basic / 15.00 moderate / 25.00 premium). The donor      */
-/* selects the rate via radio buttons + enters the number of     */
-/* people they are paying Fitrah for. Total = people × rate.    */
-/* ============================================================ */
-function FitrahCalculator({ nisab, onApplyAmount }: {
-  nisab: number;
-  onApplyAmount: (v: number) => void;
-}) {
-  // §Fitrah rates — read from sessionStorage on mount. Pushed by the
-  // backend's "Fitrah Rate Configuration" section. Falls back to the
-  // MAIS defaults: 8.00 (basic), 15.00 (moderate), 25.00 (premium).
-  const DEFAULT_FITRAH_RATES = { basic: 8.00, moderate: 15.00, premium: 25.00 };
-  const [rates, setRates] = useState(DEFAULT_FITRAH_RATES);
-  const [peopleCount, setPeopleCount] = useState(1);
-  const [rateTier, setRateTier] = useState<'basic' | 'moderate' | 'premium'>('basic');
-
-  useEffect(() => {
-    try {
-      const raw = sessionStorage.getItem('contribution_zakat_fitrah_rates');
-      if (raw) {
-        const d = JSON.parse(raw);
-        if (d && typeof d === 'object') {
-          setRates({
-            basic: Number(d.basic) || DEFAULT_FITRAH_RATES.basic,
-            moderate: Number(d.moderate) || DEFAULT_FITRAH_RATES.moderate,
-            premium: Number(d.premium) || DEFAULT_FITRAH_RATES.premium,
-          });
-        }
-      }
-    } catch (e) {}
-  }, []);
-
-  const selectedRate = rates[rateTier];
-  const total = Math.max(1, peopleCount) * selectedRate;
-
-  const rateTiers: { v: 'basic' | 'moderate' | 'premium'; l: string; r: number; d: string }[] = [
-    { v: 'basic',    l: 'Basic',    r: rates.basic,    d: 'Standard staple food rate (rice)' },
-    { v: 'moderate', l: 'Moderate', r: rates.moderate, d: 'Mid-tier staple food rate' },
-    { v: 'premium',  l: 'Premium',  r: rates.premium,  d: 'Higher-tier staple food rate' },
-  ];
-
-  return (
-    <div className="mt-1.5 border border-amber-300 bg-amber-50/30 rounded-md p-2.5 space-y-2">
-      <div>
-        <h5 className="text-[11px] font-bold text-amber-900">Zakat Fitrah Calculator</h5>
-        <p className="text-[10px] text-muted-foreground italic mt-0.5">Calculate your Zakat Fitrah based on the number of people and the rate set by MAIS (State Religious Council).</p>
-      </div>
-
-      {/* §Nisab Threshold — read-only, shown at the top of every Zakat
-          calculator for consistency. Fitrah itself is a per-person rate
-          (not Nisab-based), but the threshold is shown here so the donor
-          sees the same Nisab context as other calculators. */}
-      <NisabThresholdBadge nisab={nisab} />
-
-      {/* §Number of people — count-based input with +/- buttons. */}
-      <div className="flex items-center justify-between gap-3 py-0.5">
-        <Label className="text-[11px] text-muted-foreground text-left flex-1 min-w-0">Number of people (yourself + dependents)</Label>
-        <div className="flex items-center gap-1.5 flex-shrink-0">
-          <button
-            type="button"
-            onClick={() => setPeopleCount(c => Math.max(1, c - 1))}
-            disabled={peopleCount <= 1}
-            title="Decrease"
-            aria-label="Decrease number of people"
-            className="w-7 h-7 flex items-center justify-center rounded-md border border-amber-300 text-amber-700 hover:bg-amber-50 disabled:opacity-30 disabled:cursor-not-allowed"
-          >
-            <svg className="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><line x1="5" y1="12" x2="19" y2="12" /></svg>
-          </button>
-          <Input
-            type="number"
-            min={1}
-            step={1}
-            value={peopleCount}
-            onChange={e => setPeopleCount(Math.max(1, Math.floor(Number(e.target.value)) || 1))}
-            className="h-7 text-[11px] w-14 text-right"
-          />
-          <button
-            type="button"
-            onClick={() => setPeopleCount(c => c + 1)}
-            title="Increase"
-            aria-label="Increase number of people"
-            className="w-7 h-7 flex items-center justify-center rounded-md border border-amber-300 text-amber-700 hover:bg-amber-50"
-          >
-            <svg className="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" /></svg>
-          </button>
-        </div>
-      </div>
-
-      {/* §Rate tier — radio buttons for the 3 MAIS rates. */}
-      <div className="space-y-1">
-        <div className="text-[11px] font-bold text-amber-800 border-b border-amber-300 pb-0.5">Fitrah Rate (per person)</div>
-        {rateTiers.map(t => (
-          <label
-            key={t.v}
-            className={`flex items-center justify-between gap-3 p-1.5 border rounded-md cursor-pointer transition-all ${rateTier === t.v ? 'border-amber-500 bg-amber-50/60' : 'border-muted-foreground/20 hover:bg-muted/30'}`}
-            onClick={() => setRateTier(t.v)}
-          >
-            <div className="flex items-center gap-1.5 flex-1 min-w-0">
-              <input type="radio" checked={rateTier === t.v} onChange={() => setRateTier(t.v)} className="w-3 h-3 accent-amber-600 flex-shrink-0" />
-              <div className="text-left">
-                <div className="text-[11px] font-semibold text-foreground">{t.l}</div>
-                <div className="text-[10px] text-muted-foreground italic">{t.d}</div>
-              </div>
-            </div>
-            <div className="text-[11px] font-mono font-bold text-amber-900 flex-shrink-0">RM {t.r.toFixed(2)}</div>
-          </label>
-        ))}
-      </div>
-
-      <div className="space-y-1">
-        <ResultBox label={`People × Rate (${peopleCount} × RM ${selectedRate.toFixed(2)})`} value={rm(total)} highlight={total > 0} />
-      </div>
-
-      {total > 0 && (
-        <Button variant="outline" size="sm" className="text-[10px] h-7 w-full border-amber-300 text-amber-700 hover:bg-amber-50" onClick={() => onApplyAmount(Number(total.toFixed(2)))}>
-          Apply Zakat Amount - RM {rm(total)}
-        </Button>
-      )}
-
-      <div className="p-2 bg-amber-50 border border-amber-200 rounded-md text-[10px] text-amber-900 leading-relaxed">
-        <strong>Zakat Fitrah rate is set by the State Religious Council (MAIS).</strong> Rates: <strong>RM {rates.basic.toFixed(2)}</strong> (basic), <strong>RM {rates.moderate.toFixed(2)}</strong> (moderate), <strong>RM {rates.premium.toFixed(2)}</strong> (premium). The rate corresponds to the value of one staple food (e.g. rice) for one person for one day. Zakat Fitrah is obligatory on every Muslim, male or female, young or old, and is payable during Ramadan or before Eid al-Fitr.
-      </div>
-      <AmilContact heading="For clarity or guidance on your Zakat Fitrah, contact our Amil or Zakat representative:" />
     </div>
   );
 }

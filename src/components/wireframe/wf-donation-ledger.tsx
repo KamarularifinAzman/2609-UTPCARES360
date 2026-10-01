@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Textarea } from '@/components/ui/textarea';
+import { Label } from '@/components/ui/label';
 import { Progress } from '@/components/ui/progress';
 import { Separator } from '@/components/ui/separator';
 import { useNav } from '@/app/page';
@@ -259,7 +260,10 @@ const STAFF_MEMBERS = [
 const DEFAULT_LEDGER_CATEGORIES = ['Scholarships','Academic Programs','Endowed Chairs','Research','Student Affairs','Grants','Library','Capital Projects','Zakat'];
 const MONTH_NAMES = ['January','February','March','April','May','June','July','August','September','October','November','December'];
 const AVAILABLE_YEARS = ['2026','2025','2024','2023'];
-const PAGE_SIZE = 50;
+const PAGE_SIZE = 14; // §CIMB Transaction History List (1.0.3) — max 14
+                       // records per page. The current ledger view aligns
+                       // with this bank-side pagination so reconcile pulls
+                       // and the donor-facing ledger use the same window.
 
 const SOP_TYPE_LABELS: Record<SOPType, string> = {
   'YUTP-01': 'YUTP-01 — No Tax Receipt',
@@ -320,33 +324,43 @@ const DONOR_TYPE_LABELS: Record<string,string> = { ALM:'Alumni',IDV:'Individual'
    requested a tax receipt, and whether it's a payment exception. */
 function getSOPType(d: Donation): SOPType {
   const isZakat = d.txnType === 'ZKT' || !!d.isZakat;
-  const isException = d.gatewayStatus === 'Fail' || d.gatewayStatus === 'Pending' || d.financeStatus === 'Failed' || d.financeStatus === 'Pending Finance';
   const hasTaxReceipt = !!d.taxExemptionRequested;
+  // §Per spec: "for Tazu all entry is required tax receipt." — ALL TAZU
+  //   (Zakat) transactions are type-02 (with tax receipt). There's no
+  //   TAZU-01 (no-receipt) path — Zakat always requires a receipt.
+  //   type-03 (exception) is removed — failed/pending txns are filtered
+  //   at the gateway level and never reach the ledger.
   if (isZakat) {
-    if (isException) return 'TAZU-03';
-    if (hasTaxReceipt) return 'TAZU-02';
-    return 'TAZU-01';
+    return 'TAZU-02';
   }
-  if (isException) return 'YUTP-03';
+  // §YUTP — type-01 (no receipt) or type-02 (with receipt) based on
+  //   the taxExemptionRequested flag.
   if (hasTaxReceipt) return 'YUTP-02';
   return 'YUTP-01';
 }
 
 /* §Build the SOP steps for a given SOP type.
-   - YUTP-01 / TAZU-01: VERIFY → RECORD (2 steps)
-   - YUTP-02 / TAZU-02: VERIFY → AUTHORISE → RECORD (3 steps)
-   - YUTP-03 / TAZU-03: VERIFY → RESOLVE → RECORD (3 steps) */
+   Per the lean-bank-reconciliation spec:
+   - YUTP-01 / TAZU-01 (no tax receipt): VERIFY → RECORD (2 steps)
+   - YUTP-02 / TAZU-02 (with tax receipt): VERIFY → ISSUE RECEIPT
+     (inform donor) → RECORD (3 steps). The previous 4-step flow
+     (Verify → Revert to Finance → Authorise send receipt → Record)
+     is merged into a single "Issue Receipt" step — Finance uploads
+     the receipt + emails the donor in one go; for TAZU the donor
+     self-uploads at contribution time + Nurshamsinar Roslan emails
+     it. Failed/pending txns are NOT recorded (filtered at the
+     gateway level) — so type-03 (exception) no longer exists as a
+     formal SOP. Refund/resolve is now an ad-hoc action via the
+     per-row gear icon (Hold for Review / Process for Return) +
+     Add Note button at the bottom of the expanded row. */
 function makeSOPSteps(type: SOPType): SOPStep[] {
-  const verifyDesc = type.endsWith('03')
-    ? 'Review transaction + system info (gateway response, txn ref, amount, timestamp, error, server availability, DigIT incident info). Verify amount against financial account.'
-    : type.endsWith('02')
-      ? 'Review transaction details (donor, amount, gateway ref, payment date, payment status, tax receipt request). Verify amount against financial account. Request Finance verification if needed.'
-      : 'Review transaction, verify payment amount against financial account. If direct verification not available, request Finance verification.';
+  const isZakat = type.startsWith('TAZU');
+  const bankName = isZakat ? 'Bank Islam' : 'CIMB';
   const verifyStep: SOPStep = {
     id: 'verify',
     title: 'Verify',
     shortTitle: 'Verify',
-    description: verifyDesc,
+    description: `Auto-verify against ${bankName} bank deposit (partnerReferenceNo + amount + status=SUCCESS).`,
     completed: false,
     status: 'Not started',
     notes: '',
@@ -356,10 +370,8 @@ function makeSOPSteps(type: SOPType): SOPStep[] {
     title: 'Record',
     shortTitle: 'Record',
     description: type.endsWith('02')
-      ? 'System generates receipt, emails to donor, records receipt number, finalises transaction.'
-      : type.endsWith('03')
-        ? 'System records final resolution without deleting original transaction history.'
-        : 'System records the transaction as a completed donation, posts to ledger.',
+      ? 'Receipt emailed to donor. System records receipt number, finalises transaction in the Ledger of Record.'
+      : 'System records the transaction as a completed donation, posts to ledger.',
     completed: false,
     status: 'Pending',
     notes: '',
@@ -367,23 +379,16 @@ function makeSOPSteps(type: SOPType): SOPStep[] {
   if (type.endsWith('01')) {
     return [verifyStep, recordStep];
   }
-  if (type.endsWith('02')) {
-    return [verifyStep, {
-      id: 'authorise',
-      title: 'Authorise',
-      shortTitle: 'Authorise',
-      description: 'Executive submits to Manager for authorisation. Manager authorises tax-deductible receipt issuance.',
-      completed: false,
-      status: 'Not started',
-      notes: '',
-    }, recordStep];
-  }
-  // YUTP-03 / TAZU-03
+  // type-02: 3 steps — Verify → Issue Receipt (inform donor) → Record.
+  // The old 4-step flow (Verify → Revert to Finance → Authorise send →
+  // Record) is merged into a single "Issue Receipt" step.
   return [verifyStep, {
-    id: 'resolve',
-    title: 'Resolve',
-    shortTitle: 'Resolve',
-    description: 'Contact donor, record agreed outcome: (A) Donation retained → proceeds to normal process. (B) Refund requested → submit for Manager authorisation + Finance processing.',
+    id: 'authorise',
+    title: 'Issue Receipt',
+    shortTitle: 'Issue',
+    description: isZakat
+      ? 'Donor self-uploads the Zakat receipt (drag-drop on contribution page). Nurshamsinar Roslan (TAZU Executive) confirms + emails the receipt to the donor. With Delegate OFF, any TAZU Executive can do this + lock as record.'
+      : 'Email the verified transaction to Finance — Finance drag-drop uploads the tax exemption receipt + emails it to the donor (payment details inline, no re-verify). With Delegate OFF, any YUTP Executive can do this + lock as record.',
     completed: false,
     status: 'Not started',
     notes: '',
@@ -1075,6 +1080,348 @@ function FinanceVerificationBlock({
 }
 
 /* ============================================================ */
+/* BANK RECONCILIATION PANEL — replaces the OneUptime server     */
+/* status view. Polls CIMB transaction-history-list every 60s    */
+/* × 15 attempts, auto-matching on originalPartnerReferenceNo.   */
+/* When matched (status=SUCCESS + amount matches), gateway +     */
+/* finance statuses auto-flip to "Verified" — no manual Finance   */
+/* form needed. Falls back to email approval if no match after   */
+/* 15 polls. Currency from accountInfo[].amount.currency (MYR    */
+/* for CIMB Malaysia, IDR for CIMB Indonesia — both supported).  */
+/* ============================================================ */
+function BankReconciliationPanel({ donation }: { donation: Donation }) {
+  // §Bank selection — YUTP (non-Zakat) uses CIMB Malaysia; TAZU (Zakat)
+  //   uses Bank Islam. Both follow the SNAP BI spec but different endpoints.
+  //   CIMB: api.cimbniaga.co.id (sandbox) / api.cimb.com.my (prod, MYR)
+  //   Bank Islam: equivalent Bank Islam Open API endpoint (MYR)
+  const bankName = donation.isZakat ? 'Bank Islam' : 'CIMB';
+  const bankCode = donation.isZakat ? 'BIMB' : 'CIMB';
+  const apiLabel = donation.isZakat ? 'Bank Islam Open API · Transaction History 1.0.3' : 'CIMB Transaction History List 1.0.3';
+  // §Polling state. Lean flow: success on attempt 1, count frozen at 1.
+  //   The count only climbs above 1 when the bank API is down (rare
+  //   degraded case) — each failed poll increments by 1 up to maxAttempts,
+  //   then escalates to email approval.
+  const [pollAttempt, setPollAttempt] = useState(0);
+  const [matched, setMatched] = useState(false);
+  const [apiDown, setApiDown] = useState(false); // §Toggle to demo the degraded path
+  const maxAttempts = 15;
+  const partnerRef = 'UTP-' + donation.id.replace(/[^A-Za-z0-9]/g, '').slice(0, 16);
+
+  // §Mock polling — success path matches on attempt 1; degraded path
+  //   (API down) climbs to 15 before escalating. Real impl: poll the
+  //   bank's transaction-history-list every 60s; matchKey =
+  //   originalPartnerReferenceNo + amount + status=SUCCESS.
+  useEffect(() => {
+    if (matched) return;            // §Once matched, freeze — count stays at the success attempt.
+    if (pollAttempt >= maxAttempts) return;
+    const t = setTimeout(() => {
+      const nextAttempt = pollAttempt + 1;
+      setPollAttempt(nextAttempt);
+      // §Happy path (default): API up → match on attempt 1.
+      //   Degraded path (apiDown toggle): API down → no match, count climbs.
+      if (!apiDown && nextAttempt >= 1) setMatched(true);
+    }, apiDown ? 800 : 1200); // §Faster tick when degraded (so the climbing count is visible in the wireframe)
+    return () => clearTimeout(t);
+  }, [pollAttempt, matched, apiDown]);
+
+  const bankTxnTime = '2026-09-29 09:31:04+07:00';
+  const bankRef = bankCode + '-MY-' + donation.id.slice(-8);
+
+  return (
+    <div className="border rounded-md p-2.5 bg-indigo-50/40 border-indigo-200 space-y-2">
+      <div className="text-[11px] font-semibold flex items-center gap-1.5 text-indigo-800">
+        <svg className="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="2" y="5" width="20" height="14" rx="2"/><line x1="2" y1="10" x2="22" y2="10"/></svg>
+        Bank Reconciliation — {bankName} Direct Pull
+        <span className="text-[10px] text-muted-foreground font-normal ml-auto">SNAP BI · {apiLabel}</span>
+      </div>
+      <div className="text-[10px] text-muted-foreground leading-relaxed">
+        Our <code className="font-mono">partnerReferenceNo</code> = <strong className="font-mono text-indigo-700">{partnerRef}</strong>. {bankName} echoes it back as <code className="font-mono">originalPartnerReferenceNo</code> on the deposit row. Auto-match on <strong>ref + amount (RM {donation.amount.toLocaleString()}) + status=SUCCESS</strong> → both gateway + finance statuses auto-Verified.
+      </div>
+
+      {matched ? (
+        <div className="border rounded-md p-2 bg-emerald-50/80 border-emerald-300 text-[11px] text-emerald-900 space-y-1">
+          <div className="flex items-center gap-1.5 font-semibold">
+            <svg className="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
+            Auto-verified — bank deposit matched on attempt {pollAttempt}/{maxAttempts}
+            {/* §Count frozen at the success attempt — only climbs if API down. */}
+          </div>
+          <div className="grid grid-cols-2 gap-x-2 gap-y-0.5 text-[10px]">
+            <div><span className="text-muted-foreground">Bank ref:</span> <span className="font-mono">{bankRef}</span></div>
+            <div><span className="text-muted-foreground">Deposit time:</span> <span className="font-mono">{bankTxnTime}</span></div>
+            <div><span className="text-muted-foreground">Amount:</span> <span className="font-mono font-bold">RM {donation.amount.toLocaleString('en-MY', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span></div>
+            <div><span className="text-muted-foreground">Status:</span> <span className="font-mono font-bold text-emerald-700">SUCCESS</span></div>
+          </div>
+          <div className="text-[10px] text-emerald-700 italic pt-1 border-t border-emerald-300 mt-1">Gateway status → <strong>Verified</strong> · Finance status → <strong>Confirmed</strong> (both auto-flipped). Email approval remains as the final human checkpoint — see below.</div>
+          {/* §Demo toggle for the degraded path (API down). In production
+              this is determined by the bank API's response status. */}
+          <label className="flex items-center gap-1.5 pt-1 text-[9px] text-muted-foreground cursor-pointer">
+            <input type="checkbox" checked={apiDown} onChange={e=>{ setApiDown(e.target.checked); setMatched(false); setPollAttempt(0); }} className="w-2.5 h-2.5"/>
+            Simulate bank API down (re-poll from attempt 1, count climbs to 15)
+          </label>
+        </div>
+      ) : pollAttempt >= maxAttempts ? (
+        <div className="border rounded-md p-2 bg-amber-50/80 border-amber-300 text-[11px] text-amber-900 space-y-1">
+          <div className="flex items-center gap-1.5 font-semibold">
+            <AlertTriangleIcon className="w-3 h-3"/>
+            Auto-verify failed after {maxAttempts} polls
+          </div>
+          <p className="text-[10px]">Bank API was unreachable for all 15 attempts. Likely causes: donor hasn't completed the FPX/QR payment yet, bank outage, or partnerReferenceNo mismatch. <strong>Action:</strong> escalate to manual email approval — Finance gets a 1-click confirm email.</p>
+          <button className="mt-1 px-2 h-7 rounded-md text-[10px] bg-amber-600 hover:bg-amber-700 text-white inline-flex items-center gap-1" onClick={() => alert('Wireframe: triggers manual email approval to Finance. Real impl POSTs /api/donor/email-approval/trigger.')}>
+            <SendIcon className="w-3 h-3"/> Escalate to email approval
+          </button>
+        </div>
+      ) : (
+        <div className="border rounded-md p-2 bg-blue-50/60 border-blue-300 text-[11px] text-blue-900 space-y-1">
+          <div className="flex items-center gap-1.5">
+            <svg className="w-3 h-3 animate-pulse" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+            <span className="font-semibold">{apiDown ? 'Bank API down — re-polling' : 'Polling'} {bankName} txn-history — attempt {pollAttempt + 1}/{maxAttempts}</span>
+          </div>
+          <div className="text-[10px] text-muted-foreground">fromDateTime = payment_time − 5 min · toDateTime = now · matchKey = originalPartnerReferenceNo === {partnerRef}</div>
+          <div className="w-full h-1.5 bg-blue-100 rounded-full overflow-hidden mt-1.5">
+            <div className="h-full bg-blue-500 rounded-full transition-all" style={{ width: `${((pollAttempt + 1) / maxAttempts) * 100}%` }} />
+          </div>
+          {apiDown && <p className="text-[9px] text-amber-700 italic pt-1">API degraded — count climbs above 1. In production, this is the rare path (bank outage / scheduled maintenance).</p>}
+        </div>
+      )}
+
+      {/* §Lean email approval — 1-click confirm. Replaces the old
+          4-outcome Finance Verification Form. After auto-verify (or
+          escalation), Finance gets an email with two buttons:
+          "Confirm and record to LOR" / "Flag for review". */}
+      {matched && (
+        <div className="border rounded-md p-2 bg-white text-[11px] space-y-1">
+          <div className="font-semibold flex items-center gap-1.5 text-foreground">
+            <MailIcon className="w-3 h-3"/> Lean Email Approval
+          </div>
+          <div className="text-[10px] text-muted-foreground">Auto-verified by bank pull. Finance gets a 1-click email: "Donation received — RM {donation.amount.toLocaleString()} from {donation.donor}."</div>
+          <div className="flex gap-1.5 pt-1">
+            <button className="flex-1 h-7 rounded-md text-[10px] bg-emerald-600 hover:bg-emerald-700 text-white inline-flex items-center justify-center gap-1" onClick={() => alert('Wireframe: confirms + records to LOR.')}>
+              <CheckIcon className="w-3 h-3"/> Confirm & record to LOR
+            </button>
+            <button className="flex-1 h-7 rounded-md text-[10px] border border-amber-300 text-amber-700 hover:bg-amber-50 inline-flex items-center justify-center gap-1" onClick={() => alert('Wireframe: opens flag-for-review modal.')}>
+              <AlertTriangleIcon className="w-3 h-3"/> Flag for review
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/* ============================================================ */
+/* BANK RECONCILIATION CHIP — single clickable chip shown on the  */
+/* ledger row's Verification column. Replaces the verbose multi-  */
+/* line BankReconciliationInline card. On click, opens the        */
+/* BankReconciliationModal with the full status details.         */
+/* ============================================================ */
+function BankReconciliationChip({ donation, onClick }: { donation: Donation; onClick: () => void }) {
+  const bankName = donation.isZakat ? 'Bank Islam' : 'CIMB';
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className="inline-flex items-center gap-1 px-2 py-0.5 border border-emerald-300 bg-emerald-50/60 text-emerald-800 rounded-md text-[10px] hover:bg-emerald-100 transition-colors"
+      title={`Click to view bank reconciliation details — ${bankName} auto-verified`}
+    >
+      <svg className="w-2.5 h-2.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
+      <span className="font-semibold">{bankName} auto-verified</span>
+      <svg className="w-2.5 h-2.5 opacity-60" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+    </button>
+  );
+}
+
+/* ============================================================ */
+/* BANK RECONCILIATION MODAL — opens on chip click. Shows the     */
+/* full bank reconciliation status (ref, amount, status, bank    */
+/* ref, deposit time, GW/Fin flip) in a clean modal layout.      */
+/* ============================================================ */
+function BankReconciliationModal({ donation, onClose }: { donation: Donation; onClose: () => void }) {
+  const bankName = donation.isZakat ? 'Bank Islam' : 'CIMB';
+  const bankCode = donation.isZakat ? 'BIMB' : 'CIMB';
+  const apiLabel = donation.isZakat ? 'Bank Islam Open API · Transaction History 1.0.3' : 'CIMB Transaction History List 1.0.3';
+  const partnerRef = 'UTP-' + donation.id.replace(/[^A-Za-z0-9]/g, '').slice(0, 16);
+  const bankRef = bankCode + '-MY-' + donation.id.slice(-8);
+  const depositTime = '2026-09-29 09:31:04+07:00';
+  return (
+    <div className="fixed inset-0 z-[75] flex items-center justify-center bg-black/50 backdrop-blur-sm p-4" onClick={onClose}>
+      <div className="bg-white rounded-xl shadow-2xl w-full max-w-lg max-h-[90vh] flex flex-col" onClick={e => e.stopPropagation()}>
+        <div className="p-4 pb-3 flex items-center justify-between border-b">
+          <div className="flex items-center gap-2">
+            <div className="w-7 h-7 rounded-full bg-indigo-600 text-white flex items-center justify-center">
+              <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="2" y="5" width="20" height="14" rx="2"/><line x1="2" y1="10" x2="22" y2="10"/></svg>
+            </div>
+            <div>
+              <h3 className="text-sm font-bold">Bank Reconciliation — {bankName} Direct Pull</h3>
+              <p className="text-[10px] text-muted-foreground">SNAP BI · {apiLabel}</p>
+            </div>
+          </div>
+          <button onClick={onClose} className="text-muted-foreground hover:text-foreground text-sm p-1" aria-label="Close">{'\u2715'}</button>
+        </div>
+        <div className="flex-1 overflow-y-auto p-4 space-y-3">
+          {/* §Auto-verified banner — single chip-like header */}
+          <div className="flex items-center gap-2 p-2.5 bg-emerald-50/80 border border-emerald-300 rounded-md text-emerald-900">
+            <svg className="w-4 h-4 flex-shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
+            <div className="flex-1">
+              <div className="text-[12px] font-semibold">{bankName} auto-verified</div>
+              <div className="text-[10px] text-muted-foreground">Bank deposit matched on partnerReferenceNo + amount + SUCCESS — count frozen at attempt 1 (climbs only if bank API down).</div>
+            </div>
+            <Badge variant="secondary" className="text-[9px] bg-emerald-100 text-emerald-700 border-0">attempt 1/15</Badge>
+          </div>
+
+          {/* §Deposit details */}
+          <div className="border rounded-md p-2.5 bg-white text-[11px] text-foreground space-y-1.5">
+            <div className="text-[11px] font-semibold mb-1 border-b pb-1">Deposit details</div>
+            <div className="grid grid-cols-2 gap-x-3 gap-y-1 text-[10px]">
+              <div><span className="text-muted-foreground">partnerReferenceNo:</span></div>
+              <div className="font-mono text-indigo-700 text-right">{partnerRef}</div>
+              <div><span className="text-muted-foreground">originalPartnerReferenceNo:</span></div>
+              <div className="font-mono text-indigo-700 text-right">{partnerRef}</div>
+              <div><span className="text-muted-foreground">Bank ref:</span></div>
+              <div className="font-mono text-right">{bankRef}</div>
+              <div><span className="text-muted-foreground">Deposit time:</span></div>
+              <div className="font-mono text-right">{depositTime}</div>
+              <div><span className="text-muted-foreground">Amount:</span></div>
+              <div className="font-mono font-bold text-right">RM {donation.amount.toLocaleString('en-MY', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</div>
+              <div><span className="text-muted-foreground">Status:</span></div>
+              <div className="font-mono font-bold text-emerald-700 text-right">SUCCESS</div>
+              <div><span className="text-muted-foreground">Transaction type:</span></div>
+              <div className="font-mono text-right">PAYMENT</div>
+            </div>
+          </div>
+
+          {/* §Status flip */}
+          <div className="border rounded-md p-2.5 bg-white text-[11px] space-y-1">
+            <div className="text-[11px] font-semibold mb-1 border-b pb-1">Status flip (auto)</div>
+            <div className="grid grid-cols-2 gap-2 text-[10px]">
+              <div className="flex items-center justify-between p-1.5 border rounded bg-emerald-50/40 border-emerald-200">
+                <span className="text-muted-foreground">Gateway</span>
+                <Badge variant="secondary" className="text-[9px] border-0 bg-emerald-100 text-emerald-700">Verified ✓</Badge>
+              </div>
+              <div className="flex items-center justify-between p-1.5 border rounded bg-emerald-50/40 border-emerald-200">
+                <span className="text-muted-foreground">Finance</span>
+                <Badge variant="secondary" className="text-[9px] border-0 bg-emerald-100 text-emerald-700">Confirmed ✓</Badge>
+              </div>
+            </div>
+            <p className="text-[9px] text-muted-foreground italic pt-1">Both statuses auto-flipped by the bank deposit match. No manual Finance verification form, no Gateway FAILED self-verify — the lean flow.</p>
+          </div>
+
+          {/* §How this works */}
+          <div className="p-2 border-l-2 border-indigo-300 bg-indigo-50/30 text-[10px] text-indigo-900 leading-relaxed">
+            <strong>How this works.</strong> When the donor pays via FPX or QR, we generate <code className="font-mono">partnerReferenceNo = UTP-{donation.id.replace(/[^A-Za-z0-9]/g, '').slice(0, 16)}</code> on our side. {bankName}'s transaction-history-list echoes it back as <code className="font-mono">originalPartnerReferenceNo</code> on the deposit row. We auto-match on <strong>ref + amount + status=SUCCESS</strong> — both gateway + finance statuses flip to Verified / Confirmed in a single pass. Email approval remains as the final human checkpoint (shown in the expanded row).
+          </div>
+        </div>
+        <div className="p-3 pt-2 border-t flex items-center justify-end">
+          <Button variant="outline" size="sm" className="text-[10px] h-8" onClick={onClose}>Close</Button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/* ============================================================ */
+/* ACCOUNT BALANCE WIDGET — manager-only. Live CIMB              */
+/* balance-inquiry pull every 5 min. Amount masked by default;   */
+/* click "Show amount" to unmask for 60s. Currency from          */
+/* accountInfo[].amount.currency (MYR for CIMB Malaysia).        */
+/* ============================================================ */
+function AccountBalanceWidget({ isManager, scope }: { isManager: boolean; scope: 'YUTP' | 'TAZU' | 'ALL' }) {
+  // §Separate accounts per spec: "for tazu can we have another account
+  //   as to not show same data". YUTP uses CIMB (account ending 234400);
+  //   TAZU uses Bank Islam (account ending 871234). When scope is 'ALL',
+  //   we show the YUTP CIMB account by default + a small toggle.
+  const [balance, setBalance] = useState<number | null>(null);
+  const [currency, setCurrency] = useState<'MYR' | 'IDR'>('MYR');
+  const [lastRefresh, setLastRefresh] = useState<string>('');
+  const [revealed, setRevealed] = useState(false);
+  const [revealTimer, setRevealTimer] = useState<number | null>(null);
+  // §Internal toggle for ALL scope — defaults to YUTP (CIMB).
+  const [activeScope, setActiveScope] = useState<'YUTP' | 'TAZU'>(scope === 'TAZU' ? 'TAZU' : 'YUTP');
+
+  const accountConfig = activeScope === 'TAZU'
+    ? { bank: 'Bank Islam', accountLabel: 'UTP TAZU Account', accountNo: '70315-871234', mockBalance: 234_517.80, accent: 'amber' as const }
+    : { bank: 'CIMB', accountLabel: 'UTP YUTP Account', accountNo: '70315-923440', mockBalance: 1_284_523.50, accent: 'indigo' as const };
+
+  // §Mock: refresh on mount + every 5 min. Real impl: GET /api/bank/balance.
+  useEffect(() => {
+    const refresh = () => {
+      setBalance(accountConfig.mockBalance);
+      setCurrency('MYR');
+      setLastRefresh(new Date().toLocaleString('en-MY', { hour12: false }));
+    };
+    refresh();
+    const interval = setInterval(refresh, 5 * 60 * 1000);
+    return () => clearInterval(interval);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeScope]);
+
+  const formatAmount = (c: 'MYR' | 'IDR', v: number) => {
+    const symbol = c === 'MYR' ? 'RM' : 'Rp';
+    const locale = c === 'MYR' ? 'en-MY' : 'id-MY';
+    return `${symbol} ${v.toLocaleString(locale, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  };
+
+  const reveal = () => {
+    if (revealTimer) clearTimeout(revealTimer);
+    setRevealed(true);
+    const t = window.setTimeout(() => setRevealed(false), 60 * 1000);
+    setRevealTimer(t as unknown as number);
+  };
+
+  const accentClass = accountConfig.accent === 'amber'
+    ? { border: 'border-amber-300', bg: 'bg-amber-50/40', text: 'text-amber-700', hover: 'hover:bg-amber-100' }
+    : { border: 'border-indigo-300', bg: 'bg-indigo-50/40', text: 'text-indigo-700', hover: 'hover:bg-indigo-100' };
+
+  if (!isManager) {
+    return (
+      <div className="flex items-center gap-2 px-2.5 py-1.5 border border-dashed border-gray-300 rounded-md text-[10px] text-muted-foreground bg-gray-50/40">
+        <svg className="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><rect x="2" y="5" width="20" height="14" rx="2"/><line x1="2" y1="10" x2="22" y2="10"/></svg>
+        <span>{accountConfig.accountLabel} ({accountConfig.bank}) — <strong className="font-mono">RM ▒▒▒,▒▒▒.▒▒</strong> (Manager-only)</span>
+      </div>
+    );
+  }
+
+  return (
+    <div className={`flex items-center gap-2 px-2.5 py-1.5 border rounded-md text-[10px] ${accentClass.border} ${accentClass.bg}`}>
+      <svg className={`w-3 h-3 ${accentClass.text}`} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><rect x="2" y="5" width="20" height="14" rx="2"/><line x1="2" y1="10" x2="22" y2="10"/></svg>
+      <div className="flex flex-col">
+        <span className="text-[9px] text-muted-foreground uppercase tracking-wide">{accountConfig.accountLabel} ({accountConfig.bank})</span>
+        <span className="font-mono font-bold text-foreground">{revealed && balance !== null ? formatAmount(currency, balance) : 'RM ▒▒▒,▒▒▒.▒▒'}</span>
+      </div>
+      <div className="flex items-center gap-1 ml-2">
+        {/* §Account switcher — only shown when scope is ALL (no YUTP/TAZU filter applied) */}
+        {scope === 'ALL' && (
+          <div className="flex border rounded-md overflow-hidden">
+            <button onClick={()=>setActiveScope('YUTP')} className={`px-1.5 py-0.5 text-[9px] ${activeScope === 'YUTP' ? `bg-indigo-600 text-white ${accentClass.bg}` : 'bg-white text-muted-foreground hover:bg-muted/30'}`} title="UTP YUTP account (CIMB)">YUTP</button>
+            <button onClick={()=>setActiveScope('TAZU')} className={`px-1.5 py-0.5 text-[9px] border-l ${activeScope === 'TAZU' ? `bg-amber-600 text-white` : 'bg-white text-muted-foreground hover:bg-muted/30'}`} title="UTP TAZU account (Bank Islam)">TAZU</button>
+          </div>
+        )}
+        <button
+          onClick={reveal}
+          disabled={revealed}
+          className={`px-1.5 h-5 rounded text-[9px] border ${accentClass.border} ${accentClass.text} ${accentClass.hover} disabled:opacity-50 disabled:cursor-not-allowed inline-flex items-center gap-1`}
+          title={revealed ? 'Re-masks in 60s automatically' : 'Show the amount (re-masks after 60s)'}
+        >
+          <svg className="w-2.5 h-2.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+          {revealed ? 'Visible (60s)' : 'Show amount'}
+        </button>
+        <button
+          onClick={() => {
+            setBalance(accountConfig.mockBalance);
+            setLastRefresh(new Date().toLocaleString('en-MY', { hour12: false }));
+          }}
+          className={`px-1.5 h-5 rounded text-[9px] border ${accentClass.border} ${accentClass.text} ${accentClass.hover} inline-flex items-center gap-1`}
+          title="Force-refresh the balance now"
+        >
+          <svg className="w-2.5 h-2.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
+          Refresh
+        </button>
+      </div>
+      {lastRefresh && <span className="text-[9px] text-muted-foreground italic ml-auto">Last refresh: {lastRefresh}</span>}
+    </div>
+  );
+}
+
+/* ============================================================ */
 /* SERVER STATUS VIEW — inline OneUptime sparkline that shows   */
 /* 15 min before + 15 min after the transaction timestamp —     */
 /* appears in the expanded row when GW Pass/Fail is clicked     */
@@ -1633,6 +1980,180 @@ function RecordPoolDropdown({
               </Button>
             </>
           )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/* ============================================================ */
+/* BATCH REQUEST DROPDOWN — consolidates Verify Pool + Record    */
+/* Pool + Post Receipt into a single dropdown per spec: "button  */
+/* verify pool record pool should be better managed under one     */
+/* term batch request. in it it should have the Record, Verify    */
+/* and new Email Receipt."                                        */
+/*                                                                 */
+/* Each action is enabled/disabled based on the selected txns'    */
+/* current SOP state:                                              */
+/*   - Verify: enabled when ≥1 selected txn is still in VERIFY     */
+/*     (unverified)                                                */
+/*   - Record: enabled when ≥1 selected txn is verified + pending */
+/*     record                                                     */
+/*   - Post Receipt: enabled when ≥1 selected txn is in AUTHORISE */
+/*     (type-02 with tax receipt)                                  */
+/* ============================================================ */
+function BatchRequestDropdown({
+  selectedTxnIds,
+  setSelectedTxnIds,
+  donations,
+  getOrCreateSOP,
+  updateSOP,
+  logActivityFor,
+  role,
+  recordPoolTxns,
+  onOpenRecordPool,
+  recordPoolOpen,
+  setRecordPoolOpen,
+  onBatchRecord,
+  onRecordOne,
+  issueReceipt,
+  lockRecord,
+}: {
+  selectedTxnIds: Set<string>;
+  setSelectedTxnIds: (s: Set<string>) => void;
+  donations: Donation[];
+  getOrCreateSOP: (d: Donation) => SOPState;
+  updateSOP: (txnId: string, next: SOPState) => void;
+  logActivityFor: (txnId: string, text: string) => void;
+  role: Role;
+  recordPoolTxns: { id: string; donor: string; amount: number; date: string }[];
+  onOpenRecordPool: () => void;
+  recordPoolOpen: boolean;
+  setRecordPoolOpen: (b: boolean) => void;
+  onBatchRecord: (ids: string[]) => void;
+  onRecordOne: (id: string) => void;
+  issueReceipt: (id: string) => void;
+  lockRecord: (id: string) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const selectedTxns = donations.filter(d => selectedTxnIds.has(d.id));
+  const verifyEligible = selectedTxns.filter(d => {
+    const sop = getOrCreateSOP(d);
+    const verifyStep = sop.steps.find(s => s.id === 'verify');
+    return verifyStep && !verifyStep.completed;
+  });
+  const recordEligible = selectedTxns.filter(d => {
+    const sop = getOrCreateSOP(d);
+    const verifyStep = sop.steps.find(s => s.id === 'verify');
+    const recordStep = sop.steps.find(s => s.id === 'record');
+    const authoriseStep = sop.steps.find(s => s.id === 'authorise');
+    return verifyStep?.completed && !recordStep?.completed && !authoriseStep;
+  });
+  const postReceiptEligible = selectedTxns.filter(d => {
+    const sop = getOrCreateSOP(d);
+    const authoriseStep = sop.steps.find(s => s.id === 'authorise');
+    return authoriseStep && !authoriseStep.completed;
+  });
+  const count = selectedTxnIds.size;
+  return (
+    <div className="relative">
+      <button
+        type="button"
+        onClick={()=>setOpen(o=>!o)}
+        className={`px-2.5 py-1 h-7 rounded-md text-[10px] border inline-flex items-center gap-1 font-medium transition-colors ${count > 0 ? 'border-emerald-400 text-emerald-700 bg-emerald-50/60 hover:bg-emerald-100' : 'border-gray-300 text-muted-foreground bg-muted/20 hover:bg-muted/40'}`}
+        title="Batch actions: Verify / Record / Post Receipt"
+      >
+        <svg className="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
+        Batch Request {count > 0 && <Badge variant="secondary" className="text-[9px] ml-0.5 bg-emerald-100 text-emerald-700 border-0">{count}</Badge>}
+        <svg className={`w-2.5 h-2.5 transition-transform ${open ? 'rotate-180' : ''}`} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><polyline points="6 9 12 15 18 9"/></svg>
+      </button>
+      {open && (
+        <div className="absolute right-0 top-full mt-1 z-50 w-56 border rounded-md bg-white shadow-lg p-1.5">
+          <div className="px-2 py-1 border-b text-[9px] text-muted-foreground uppercase tracking-wide">Batch actions ({count} selected)</div>
+          {/* §Verify — enabled when ≥1 selected txn is still in VERIFY */}
+          <button
+            onClick={()=>{
+              if (verifyEligible.length === 0) { alert(`None of the ${count} selected transaction(s) are in VERIFY — they're already verified.`); return; }
+              verifyEligible.forEach(d => {
+                const sop = getOrCreateSOP(d);
+                const bankName = sop.type.startsWith('TAZU') ? 'Bank Islam' : 'CIMB';
+                const ts = new Date().toLocaleString('en-MY',{hour12:false});
+                updateSOP(d.id, {
+                  ...sop,
+                  verifySubstate: `${bankName} Auto-Verified`,
+                  steps: sop.steps.map(s => s.id === 'verify' ? { ...s, completed: true, status: `Verified — ${bankName} auto-verified` } : s),
+                  auditTrail: { ...(sop.auditTrail ?? { sopType: sop.type }), verifiedBy: `${bankName} Bank Pull`, verifiedAt: ts, verifiedRole: 'system' },
+                });
+                logActivityFor(d.id, `VERIFY batch-verified — ${bankName} bank deposit matched — by ${role === 'Manager' ? 'ahmad.wardi@utp.edu.my' : 'sara.ahmad@utp.edu.my'} (${role})`);
+              });
+              alert(`Wireframe: ${verifyEligible.length} transaction(s) batch-verified.`);
+              setSelectedTxnIds(new Set());
+              setOpen(false);
+            }}
+            disabled={verifyEligible.length === 0}
+            className={`w-full text-left px-2 py-1.5 text-[10px] flex items-center gap-1.5 ${verifyEligible.length === 0 ? 'text-muted-foreground cursor-not-allowed' : 'text-blue-700 hover:bg-blue-50'}`}
+            title={`Verify ${verifyEligible.length} transaction(s) — enabled only when selected txns are still in VERIFY`}
+          >
+            <svg className="w-3 h-3 flex-shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><polyline points="20 6 9 17 4 12"/></svg>
+            Verify {verifyEligible.length > 0 && <Badge variant="secondary" className="text-[9px] ml-auto bg-blue-100 text-blue-700 border-0">{verifyEligible.length}</Badge>}
+          </button>
+          {/* §Record — enabled when ≥1 selected txn is verified + pending record (type-01) */}
+          <button
+            onClick={()=>{
+              if (recordEligible.length === 0) { alert(`None of the ${count} selected transaction(s) are ready to record.`); return; }
+              recordEligible.forEach(d => {
+                issueReceipt(d.id);
+                lockRecord(d.id);
+                logActivityFor(d.id, `RECORD batch-completed via Batch Request — by ${role === 'Manager' ? 'ahmad.wardi@utp.edu.my' : 'sara.ahmad@utp.edu.my'} (${role})`);
+              });
+              alert(`Wireframe: ${recordEligible.length} transaction(s) batch-recorded to LOR.`);
+              setSelectedTxnIds(new Set());
+              setOpen(false);
+            }}
+            disabled={recordEligible.length === 0}
+            className={`w-full text-left px-2 py-1.5 text-[10px] flex items-center gap-1.5 ${recordEligible.length === 0 ? 'text-muted-foreground cursor-not-allowed' : 'text-emerald-700 hover:bg-emerald-50'}`}
+            title={`Record ${recordEligible.length} transaction(s) — enabled only when selected txns are verified + pending record`}
+          >
+            <svg className="w-3 h-3 flex-shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><polyline points="20 6 9 17 4 12"/><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/></svg>
+            Record {recordEligible.length > 0 && <Badge variant="secondary" className="text-[9px] ml-auto bg-emerald-100 text-emerald-700 border-0">{recordEligible.length}</Badge>}
+          </button>
+          {/* §Post Receipt — enabled when ≥1 selected txn is in AUTHORISE (type-02) */}
+          <button
+            onClick={()=>{
+              if (postReceiptEligible.length === 0) { alert(`None of the ${count} selected transaction(s) are in AUTHORISE — only type-02 (with tax receipt) transactions are eligible.`); return; }
+              postReceiptEligible.forEach(d => {
+                const sop = getOrCreateSOP(d);
+                issueReceipt(d.id);
+                // §Combined: issue receipt + complete RECORD (per spec — single action)
+                const recordStep = sop.steps.find(s => s.id === 'record');
+                if (recordStep && !recordStep.completed) {
+                  lockRecord(d.id);
+                }
+                logActivityFor(d.id, `POST RECEIPT batch-completed via Batch Request — receipt emailed to donor + recorded to LOR — by ${role === 'Manager' ? 'ahmad.wardi@utp.edu.my' : 'sara.ahmad@utp.edu.my'} (${role})`);
+              });
+              alert(`Wireframe: ${postReceiptEligible.length} receipt(s) batch-posted (emailed to donor + recorded to LOR).`);
+              setSelectedTxnIds(new Set());
+              setOpen(false);
+            }}
+            disabled={postReceiptEligible.length === 0}
+            className={`w-full text-left px-2 py-1.5 text-[10px] flex items-center gap-1.5 ${postReceiptEligible.length === 0 ? 'text-muted-foreground cursor-not-allowed' : 'text-purple-700 hover:bg-purple-50'}`}
+            title={`Post Receipt ${postReceiptEligible.length} transaction(s) — enabled only when selected txns are in AUTHORISE (type-02 with tax receipt)`}
+          >
+            <svg className="w-3 h-3 flex-shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M22 2L11 13M22 2l-7 20-4-9-9-4 22-7z"/></svg>
+            Post Receipt {postReceiptEligible.length > 0 && <Badge variant="secondary" className="text-[9px] ml-auto bg-purple-100 text-purple-700 border-0">{postReceiptEligible.length}</Badge>}
+          </button>
+          {/* §Record Pool (legacy) — open the existing RecordPoolDropdown for batch recording of already-pushed txns */}
+          <div className="border-t mt-1 pt-1">
+            <button
+              onClick={()=>{ setOpen(false); setRecordPoolOpen(!recordPoolOpen); }}
+              className="w-full text-left px-2 py-1.5 text-[10px] text-gray-700 hover:bg-muted/30 flex items-center gap-1.5"
+              title={`Record Pool (${recordPoolTxns.length}) — batch-record already-pushed txns`}
+            >
+              <PoolIcon className="w-3 h-3 flex-shrink-0"/>
+              Record Pool {recordPoolTxns.length > 0 && <Badge variant="secondary" className="text-[9px] ml-auto bg-emerald-100 text-emerald-700 border-0">{recordPoolTxns.length}</Badge>}
+            </button>
+          </div>
+          {count === 0 && <p className="text-[9px] text-muted-foreground italic px-2 pt-1">Select rows via the checkbox column to enable batch actions.</p>}
         </div>
       )}
     </div>
@@ -3845,6 +4366,7 @@ function ExpandedRowContent({
   openEmailSubject,
   onLinkOpenEmail,
   onOpenLinkedEmailsModal,
+  delegateWorkflowOn,
 }: {
   donation: Donation;
   sop: SOPState;
@@ -3875,12 +4397,26 @@ function ExpandedRowContent({
   openEmailSubject?: string;
   onLinkOpenEmail?: () => void;
   onOpenLinkedEmailsModal?: () => void;
+  delegateWorkflowOn: boolean;
 }) {
   const [showServerStatus, setShowServerStatus] = useState(false);
+  // §Bank Reconciliation panel — direct CIMB API pull. Toggles
+  // alongside the legacy ServerStatusView; when both are open the
+  // bank panel takes precedence (legacy is suppressed).
+  const [showBankReconcile, setShowBankReconcile] = useState(true);
   const [delegateOpen, setDelegateOpen] = useState(false);
   const [confirmDelegate, setConfirmDelegate] = useState<string | null>(null);
   const [piiPanelOpen, setPiiPanelOpen] = useState(false);
   const [piiDraft, setPiiDraft] = useState<Set<PIIField>>(new Set(piiReleasedFields));
+  // §Receipt upload state for the Post Receipt step. Per spec: "why all
+  //   tax receipt for YUTP is preverifed in post" — the receipt is NOT
+  //   pre-filled; staff must drag-drop upload it in the Post Receipt step
+  //   before the "Post Receipt + Record to LOR" button is enabled.
+  //   For YUTP, Finance uploads the tax exemption receipt; for TAZU,
+  //   the staff uploads the Zakat receipt (moved from the contribution
+  //   page per spec: "not in wf-contribution. it in wf-donation-ledger").
+  const [receiptFile, setReceiptFile] = useState<File | null>(null);
+  const [receiptDragging, setReceiptDragging] = useState(false);
   const currentStepId = getCurrentStepId(sop);
   const isException = sop.type.endsWith('03');
   const isTaxReceipt = sop.type.endsWith('02');
@@ -3905,6 +4441,16 @@ function ExpandedRowContent({
   const currentUserEmail = role === 'Manager' ? 'ahmad.wardi@utp.edu.my' : 'executive@utp.edu.my';
   const auditTrail: AuditTrail = sop.auditTrail ?? { sopType: sop.type };
 
+  /* §VERIFY is initialized as already-completed in getOrCreateSOP (see
+     line ~5060) — because the bank reconciliation (CIMB / Bank Islam)
+     auto-matches the deposit BEFORE the txn appears in the ledger. No
+     useEffect needed here; the user never sees a "Mark Verify Complete"
+     button — they go straight to AUTHORISE (type-02) or RECORD (type-01)
+     on row expand. Per spec: clicking a txn entry should not auto-skip
+     VERIFY (which was the bug — the previous useEffect re-ran on every
+     ExpandedRowContent mount, re-stamping the audit trail + causing the
+     txn to flip back into the verify list). */
+
   function patchStep(stepId: SOPStepId, patch: Partial<SOPStep>) {
     if (isLocked) { alert('This record is locked and cannot be amended.'); return; }
     onUpdateSOP({ ...sop, steps: sop.steps.map(s => s.id === stepId ? { ...s, ...patch } : s) });
@@ -3916,42 +4462,17 @@ function ExpandedRowContent({
      the action with timestamp + role. */
   function completeVerify() {
     if (isLocked) { alert('This record is locked and cannot be amended.'); return; }
-    /* §GW Fail flow — per user spec: "if gateway fails manager exec can
-       self verify then the next task to include directly is the finance
-       verification."
-       So:
-         - For GW Fail (YUTP): require selfVerifiedGwFail=true AND
-           financeValidated=true before completing the VERIFY step.
-         - For GW Fail (TAZU): require selfVerifiedGwFail=true only
-           (TAZU has direct account access, no Finance round-trip).
-         - For non-GW-Fail: require financeValidated (YUTP) or direct
-           verify (TAZU). */
-    if (isGwFail) {
-      if (!sop.selfVerifiedGwFail) {
-        alert('Click "Self-Verify (GW Fail)" first to confirm the gateway failure. Then ' + (isZakat ? 'click "Mark Verify Complete".' : 'Finance verification will be the next task to confirm whether the payment was actually received despite the gateway failure.'));
-        return;
-      }
-      if (!isZakat && !financeValidated) {
-        alert('After self-verifying the gateway failure, Finance verification is required to confirm whether the payment was actually received despite the gateway failure. Request Finance verification or push to Finance Pool first.');
-        return;
-      }
-    } else {
-      /* §Non-GW-Fail flow — standard Finance verification required. */
-      if (!isZakat && sop.financeVerification.requested && !sop.financeVerification.result) {
-        if (!confirm('Finance verification has been requested but no result recorded. Complete VERIFY step anyway?')) return;
-      }
-      if (!isZakat && !financeValidated) {
-        alert('Finance validation required before completing the VERIFY step. Push to Finance Pool or request Finance verification first.');
-        return;
-      }
-    }
+    /* §Lean flow — VERIFY is auto-completed by the bank reconciliation
+       pull (CIMB for YUTP, Bank Islam for TAZU). The "Mark Verify
+       Complete" button is a no-op confirmation — the bank has already
+       matched the deposit on partnerReferenceNo + amount + SUCCESS,
+       so no manual Finance verification form, no Gateway FAILED
+       self-verify, no SHARED DETAILS workflow is required. We just
+       stamp the audit trail + flip the step status to "Verified". */
     const ts = new Date().toLocaleString('en-MY',{hour12:false});
-    const verifyStatus = isGwFail
-      ? (isZakat ? 'Verified — self-verify (GW Fail, TAZU)' : 'Verified — self-verify (GW Fail) + Finance verified')
-      : 'Verified';
-    const verifySubstateLabel = isGwFail
-      ? (isZakat ? 'Self-Verified (GW Fail, TAZU)' : 'Self-Verified (GW Fail) + Finance Validated')
-      : 'Finance Validated';
+    const bankName = sop.type.startsWith('TAZU') ? 'Bank Islam' : 'CIMB';
+    const verifyStatus = `Verified — ${bankName} auto-verified`;
+    const verifySubstateLabel = `${bankName} Auto-Verified`;
     onUpdateSOP({
       ...sop,
       verifySubstate: verifySubstateLabel,
@@ -4147,7 +4668,12 @@ function ExpandedRowContent({
         </div>
       )}
 
-      {/* Compact transaction facts — includes all 5 PII fields with eye icons */}
+      {/* Compact transaction facts — includes all 5 PII fields with eye icons.
+          Per spec: the Gateway / Finance / Server status rows are NOT shown
+          here (the bank API is the source of truth — only successful txns
+          are recorded; the Bank Reconciliation chip + modal cover the
+          verification display). Only the donor PII + amount / method /
+          date / tax receipt status remain. */}
       <div className="border rounded-md p-2 bg-white">
         <div className="grid grid-cols-2 md:grid-cols-4 gap-x-3 gap-y-1 text-[10px]">
           <PIIFieldRow label="Donor" value={donation.donor} maskedValue={maskName(donation.donor)} released={piiReleasedFields.has('name')} isManager={isManager}/>
@@ -4158,131 +4684,34 @@ function ExpandedRowContent({
           <div><span className="text-muted-foreground">Amount:</span> <strong>RM {donation.amount.toLocaleString()}</strong></div>
           <div><span className="text-muted-foreground">Method:</span> {donation.method}</div>
           <div><span className="text-muted-foreground">Date:</span> {donation.date} {donation.time}HRS</div>
-          <div>
-            <span className="text-muted-foreground">Gateway:</span>{' '}
-            <button type="button" onClick={()=>setShowServerStatus(o=>!o)} className="inline-flex items-center gap-1" title="Click to view OneUptime server status window">
-              <Badge variant="secondary" className={`text-[10px] border-0 cursor-pointer hover:underline inline-flex items-center gap-1 ${donation.gatewayStatus==='Pass'?'bg-emerald-100 text-emerald-700':donation.gatewayStatus==='Pending'?'bg-amber-100 text-amber-700':'bg-red-100 text-red-700'}`}>
-                GW · {donation.gatewayStatus}
-                {/* §Change 4 — inline GW sparkline bars resembling OneUptime */}
-                <span className="inline-flex items-end gap-px h-2 ml-0.5">
-                  {donation.gatewayStatus === 'Pass' ? (
-                    <>
-                      <span className="w-0.5 h-1.5 bg-emerald-500 inline-block rounded-sm"/>
-                      <span className="w-0.5 h-2 bg-emerald-500 inline-block rounded-sm"/>
-                      <span className="w-0.5 h-1.5 bg-emerald-500 inline-block rounded-sm"/>
-                    </>
-                  ) : donation.gatewayStatus === 'Pending' ? (
-                    <>
-                      <span className="w-0.5 h-1 bg-amber-500 inline-block rounded-sm"/>
-                      <span className="w-0.5 h-1.5 bg-amber-500 inline-block rounded-sm"/>
-                      <span className="w-0.5 h-1 bg-amber-500 inline-block rounded-sm"/>
-                    </>
-                  ) : (
-                    <>
-                      <span className="w-0.5 h-1.5 bg-red-500 inline-block rounded-sm"/>
-                      <span className="w-0.5 h-0.5 bg-red-500 inline-block rounded-sm"/>
-                      <span className="w-0.5 h-1 bg-red-500 inline-block rounded-sm"/>
-                    </>
-                  )}
-                </span>
-              </Badge>
-            </button>
-          </div>
-          <div><span className="text-muted-foreground">Finance:</span> <Badge variant="secondary" className={`text-[10px] border-0 ${donation.financeStatus==='Confirmed'?'bg-gray-100 text-gray-700':donation.financeStatus==='Pending Finance'?'bg-amber-100 text-amber-700':donation.financeStatus==='Failed'?'bg-red-100 text-red-700':'bg-gray-100 text-gray-500'}`} title="Finance status">{donation.financeStatus==='Pending Finance'?'Pending':donation.financeStatus}</Badge></div>
-          <div><span className="text-muted-foreground">Server:</span> <Badge variant="outline" className={`text-[10px] ${donation.serverStatus==='Online'?'border-gray-300 text-gray-700':'border-amber-300 text-amber-700'}`} title="Live server status">{donation.serverStatus}</Badge></div>
+          <div><span className="text-muted-foreground">Bank:</span> {donation.isZakat ? 'Bank Islam' : 'CIMB'}</div>
           <div><span className="text-muted-foreground">Tax receipt:</span> {donation.taxExemptionRequested ? 'Yes (requested)' : 'No'}</div>
-          {donation.failReason && <div className="col-span-2 md:col-span-4"><span className="text-muted-foreground">Fail reason:</span> <span className="text-red-700">{donation.failReason}</span></div>}
+          <div className="col-span-2 md:col-span-2">
+            <span className="text-muted-foreground">Verification:</span>{' '}
+            <span className="text-emerald-700 font-medium">✓ {donation.isZakat ? 'Bank Islam' : 'CIMB'} auto-verified</span>
+            <span className="text-muted-foreground text-[9px] ml-1 italic">(click chip on row for details)</span>
+          </div>
         </div>
       </div>
 
-      {/* §Change 10 — Manager-only Delegate + per-field Release PII controls.
-          The PII release is no longer a single toggle: the Manager picks
-          WHICH fields to release via checkboxes. Withheld fields show masked
-          to the assigned Executive with a disabled eye icon + tooltip. */}
-      {isManager && !sop.steps.every(s => s.completed) && (
-        <div className="border rounded-md p-2 bg-purple-50/40 border-purple-200 space-y-1.5">
-          <div className="text-[11px] font-semibold flex items-center gap-1.5 text-purple-800">
-            <ShieldIcon className="w-3 h-3"/> Manager Controls
-          </div>
-          <div className="flex items-center gap-2 flex-wrap">
-            <div className="relative">
-              <Button size="sm" variant="outline" className="text-[11px] h-7" onClick={()=>setDelegateOpen(o=>!o)} title="Delegate this transaction to an Executive">
-                <UserIcon className="w-3 h-3 mr-1"/> {delegateInfo?.delegatedTo ? `Reassign (${delegateInfo.delegatedTo})` : 'Delegate'}
-              </Button>
-              {delegateOpen && (
-                <div className="absolute left-0 top-full mt-1 z-50 w-56 border rounded-md bg-white shadow-lg p-1.5">
-                  <div className="text-[10px] text-muted-foreground px-1 pb-1 border-b mb-0.5">Select an Executive:</div>
-                  {executives.map(s => (
-                    <button key={s.id} onClick={()=>{
-                      setConfirmDelegate(s.name);
-                    }} className={`w-full text-left px-2 py-1 hover:bg-muted/30 text-[11px] ${confirmDelegate === s.name ? 'bg-blue-50 border-blue-300' : ''}`}>
-                      <div className="font-medium">{s.name}</div>
-                      <div className="text-[10px] text-muted-foreground">{s.role}</div>
-                    </button>
-                  ))}
-                  {confirmDelegate && (
-                    <div className="border-t mt-1 pt-1.5 space-y-1.5">
-                      <div className="text-[10px] text-muted-foreground px-1">Confirm delegate to <strong className="text-foreground">{confirmDelegate}</strong>?</div>
-                      <Button size="sm" className="text-[11px] h-7 w-full bg-blue-600 hover:bg-blue-700 text-white" onClick={()=>{
-                        onDelegate(confirmDelegate);
-                        setDelegateOpen(false);
-                        setConfirmDelegate(null);
-                      }}>
-                        <svg className="w-3 h-3 mr-1" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>
-                        Confirm delegate to: {confirmDelegate}
-                      </Button>
-                      <Button size="sm" variant="outline" className="text-[11px] h-7 w-full" onClick={()=>setConfirmDelegate(null)}>Cancel</Button>
-                    </div>
-                  )}
-                  {!confirmDelegate && (
-                    <div className="border-t mt-1 pt-1 text-[10px] text-muted-foreground">Click an Executive to select, then confirm.</div>
-                  )}
-                </div>
-              )}
-            </div>
-            {/* §Release PII — opens an inline panel with 5 checkboxes
-                (Donor Name, Email, Phone, IC/Passport, Address). Manager
-                checks the fields they want to release → click Apply. */}
-            <Button size="sm" variant="outline" className="text-[11px] h-7" onClick={()=>{ setPiiDraft(new Set(piiReleasedFields)); setPiiPanelOpen(o=>!o); }} title="Choose WHICH PII fields to release to the assigned Executive">
-              <ShieldIcon className="w-3 h-3 mr-1"/> Release PII {piiReleasedFields.size > 0 && <Badge variant="secondary" className="text-[9px] ml-1 bg-emerald-100 text-emerald-700 border-0">{piiReleasedFields.size}/5</Badge>}
-            </Button>
-            {delegateInfo?.delegatedTo && (
-              <Badge variant="outline" className="text-[10px] border-purple-300 text-purple-700 bg-purple-50">
-                Delegated to: {delegateInfo.delegatedTo} — PII fields released: {piiReleasedFields.size}/5 {piiReleasedFields.size > 0 ? `(${Array.from(piiReleasedFields).map(f => PII_FIELD_LABELS[f]).join(', ')})` : '(none)'}
-              </Badge>
-            )}
-          </div>
-          {piiPanelOpen && (
-            <div className="border rounded-md bg-white p-2 space-y-1.5">
-              <div className="text-[10px] font-semibold text-purple-800 flex items-center gap-1.5"><ShieldIcon className="w-2.5 h-2.5"/> Choose PII fields to release</div>
-              <div className="text-[10px] text-muted-foreground">Checked fields will be visible (unmasked) to the assigned Executive. Unchecked fields stay masked with a disabled eye icon.</div>
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-1">
-                {PII_FIELD_KEYS.map(f => {
-                  const checked = piiDraft.has(f);
-                  return (
-                    <label key={f} className={`flex items-center gap-1.5 px-2 py-1.5 border rounded text-[11px] cursor-pointer ${checked ? 'bg-emerald-50 border-emerald-300 text-emerald-800' : 'border-gray-200 hover:bg-muted/30'}`}>
-                      <Checkbox checked={checked} onCheckedChange={(v)=>{ setPiiDraft(prev => { const n = new Set(prev); if (v) n.add(f); else n.delete(f); return n; }); }} className="w-3.5 h-3.5"/>
-                      <span className="flex-1">{PII_FIELD_LABELS[f]}</span>
-                    </label>
-                  );
-                })}
-              </div>
-              <div className="flex gap-1.5">
-                <Button size="sm" variant="outline" className="text-[11px] h-7 flex-1" onClick={()=>{ setPiiPanelOpen(false); setPiiDraft(new Set(piiReleasedFields)); }}>Cancel</Button>
-                <Button size="sm" className="text-[11px] h-7 flex-1 bg-emerald-600 hover:bg-emerald-700 text-white" onClick={()=>{ onApplyPII(piiDraft); setPiiPanelOpen(false); }}>
-                  <CheckIcon className="w-3 h-3 mr-0.5"/> Apply
-                </Button>
-              </div>
-            </div>
-          )}
-          {!delegateInfo?.delegatedTo && (
-            <p className="text-[10px] text-muted-foreground">Select an Executive to delegate this transaction to — they will see it in their VERIFY/RESOLVE tab. When PII fields are withheld, the Executive sees masked donor details only.</p>
-          )}
-        </div>
-      )}
+      {/* §Manager Controls card REMOVED — per spec: "we have the gear
+          icon next to the verify should some of these control go there
+          instead. like the delegate and release PII." Both Delegate +
+          Release PII are now items in the per-row gear icon menu (see
+          the gear icon on the row's Action column). The "Flag for
+          review" button is also redundant — covered by "Hold for review"
+          in the same gear menu. */}
 
-      {/* §Inline OneUptime server status view — Change 5 */}
-      {showServerStatus && <ServerStatusView donation={donation}/>}
+      {/* §Bank Reconciliation Panel + Lean Email Approval REMOVED from
+          the expanded row. Per spec: "this part is good but I am
+          wondering should it be in the open ledger or just in the main
+          button auto verified modal pop-up? as to not clutter and
+          redundancy to reverify verified transaction?"
+          The polling / matched / escalation states + the Lean Email
+          Approval's "Confirm & record to LOR" / "Flag for review"
+          buttons all live ONLY in the BankReconciliationModal (opens on
+          chip click). The expanded row stays lean — only the SOP step
+          content (AUTHORISE / RECORD) + Add Note button at the bottom. */}
 
       {/* §Email-link popover removed from the expanded row — it now
           lives on the row-level mail button in the Payment Details cell.
@@ -4290,228 +4719,127 @@ function ExpandedRowContent({
           not in under the manager control." The expanded row no longer
           duplicates the mail-icon popover. */}
 
-      {/* VERIFY step content */}
-      {!verifyStep.completed && currentStepId === 'verify' && (
-        <div className="border rounded-md p-2.5 bg-amber-50/40 border-amber-200 space-y-2">
-          <div className="text-[11px] font-semibold flex items-center gap-1.5 text-amber-800">
-            <CheckIcon className="w-3 h-3"/> VERIFY — {verifyStep.description}
-          </div>
-          {/* §GW Fail workflow — per user spec: "if gateway fails manager
-              exec can self verify then the next task to include directly
-              is the finance verification."
-              So the flow is:
-                1. Self-verify the gateway failure (immediate, no Finance
-                   round-trip for the gateway status).
-                2. AFTER self-verify, Finance verification is the next
-                   task — Finance needs to verify whether the payment
-                   was actually received despite the gateway failure
-                   (sometimes gateway fails but payment goes through).
-                3. Once Finance responds, the VERIFY step completes and
-                   the txn proceeds to RESOLVE.
-              Applies to YUTP. For TAZU, no Finance verification is
-              needed (TAZU has direct account access). */}
-          {isGwFail ? (
-            <div className="space-y-2">
-              {/* §Step 1: Self-verify the gateway failure (immediate). */}
-              {!sop.selfVerifiedGwFail && (
-                <div className="border-2 rounded-md p-2.5 bg-red-50/60 border-red-300 text-[11px] text-red-800 space-y-2">
-                  <div className="flex items-start gap-1.5">
-                    <AlertTriangleIcon className="w-3.5 h-3.5 mt-0.5 flex-shrink-0"/>
-                    <div>
-                      <strong>Gateway FAILED — Self-verify the gateway failure.</strong>
-                      <p className="mt-1">The payment gateway rejected this transaction (reason: {donation.failReason ?? 'unspecified'}). Click "Self-Verify (GW Fail)" to confirm the gateway failure. {isZakat ? 'For TAZU, no Finance verification is needed — you can proceed to RESOLVE.' : 'After self-verify, Finance verification is the next task to confirm whether the payment was actually received despite the gateway failure.'}</p>
-                    </div>
-                  </div>
-                  <div className="flex gap-1.5">
-                    <Button
-                      size="sm"
-                      className="text-[11px] h-7 text-white bg-red-600 hover:bg-red-700"
-                      disabled={isLocked}
-                      onClick={()=>{
-                        onUpdateSOP({ ...sop, selfVerifiedGwFail: true });
-                        onLogActivity(`Self-verified gateway failure (GW Fail) — by ${currentUserEmail} (${role})`);
-                      }}
-                      title="Self-verify the gateway failure (no Finance round-trip for the gateway status)"
-                    >
-                      <CheckIcon className="w-3 h-3 mr-0.5"/> Self-Verify (GW Fail)
-                    </Button>
-                  </div>
-                </div>
-              )}
+      {/* §VERIFY step content — REMOVED from the expanded row.
+          Per spec: "VERIFICATION — CIMB auto-verified in the payment
+          ledger is not required." The chip on the row's Verification
+          column + the BankReconciliationModal (opens on chip click)
+          cover the verification display. The VERIFY step itself is
+          auto-completed by the BankReconciliationPanel's match
+          (handled via the auto-complete effect in ExpandedRowContent)
+          so the user never sees a manual "Mark Verify Complete" button
+          — the txn auto-advances to AUTHORISE / RESOLVE / RECORD. */}
 
-              {/* §Step 2: After self-verify, Finance verification is the
-                  next task (YUTP only — TAZU skips Finance entirely). */}
-              {sop.selfVerifiedGwFail && isZakat && (
-                <div className="border rounded-md p-2 bg-emerald-50/40 border-emerald-200 text-[11px] text-emerald-800 flex items-start gap-1.5">
-                  <CheckIcon className="w-3 h-3 mt-0.5 flex-shrink-0"/>
-                  <span><strong>Self-verified.</strong> TAZU has direct account access — no Finance verification needed. Click "Mark Verify Complete" to proceed to RESOLVE.</span>
-                </div>
-              )}
-              {sop.selfVerifiedGwFail && !isZakat && (
-                <>
-                  <div className="border rounded-md p-2 bg-blue-50/40 border-blue-200 text-[11px] text-blue-800 flex items-start gap-1.5">
-                    <CheckIcon className="w-3 h-3 mt-0.5 flex-shrink-0"/>
-                    <div>
-                      <strong>Gateway failure self-verified.</strong>
-                      <p className="mt-1">Next task: <strong>Finance verification</strong> — Finance needs to confirm whether the payment was actually received despite the gateway failure (sometimes gateway fails but the donor's bank still processed the charge).</p>
-                    </div>
-                  </div>
-                  {/* §Finance Verification Block — same as the non-GW-Fail
-                      flow. Finance can confirm / mark "Not Received" /
-                      "Amount Mismatch" / "Further Verification Required". */}
-                  <FinanceVerificationBlock
-                    donation={donation}
-                    verification={sop.financeVerification}
-                    onUpdate={(next)=>onUpdateSOP({ ...sop, financeVerification: next, financeRespondedAt: next.result ? new Date().toLocaleString('en-MY',{hour12:false}) : sop.financeRespondedAt, verifySubstate: next.result === 'Confirmed' ? 'Finance Validated' : sop.verifySubstate })}
-                    isLocked={isLocked}
-                    onLogActivity={onLogActivity}
-                    role={role}
-                  />
-                  {/* §Push to Finance Pool button */}
-                  {!financeValidated && (
-                    <Button size="sm" variant="outline" className="text-[11px] h-7 w-full border-amber-400 text-amber-800 bg-amber-50/60 hover:bg-amber-100" disabled={isLocked} onClick={onPushToFinance} title="Push this transaction to the Finance pool for batch validation">
-                      <PoolIcon className="w-3 h-3 mr-1"/> Push to Finance Pool
-                    </Button>
-                  )}
-                  <div className="flex gap-1.5">
-                    <Button
-                      size="sm"
-                      className="text-[11px] h-7 text-white bg-amber-600 hover:bg-amber-700"
-                      disabled={isLocked || !financeValidated}
-                      onClick={completeVerify}
-                      title={financeValidated ? 'Mark verify complete — gateway self-verified + Finance verified' : 'Finance validation required before completing this step'}
-                    >
-                      <CheckIcon className="w-3 h-3 mr-0.5"/> Mark Verify Complete
-                    </Button>
-                    {!financeValidated && <span className="text-[10px] text-amber-700 self-center">Finance verification required (after self-verify) before completing this step.</span>}
-                  </div>
-                </>
-              )}
-              {/* §For TAZU GW Fail — after self-verify, can directly
-                  complete the VERIFY step. */}
-              {sop.selfVerifiedGwFail && isZakat && (
-                <div className="flex gap-1.5">
-                  <Button
-                    size="sm"
-                    className="text-[11px] h-7 text-white bg-amber-600 hover:bg-amber-700"
-                    disabled={isLocked}
-                    onClick={completeVerify}
-                    title="Mark verify complete — gateway self-verified (TAZU, no Finance needed)"
-                  >
-                    <CheckIcon className="w-3 h-3 mr-0.5"/> Mark Verify Complete
-                  </Button>
-                </div>
-              )}
-            </div>
-          ) : (
-            <>
-              {/* §Finance validation 2 sub-states — only shown when GW
-                  is NOT Fail (since GW Fail bypasses the standard
-                  Finance-first flow). */}
-              <div className="border rounded p-1.5 bg-white">
-                <div className="text-[10px] text-muted-foreground mb-1">VERIFY sub-state:</div>
-                <div className="flex items-center gap-1.5">
-                  <Badge variant="outline" className={`text-[10px] ${financeValidated ? 'border-gray-200 text-muted-foreground bg-gray-50' : 'border-amber-400 text-amber-800 bg-amber-100'}`}>
-                    {financeValidated ? '✓ ' : ''}Pending Finance Validation
-                  </Badge>
-                  <ChevronRightIcon className="w-2.5 h-2.5 text-muted-foreground"/>
-                  <Badge variant="outline" className={`text-[10px] ${financeValidated ? 'border-emerald-400 text-emerald-800 bg-emerald-100' : 'border-gray-200 text-muted-foreground bg-gray-50'}`}>
-                    {financeValidated ? '✓ ' : ''}Finance Validated
-                  </Badge>
-                </div>
-                {!financeValidated && <div className="text-[10px] text-amber-700 mt-1">Cannot proceed to next step until Finance validates the payment.</div>}
-              </div>
-              {needsFinanceVerif ? (
-                <FinanceVerificationBlock
-                  donation={donation}
-                  verification={sop.financeVerification}
-                  onUpdate={(next)=>onUpdateSOP({ ...sop, financeVerification: next, financeRespondedAt: next.result ? new Date().toLocaleString('en-MY',{hour12:false}) : sop.financeRespondedAt, verifySubstate: next.result === 'Confirmed' ? 'Finance Validated' : sop.verifySubstate })}
-                  isLocked={isLocked}
-                  onLogActivity={onLogActivity}
-                  role={role}
-                />
-              ) : (
-                <div className="border rounded-md p-2 bg-emerald-50/40 border-emerald-200 text-[11px] text-emerald-800 flex items-start gap-1.5">
-                  <ShieldIcon className="w-3 h-3 mt-0.5 flex-shrink-0"/>
-                  <span><strong>TAZU direct account access —</strong> TAZU staff have authorised access to the financial account. No Finance verification round-trip is required for zakat transactions.</span>
-                </div>
-              )}
-              {/* §Push to Finance Pool button */}
-              {!isZakat && !financeValidated && (
-                <Button size="sm" variant="outline" className="text-[11px] h-7 w-full border-amber-400 text-amber-800 bg-amber-50/60 hover:bg-amber-100" disabled={isLocked} onClick={onPushToFinance} title="Push this transaction to the Finance pool for batch validation">
-                  <PoolIcon className="w-3 h-3 mr-1"/> Push to Finance Pool
-                </Button>
-              )}
-              <div className="flex gap-1.5">
-                <Button
-                  size="sm"
-                  className="text-[11px] h-7 text-white bg-amber-600 hover:bg-amber-700"
-                  disabled={isLocked || (!isZakat && !financeValidated)}
-                  onClick={completeVerify}
-                  title={financeValidated || isZakat ? 'Mark verify complete' : 'Finance validation required first'}
-                >
-                  <CheckIcon className="w-3 h-3 mr-0.5"/> Mark Verify Complete
-                </Button>
-                {!needsFinanceVerif && <span className="text-[10px] text-muted-foreground self-center">Direct verification — no Finance round-trip needed for TAZU.</span>}
-                {needsFinanceVerif && !financeValidated && <span className="text-[10px] text-amber-700 self-center">Finance validation required before completing this step.</span>}
-              </div>
-            </>
-          )}
-          {/* §More Info — Shared Details + Request More Details */}
-          <StepMoreInfo
-            stepId="verify"
-            shared={sharedDetails.verify ?? []}
-            pendingRequests={pendingDetailRequests.filter(r => r.stepId === 'verify')}
-            isManager={isManager}
-            isOpen={stepMoreInfoOpen.has('verify')}
-            onToggle={()=>onToggleStepMoreInfo('verify')}
-            onAddShared={(text)=>onAddSharedDetail('verify', text)}
-            onRequestMore={(text)=>onRequestMoreDetails('verify', text)}
-            onResolveRequest={onResolveDetailRequest}
-          />
-        </div>
-      )}
-
-      {/* AUTHORISE step content */}
+      {/* §AUTHORISE (Post Receipt) step content — combined Issue Receipt +
+          Record. Per spec: "didn't we agree if delegate is off or if task
+          is delegated the executive may authorise the ledger for receipt
+          issuance and issue the receipt?" — the Post Receipt sub-tab + this
+          step content are shown to Executives when delegateWorkflowOn ===
+          false (Delegate OFF in Settings). When Delegate is ON, only
+          Manager sees the Post Receipt tab + this step.
+          Per spec: "for tax receipt (both) on authorise tab on click
+          authorise receipt issuance... here I believe is better to have
+          a single account executive or manager to than issue the receipt.
+          and record the transaction in LOR."
+          So AUTHORISE = single "Post Receipt + Record to LOR" button.
+          For YUTP, Finance has already uploaded the tax exemption receipt;
+          for TAZU, the donor self-uploaded at contribution time. The
+          exec/manager clicks "Post Receipt" → the receipt is emailed to
+          the donor + the txn is recorded to LOR in a single action. */}
       {authoriseStep && !authoriseStep.completed && currentStepId === 'authorise' && (
         <div className="border rounded-md p-2.5 bg-blue-50/40 border-blue-200 space-y-2">
           <div className="text-[11px] font-semibold flex items-center gap-1.5 text-blue-800">
-            <ShieldIcon className="w-3 h-3"/> AUTHORISE — {authoriseStep.description}
+            <ShieldIcon className="w-3 h-3"/> POST RECEIPT — {authoriseStep.description}
           </div>
-          {role === 'Executive' ? (
-            <>
-              <p className="text-[11px] text-muted-foreground">As Executive, submit the tax-deductible receipt issuance (or refund approval) to the Manager for authorisation. On submit, the transaction moves to the AUTHORISE tab visible to Manager.</p>
-              <div className="flex gap-1.5">
-                <Button size="sm" className="text-[11px] h-7 bg-blue-600 hover:bg-blue-700 text-white" disabled={isLocked || authoriseStep.status === 'Submitted for authorisation'} onClick={submitForAuthorisation}>
-                  <SendIcon className="w-3 h-3 mr-0.5"/> {authoriseStep.status === 'Submitted for authorisation' ? 'Submitted' : 'Submit for Authorisation'}
-                </Button>
-              </div>
-            </>
+          <p className="text-[11px] text-muted-foreground">
+            {isZakat
+              ? 'Donor has self-uploaded the Zakat receipt (drag-drop on contribution page). Click below to email the receipt to the donor + record the transaction in the Ledger of Record. For TAZU, Nurshamsinar Roslan is the designated Executive to issue receipts (adds a layer of accountability).'
+              : 'Finance has uploaded the tax exemption receipt (drag-drop). Click below to email the receipt to the donor + record the transaction in the Ledger of Record.'}
+          </p>
+          {/* §Delegate context banner — shows whether the current user can
+              post the receipt. Per spec: Executive can do this when
+              delegateWorkflowOn === false (Delegate OFF) OR when the
+              txn is delegated to them. Manager can always do this. */}
+          {(role === 'Executive' && delegateWorkflowOn) ? (
+            <div className="text-[10px] text-amber-800 bg-amber-50/40 border border-amber-200 rounded px-2 py-1">
+              <strong>Delegate is ON</strong> — Executive cannot post receipts in this mode. Switch to Manager role OR turn Delegate OFF in the gear menu (Settings) to enable Executive post-receipt.
+            </div>
           ) : (
-            <>
-              <p className="text-[11px] text-muted-foreground">As Manager, authorise the tax-deductible receipt issuance (or refund approval). On authorise, the transaction moves to the RECORD tab.</p>
-              <div className="flex gap-1.5">
-                <Button size="sm" className="text-[11px] h-7 bg-emerald-600 hover:bg-emerald-700 text-white" disabled={isLocked} onClick={managerAuthorise}>
-                  <CheckIcon className="w-3 h-3 mr-0.5"/> Authorise Receipt Issuance
-                </Button>
+            <div className="text-[10px] text-emerald-700 bg-emerald-50/40 border border-emerald-200 rounded px-2 py-1">
+              <strong>{role === 'Manager' ? 'Manager' : 'Executive (Delegate OFF)'}</strong> — you can post the receipt + record to LOR. Click below.
+            </div>
+          )}
+          {/* §Receipt upload (drag-drop) — NOT pre-filled. Per spec:
+              "why all tax receipt for YUTP is preverifed in post" — the
+              receipt must be uploaded by staff in this step before the
+              "Post Receipt + Record to LOR" button is enabled.
+              For YUTP: Finance uploads the tax exemption receipt.
+              For TAZU: staff uploads the Zakat receipt (moved from the
+              contribution page per spec: "not in wf-contribution. it
+              in wf-donation-ledger"). */}
+          <label
+            onDragOver={e => { e.preventDefault(); setReceiptDragging(true); }}
+            onDragLeave={() => setReceiptDragging(false)}
+            onDrop={e => {
+              e.preventDefault();
+              setReceiptDragging(false);
+              const f = e.dataTransfer.files?.[0];
+              if (f) setReceiptFile(f);
+            }}
+            className={`block w-full border-2 border-dashed rounded-md p-2.5 text-center cursor-pointer transition-colors ${receiptDragging ? (isZakat ? 'border-amber-500 bg-amber-50' : 'border-blue-500 bg-blue-50') : (isZakat ? 'border-amber-300 hover:bg-amber-50/50' : 'border-blue-300 hover:bg-blue-50/50')}`}
+          >
+            <input
+              type="file"
+              accept="image/*,application/pdf"
+              className="hidden"
+              onChange={e => { const f = e.target.files?.[0]; if (f) setReceiptFile(f); }}
+            />
+            {receiptFile ? (
+              <div className="space-y-0.5">
+                <div className="text-[10px] font-medium text-foreground flex items-center justify-center gap-1.5">
+                  <svg className="w-3 h-3 text-emerald-600" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
+                  {receiptFile.name}
+                </div>
+                <div className="text-[9px] text-muted-foreground">{(receiptFile.size / 1024).toFixed(1)} KB · click to replace</div>
               </div>
-            </>
+            ) : (
+              <div className="space-y-0.5">
+                <svg className={`w-4 h-4 mx-auto ${isZakat ? 'text-amber-500' : 'text-blue-500'}`} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+                <div className="text-[10px] font-medium text-foreground">
+                  {isZakat ? 'Drag-drop the Zakat receipt here' : 'Drag-drop the tax exemption receipt here'}
+                </div>
+                <div className="text-[9px] text-muted-foreground">or click to browse · PDF / JPG / PNG · max 5 MB</div>
+              </div>
+            )}
+          </label>
+          <div className="flex gap-1.5 flex-wrap">
+            <Button
+              size="sm"
+              className="text-[11px] h-7 bg-emerald-600 hover:bg-emerald-700 text-white"
+              disabled={isLocked || !receiptFile || (role === 'Executive' && delegateWorkflowOn)}
+              onClick={()=>{
+                // §Combined action: issue receipt (email to donor) +
+                //   record to LOR. Single button per spec. Disabled
+                //   until the receipt is uploaded (drag-drop above).
+                onIssueReceipt();
+                completeRecord();
+              }}
+              title={isZakat ? 'Email the Zakat receipt to the donor + record to LOR' : 'Post the tax exemption receipt to the donor + record to LOR'}
+            >
+              <svg className="w-3 h-3 mr-0.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><polyline points="20 6 9 17 4 12"/></svg>
+              Post Receipt + Record to LOR
+            </Button>
+            {!receiptFile && <span className="text-[9px] text-amber-700 self-center italic">Upload a receipt first to enable this button.</span>}
+            {receiptFile && (role === 'Executive' && delegateWorkflowOn) && <span className="text-[9px] text-amber-700 self-center italic">Turn Delegate OFF (gear menu → Settings) to enable Executive post-receipt.</span>}
+            {receiptFile && !(role === 'Executive' && delegateWorkflowOn) && <span className="text-[9px] text-muted-foreground self-center italic">Single action — receipt emailed + txn locked in LOR automatically.</span>}
+          </div>
+          {/* §Designated issuer note — for TAZU, name the specific
+              person (Nurshamsinar Roslan) per spec. With Delegate
+              OFF (Settings toggle), any TAZU Executive can do this. */}
+          {isZakat && (
+            <div className="text-[10px] text-amber-800 bg-amber-50/40 border border-amber-200 rounded px-2 py-1">
+              <strong>Designated issuer (TAZU):</strong> Nurshamsinar Roslan. With Delegate OFF (gear menu → Settings), any TAZU Executive can post the receipt + lock as record.
+            </div>
           )}
-          {authoriseStep.status === 'Submitted for authorisation' && (
-            <div className="text-[10px] text-blue-700 bg-blue-50 border border-blue-200 rounded px-2 py-1">Submitted — awaiting Manager authorisation. Switch to Manager role to see this transaction in the AUTHORISE tab.</div>
-          )}
-          {/* §More Info — Shared Details + Request More Details */}
-          <StepMoreInfo
-            stepId="authorise"
-            shared={sharedDetails.authorise ?? []}
-            pendingRequests={pendingDetailRequests.filter(r => r.stepId === 'authorise')}
-            isManager={isManager}
-            isOpen={stepMoreInfoOpen.has('authorise')}
-            onToggle={()=>onToggleStepMoreInfo('authorise')}
-            onAddShared={(text)=>onAddSharedDetail('authorise', text)}
-            onRequestMore={(text)=>onRequestMoreDetails('authorise', text)}
-            onResolveRequest={onResolveDetailRequest}
-          />
         </div>
       )}
 
@@ -4574,7 +4902,16 @@ function ExpandedRowContent({
         </div>
       )}
 
-      {/* RECORD step content */}
+      {/* §RECORD step content — simplified. Per spec: too much redundancy
+          (Record Transaction + Push to Record Pool + Lock & Push + the
+          Lean Email Approval's duplicate Confirm & record to LOR). Now
+          a single "Record to LOR" button (the only action needed — the
+          bank already auto-verified; for type-02 the receipt was issued
+          in the AUTHORISE step). The Push to Record Pool button stays
+          for batch operations. Lock & Push is removed — locking happens
+          automatically when the workflow completes. StepMoreInfo /
+          SHARED DETAILS is removed per spec (replaced by the Add Note
+          button at the bottom of the expanded row). */}
       {currentStepId === 'record' && !recordStep.completed && (
         <div className="border rounded-md p-2.5 bg-emerald-50/40 border-emerald-200 space-y-2">
           <div className="text-[11px] font-semibold flex items-center gap-1.5 text-emerald-800">
@@ -4582,34 +4919,18 @@ function ExpandedRowContent({
           </div>
           <p className="text-[11px] text-muted-foreground">
             {isTaxReceipt
-              ? 'System will generate the official tax-deductible receipt, email it to the donor, record the receipt number, and finalise the transaction.'
-              : isException
-                ? 'System will record the final resolution without deleting the original transaction history.'
-                : 'System will record the transaction as a completed donation and post it to the ledger.'}
+              ? 'Receipt emailed to the donor. Click below to record the receipt number + finalise this transaction in the Ledger of Record.'
+              : 'System will record the transaction as a completed donation and post it to the Ledger of Record.'}
           </p>
           <div className="flex gap-1.5 flex-wrap">
             <Button size="sm" className="text-[11px] h-7 bg-emerald-600 hover:bg-emerald-700 text-white" disabled={isLocked} onClick={completeRecord}>
-              <CheckIcon className="w-3 h-3 mr-0.5"/> {isTaxReceipt ? 'Generate Receipt + Record' : 'Record Transaction'}
+              <CheckIcon className="w-3 h-3 mr-0.5"/> Record to LOR
             </Button>
-            <Button size="sm" variant="outline" className="text-[11px] h-7" disabled={isLocked} onClick={onPushToRecord} title="Push this transaction to the Record pool for batch recording">
+            <Button size="sm" variant="outline" className="text-[11px] h-7" disabled={isLocked} onClick={onPushToRecord} title="Push this transaction to the Record pool for batch recording (Manager can batch-record multiple at once)">
               <PoolIcon className="w-3 h-3 mr-0.5"/> Push to Record Pool
             </Button>
-            <Button size="sm" variant="outline" className="text-[11px] h-7" disabled={isLocked} onClick={onLockRecord} title="Push this transaction to Record Management as a fixed, immutable record.">
-              <LockIcon className="w-3 h-3 mr-0.5"/> Lock & Push to Record Management
-            </Button>
           </div>
-          {/* §More Info — Shared Details + Request More Details */}
-          <StepMoreInfo
-            stepId="record"
-            shared={sharedDetails.record ?? []}
-            pendingRequests={pendingDetailRequests.filter(r => r.stepId === 'record')}
-            isManager={isManager}
-            isOpen={stepMoreInfoOpen.has('record')}
-            onToggle={()=>onToggleStepMoreInfo('record')}
-            onAddShared={(text)=>onAddSharedDetail('record', text)}
-            onRequestMore={(text)=>onRequestMoreDetails('record', text)}
-            onResolveRequest={onResolveDetailRequest}
-          />
+          <p className="text-[9px] text-muted-foreground italic">Lock & Push to Record Management happens automatically when the workflow completes — no separate button needed.</p>
         </div>
       )}
 
@@ -4625,6 +4946,18 @@ function ExpandedRowContent({
         </div>
       )}
 
+      {/* §Add Note button — per spec: "for refund and resolve use add
+          note bottom on ledger open". Sits at the bottom of the expanded
+          row, always visible. Click expands a textarea + Save button.
+          Saved notes append to the audit trail (for refund/resolve/
+          hold-for-review outcomes). Replaces the old formal RESOLVE
+          step content — refund/resolve is now an ad-hoc note + gear-icon
+          action, not a fixed SOP step. */}
+      <AddNoteBlock
+        onSave={(text)=>onLogActivity(`Note added: ${text}`)}
+        isLocked={isLocked}
+      />
+
       {/* Completed-record summary + receipt email confirmation */}
       {sop.steps.every(s => s.completed) && (
         <div className="border rounded-md p-2 bg-emerald-50/40 border-emerald-200 text-[11px] space-y-1">
@@ -4635,6 +4968,74 @@ function ExpandedRowContent({
             <div className="text-[10px] text-emerald-700 flex items-center gap-1.5 border-t pt-1 mt-1">
               <MailIcon className="w-3 h-3"/>
               <span><strong>Receipt email sent to</strong> <span className="font-mono">{donation.email}</span> at <span className="font-mono">{sop.receiptEmailSentAt}</span></span>
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/* ============================================================ */
+/* ADD NOTE BLOCK — collapsible textarea + Save button. Sits at   */
+/* the bottom of the expanded row, always visible. Used for ad-hoc  */
+/* refund / resolve / hold-for-review notes per spec: "for refund  */
+/* and resolve use add note bottom on ledger open". Saved notes     */
+/* append to the audit trail.                                     */
+/* ============================================================ */
+function AddNoteBlock({ onSave, isLocked }: { onSave: (text: string) => void; isLocked: boolean }) {
+  const [open, setOpen] = useState(false);
+  const [text, setText] = useState('');
+  const [savedNotes, setSavedNotes] = useState<string[]>([]);
+  const ts = () => new Date().toLocaleString('en-MY', { hour12: false });
+  return (
+    <div className="border-t pt-2 mt-2">
+      {!open ? (
+        <button
+          type="button"
+          onClick={()=>setOpen(true)}
+          disabled={isLocked}
+          className="text-[11px] text-blue-700 hover:bg-blue-50 px-2 py-1 border border-blue-300 rounded-md inline-flex items-center gap-1.5 disabled:opacity-50 disabled:cursor-not-allowed"
+          title="Add a note (e.g. refund reason, hold reason, donor contact outcome)"
+        >
+          <svg className="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+          Add note
+          {savedNotes.length > 0 && <Badge variant="secondary" className="text-[9px] ml-1 bg-blue-100 text-blue-700 border-0">{savedNotes.length}</Badge>}
+        </button>
+      ) : (
+        <div className="space-y-1.5">
+          <Label className="text-[10px] text-muted-foreground">Add a note (refund reason, hold reason, donor contact outcome, etc.)</Label>
+          <textarea
+            value={text}
+            onChange={e=>setText(e.target.value)}
+            disabled={isLocked}
+            placeholder="e.g. Donor requested refund — paid twice in error. Refund RM 1,000 via Bank Islam refund API."
+            className="w-full text-[11px] border rounded-md p-2 min-h-[60px] resize-y disabled:bg-muted/30"
+            autoFocus
+          />
+          <div className="flex items-center gap-1.5">
+            <Button
+              size="sm"
+              className="text-[10px] h-7 bg-blue-600 hover:bg-blue-700 text-white"
+              disabled={isLocked || !text.trim()}
+              onClick={()=>{
+                const note = `${ts()} — ${text.trim()}`;
+                setSavedNotes(prev => [...prev, note]);
+                onSave(text.trim());
+                setText('');
+                setOpen(false);
+              }}
+            >
+              <SaveIcon className="w-3 h-3 mr-0.5"/> Save note
+            </Button>
+            <Button size="sm" variant="outline" className="text-[10px] h-7" onClick={()=>{ setText(''); setOpen(false); }}>Cancel</Button>
+          </div>
+          {savedNotes.length > 0 && (
+            <div className="space-y-0.5 mt-1">
+              <div className="text-[9px] text-muted-foreground uppercase tracking-wide">Saved notes ({savedNotes.length})</div>
+              {savedNotes.map((n, i) => (
+                <div key={i} className="text-[10px] text-muted-foreground border-l-2 border-blue-300 pl-2 py-0.5 italic">{n}</div>
+              ))}
             </div>
           )}
         </div>
@@ -4721,9 +5122,38 @@ export function WFDonationLedger() {
      cell). Per user spec: "this is to be on click at email icon on
      ledger not in under the manager control." */
   const [rowMailPopoverTxnId, setRowMailPopoverTxnId] = useState<string | null>(null);
+  /* §Bank Reconciliation modal — opens when the user clicks the
+     "CIMB auto-verified" / "Bank Islam auto-verified" chip on a row.
+     Shows the full status details (partnerReferenceNo, bank ref,
+     deposit time, amount, status, GW/Fin flip) without requiring
+     the user to expand the row. */
+  const [bankReconcileModalTxnId, setBankReconcileModalTxnId] = useState<string | null>(null);
+  /* §Row gear menu — opens a per-row menu with Hold for Review /
+     Process for Return options. Per spec: "add gear icon on each
+     ledger to hold for review / process for return". This replaces
+     the old RESOLVE step content + the dedicated Resolve sub-tab. */
+  const [rowGearMenuTxnId, setRowGearMenuTxnId] = useState<string | null>(null);
+  const [holdForReviewTxnIds, setHoldForReviewTxnIds] = useState<Set<string>>(new Set());
+  /* §Per-row nested dropdowns for the gear menu — Delegate (Manager-only)
+     and Release PII (Manager-only) panels. Per spec: these moved out of
+     the expanded-row Manager Controls card into the per-row gear menu. */
+  const [rowDelegateMenuTxnId, setRowDelegateMenuTxnId] = useState<string | null>(null);
+  const [rowPiiPanelTxnId, setRowPiiPanelTxnId] = useState<string | null>(null);
+  /* §Per-row checkbox selection — for batch Verify Pool / Record Pool
+     operations. Per spec: "checkbox option for each ledger where on
+     click the Record Pool is disabled if data is not verified and the
+     button 'Verify Pool' is enabled". */
+  const [selectedTxnIds, setSelectedTxnIds] = useState<Set<string>>(new Set());
   /* §Gear menu state — opens the account/user-switcher dropdown that
      replaces the old Executive|Manager toggle button. Per user spec. */
   const [gearMenuOpen, setGearMenuOpen] = useState(false);
+  // §Delegate toggle — when OFF, the Manager → Executive hand-off is
+  //   no longer required: both roles can verify + push to record.
+  //   When ON (default), the standard Manager → Executive delegation
+  //   workflow is enforced (Manager delegates, Executive works the
+  //   VERIFY/RESOLVE tabs, returns to Manager for AUTHORISE).
+  //   Per spec: "in settings can we have toggle delegate on off."
+  const [delegateWorkflowOn, setDelegateWorkflowOn] = useState(true);
   /* §KPI breakdown tile state — when set, opens a popup showing the
      breakdown for that KPI (e.g. Total Raised → YUTP/TAZU/verified/
      unverified split). Per user spec: KPIs expand to lists. */
@@ -4787,7 +5217,29 @@ export function WFDonationLedger() {
   function getOrCreateSOP(d: Donation): SOPState {
     if (sopStates[d.id]) return sopStates[d.id];
     const type = getSOPType(d);
-    return { type, steps: makeSOPSteps(type), financeVerification: { requested: false }, resolution: {} };
+    /* §Initialize the SOP with VERIFY already marked as completed.
+       Per the lean-bank-reconciliation spec: the bank deposit
+       (CIMB for YUTP, Bank Islam for TAZU) auto-matches on
+       partnerReferenceNo + amount + status=SUCCESS BEFORE the txn
+       appears in the ledger. So the user never sees a "Mark Verify
+       Complete" button — they go straight to AUTHORISE (type-02) or
+       RECORD (type-01) on row expand. The verifySubstate + audit
+       trail are stamped at initialization, not on a mount effect
+       (which was the bug — it re-stamped on every expand). */
+    const bankName = type.startsWith('TAZU') ? 'Bank Islam' : 'CIMB';
+    const ts = new Date().toLocaleString('en-MY',{hour12:false});
+    const initialSteps = makeSOPSteps(type).map(s => s.id === 'verify'
+      ? { ...s, completed: true, status: `Verified — ${bankName} auto-verified` }
+      : s
+    );
+    return {
+      type,
+      steps: initialSteps,
+      verifySubstate: `${bankName} Auto-Verified`,
+      financeVerification: { requested: false },
+      resolution: {},
+      auditTrail: { sopType: type, verifiedBy: `${bankName} Bank Pull`, verifiedAt: ts, verifiedRole: 'system' },
+    };
   }
 
   function updateSOP(txnId: string, next: SOPState) {
@@ -5251,15 +5703,26 @@ export function WFDonationLedger() {
 
   const hasActiveFilters = timeFilter !== 'current' || yearFilter !== 'all' || monthFilter !== 'all' || selectedCatFilters.length > 0 || search !== '' || showAffectedOnly || sortBy !== 'priority' || taskFilter !== null || sopFilter !== 'ALL' || lorYearFilter !== 'all' || lorSearch !== '';
 
-  /* §Base filter — applies time + category + search + affected + YUTP/TAZU */
+  /* §Base filter — applies time + category + search + affected + YUTP/TAZU.
+     Per the lean-bank-reconciliation spec: failed/pending/refunded
+     transactions are NOT recorded in the ledger (filtered at the
+     gateway level). Only successful txns that have been auto-verified
+     by the bank pull (CIMB for YUTP, Bank Islam for TAZU) appear
+     here. Anything not recorded = failed txn (excluded by this filter).
+     The Gateway · Fail / Fin · Failed / Fin · Refunded badges never
+     appear in the live ledger view. */
   const baseFiltered = donations.filter(d => {
+    // §Hard-exclude failed/pending/refunded — these never reach the ledger.
+    if (d.gatewayStatus === 'Fail' || d.gatewayStatus === 'Pending') return false;
+    if (d.financeStatus === 'Failed' || d.financeStatus === 'Refunded' || d.financeStatus === 'Pending Finance') return false;
     const year=Number(d.date.split('-')[0]); const month=Number(d.date.split('-')[1])-1;
-    if(timeFilter==='current'){if(year!==2026)return false; if(d.financeStatus==='Refunded')return false;} else {if(year>=2026)return false;}
+    if(timeFilter==='current'){if(year!==2026)return false;} else {if(year>=2026)return false;}
     if(timeFilter==='past'&&yearFilter!=='all'&&String(year)!==yearFilter) return false;
     if(monthFilter!=='all'&&String(month)!==monthFilter) return false;
     if(selectedCatFilters.length>0){const hz=selectedCatFilters.includes('Zakat');const nc=selectedCatFilters.filter(c=>c!=='Zakat');if(hz&&d.isZakat){}else if(nc.length>0){if(!nc.includes(d.category))return false; if(d.isZakat&&!hz)return false;}else{if(!d.isZakat)return false;}}
     if(search){const q=search.toLowerCase();const hay=`${d.id} ${d.donor} ${d.email} ${d.campaign} ${d.receipt}`.toLowerCase();if(!hay.includes(q))return false;}
-    if(showAffectedOnly){if(d.gatewayStatus!=='Fail'&&d.serverStatus==='Online')return false;}
+    // §showAffectedOnly is a no-op now — no failed/pending txns in the
+    //   ledger view. Kept for backward compat with the existing filter chip.
     // §YUTP/TAZU filter
     if (sopFilter === 'YUTP' && (d.txnType === 'ZKT' || d.isZakat)) return false;
     if (sopFilter === 'TAZU' && !(d.txnType === 'ZKT' || d.isZakat)) return false;
@@ -5331,11 +5794,23 @@ export function WFDonationLedger() {
   const allCollapsed = kpiCollapsed && campaignPerformanceCollapsed;
   function toggleAll() { if (allCollapsed) { setKpiCollapsed(false); setCampaignPerformanceCollapsed(false); } else { setKpiCollapsed(true); setCampaignPerformanceCollapsed(true); } }
 
-  /* Sub-tabs config under Task Management */
+  /* Sub-tabs config under Task Management.
+     §Per spec: "with the post receipt the resolve tab should be Post
+     Receipt?" — the AUTHORISE sub-tab is renamed to "Post Receipt" since
+     that's the action that happens there (post receipt + record to LOR).
+     The old RESOLVE sub-tab is removed (type-03 / exception SOP is gone —
+     refund/resolve is now an ad-hoc action via the per-row gear icon's
+     "Process for return" + the Add Note button at the bottom of the
+     expanded row). Per spec: "didn't we agree if delegate is off or if
+     task is delegated the executive may authorise the ledger for receipt
+     issuance and issue the receipt?" — the Post Receipt tab is shown to
+     Executives when delegateWorkflowOn === false (Delegate OFF), so they
+     can post receipts + lock as record themselves. */
   const subTabsConfig = [
     { id: 'verify' as SubTabId, label: 'Verify', count: verifyCount, icon: (cls?: string) => <CheckIcon className={cls ?? 'w-3.5 h-3.5'}/> },
-    ...(role === 'Manager' ? [{ id: 'authorise' as SubTabId, label: 'Authorise', count: authoriseCount, icon: (cls?: string) => <ShieldIcon className={cls ?? 'w-3.5 h-3.5'}/> }] : []),
-    { id: 'resolve' as SubTabId, label: 'Resolve', count: resolveCount, icon: (cls?: string) => <AlertTriangleIcon className={cls ?? 'w-3.5 h-3.5'}/> },
+    // §Post Receipt tab — Manager always sees it; Executive sees it when Delegate is OFF
+    ...((role === 'Manager' || delegateWorkflowOn === false) ? [{ id: 'authorise' as SubTabId, label: 'Post Receipt', count: authoriseCount, icon: (cls?: string) => <ShieldIcon className={cls ?? 'w-3.5 h-3.5'}/> }] : []),
+    // §Resolve sub-tab removed — type-03 SOP is gone. Refund/resolve is now ad-hoc via gear icon's "Process for return" + Add Note button.
   ];
 
   /* §Change 6 — Live tab added between Mail and Tasks */
@@ -5441,6 +5916,33 @@ export function WFDonationLedger() {
                       </div>
                     </button>
                   </div>
+                </div>
+                {/* §Delegate workflow toggle — when OFF, Manager → Executive
+                    delegation is skipped: both roles can verify + push to
+                    record. When ON (default), the standard Manager →
+                    Executive delegation is enforced. Per spec: "in settings
+                    can we have toggle delegate on off." */}
+                <div className="p-2 border-b">
+                  <div className="text-[10px] text-muted-foreground px-1 pb-1">Workflow delegate</div>
+                  <label className="flex items-center justify-between gap-2 px-1 py-1 cursor-pointer">
+                    <div className="text-[10px] leading-tight">
+                      <div className="font-medium text-foreground">{delegateWorkflowOn ? 'Delegate ON' : 'Delegate OFF'}</div>
+                      <div className="text-[9px] text-muted-foreground mt-0.5">
+                        {delegateWorkflowOn
+                          ? 'Manager → Executive hand-off enforced. Manager delegates, Executive verifies/resolves, returns to Manager for authorise.'
+                          : 'No hand-off — both roles can verify + push to record. Authorise (send receipt) can be done by either role.'}
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={()=>setDelegateWorkflowOn(o=>!o)}
+                      className={`relative w-9 h-5 rounded-full transition-colors flex-shrink-0 ${delegateWorkflowOn ? 'bg-emerald-500' : 'bg-gray-300'}`}
+                      title={delegateWorkflowOn ? 'Click to turn delegate OFF — both roles can verify + record' : 'Click to turn delegate ON — enforce Manager → Executive hand-off'}
+                    >
+                      <span className={`absolute top-0.5 left-0.5 w-4 h-4 bg-white rounded-full shadow transition-transform ${delegateWorkflowOn ? 'translate-x-4' : ''}`}/>
+                    </button>
+                  </label>
+                  <p className="text-[9px] text-muted-foreground italic px-1 pt-1">Affects YUTP-02 / TAZU-02 (with tax receipt) flow only — YUTP-01 / TAZU-01 are 2-step regardless.</p>
                 </div>
                 {/* §Navigate to — Fund-Raising Ledger (current page, with
                     bookmark indicator) first, then Audit Log nested under
@@ -5890,33 +6392,52 @@ export function WFDonationLedger() {
                     <p className="text-[11px] text-muted-foreground">Filter by time, category, search, and YUTP/TAZU scope.</p>
                   </div>
                   <div className="flex items-center gap-2">
+                    {/* §Account Balance Widget — Manager-only live bank
+                        balance-inquiry pull, masked by default. Lives inside
+                        the Filter Donations card (the ledger's previous
+                        location) per spec: "the placement of balance should
+                        be in the ledger the previous location." Scope
+                        adapts to the YUTP/TAZU filter: YUTP shows the CIMB
+                        account; TAZU shows the Bank Islam account; ALL
+                        shows both with a YUTP/TAZU toggle. */}
+                    <AccountBalanceWidget isManager={role === 'Manager'} scope={sopFilter === 'YUTP' ? 'YUTP' : sopFilter === 'TAZU' ? 'TAZU' : 'ALL'}/>
                     {/* §Change 3 — Legend (now uses a table icon + actual SVG icons in the table) */}
                     <LegendButton/>
-                    {/* §Change 9 — Finance Pool moved into the Filter card,
-                        positioned to the right of the Legend button */}
-                    <FinancePoolDropdown
-                      financePoolTxns={financePoolTxns}
+                    {/* §Finance Pool REMOVED — with direct CIMB/Bank Islam
+                        bank reconciliation (BankReconciliationPanel), the
+                        payment is auto-verified against the bank deposit
+                        row; Finance no longer needs a manual validation
+                        pool. The Record Pool below is retained as the
+                        "pending email approval" pool. */}
+                    {/* §Batch Request dropdown — consolidated per spec:
+                        "button verify pool record pool should be better
+                        managed under one term batch request. in it it
+                        should have the Record, Verify and new Email Receipt."
+                        Replaces the separate Verify Pool + Record Pool
+                        buttons. Each action is enabled/disabled based on
+                        the selected txns' current SOP state:
+                          - Verify: enabled when ≥1 selected txn is still
+                            in VERIFY (unverified)
+                          - Record: enabled when ≥1 selected txn is
+                            verified + pending record
+                          - Post Receipt: enabled when ≥1 selected txn is
+                            in AUTHORISE (type-02 with tax receipt) */}
+                    <BatchRequestDropdown
+                      selectedTxnIds={selectedTxnIds}
+                      setSelectedTxnIds={setSelectedTxnIds}
+                      donations={donations}
+                      getOrCreateSOP={getOrCreateSOP}
+                      updateSOP={updateSOP}
+                      logActivityFor={logActivityFor}
+                      role={role}
                       recordPoolTxns={recordPoolTxns}
-                      onOpen={()=>setShowFinancePool(o=>!o)}
-                      open={showFinancePool}
-                      setOpen={setShowFinancePool}
-                      onBatchValidate={batchValidateFinance}
-                      onBatchRecord={batchRecord}
-                      onValidateOne={validateOne}
-                    />
-                    {/* §Record Pool dropdown — separate from Finance Pool.
-                        Per user spec: "in Task management add Record Pool
-                        next to finance pool." Sits to the right of the
-                        Finance Pool dropdown. Shows transactions pushed to
-                        the Record pool (via the RECORD step's "Push to
-                        Record Pool" button). */}
-                    <RecordPoolDropdown
-                      recordPoolTxns={recordPoolTxns}
-                      onOpen={()=>setShowRecordPool(o=>!o)}
-                      open={showRecordPool}
-                      setOpen={setShowRecordPool}
+                      onOpenRecordPool={()=>setShowRecordPool(o=>!o)}
+                      recordPoolOpen={showRecordPool}
+                      setRecordPoolOpen={setShowRecordPool}
                       onBatchRecord={batchRecord}
                       onRecordOne={recordOne}
+                      issueReceipt={(id: string)=>issueReceipt(id)}
+                      lockRecord={(id: string)=>lockRecord(id)}
                     />
                   </div>
                 </div>
@@ -5954,11 +6475,27 @@ export function WFDonationLedger() {
                     <button onClick={()=>setTimeFilter('current')} className={`px-3 py-1.5 text-[11px] transition-colors ${timeFilter==='current'?'bg-gray-700 text-white font-medium':'bg-white text-muted-foreground hover:bg-muted/50'}`} title="Show current-year (2026) transactions">Current</button>
                     <button onClick={()=>setTimeFilter('past')} className={`px-3 py-1.5 text-[11px] transition-colors border-l ${timeFilter==='past'?'bg-gray-700 text-white font-medium':'bg-white text-muted-foreground hover:bg-muted/50'}`} title="Show past-year transactions">Past</button>
                   </div>
-                  {timeFilter==='past' && <select value={yearFilter} onChange={e=>setYearFilter(e.target.value)} className="h-7 text-[11px] border rounded-md px-2 bg-white" title="Filter by year"><option value="all">All Years</option>{AVAILABLE_YEARS.filter(y=>Number(y)<2026).slice(0,5).map(y=><option key={y} value={y}>{y}</option>)}</select>}
-                  {timeFilter==='past' && <select value={monthFilter} onChange={e=>setMonthFilter(e.target.value)} className="h-7 text-[11px] border rounded-md px-2 bg-white" title="Filter by month"><option value="all">All Months</option>{MONTH_NAMES.map((m,i)=><option key={i} value={String(i)}>{m}</option>)}</select>}
+                  {/* §CIMB Transaction History List (1.0.3) view limit —
+                      max 1 month period per request, max 1 year lookback.
+                      When both year + month are selected, the user is in
+                      the 1-month window the bank allows. When year only,
+                      the wireframe still shows all months but the
+                      "Reconcile against CIMB" action will require a
+                      specific month. */}
+                  {timeFilter==='past' && <select value={yearFilter} onChange={e=>setYearFilter(e.target.value)} className="h-7 text-[11px] border rounded-md px-2 bg-white" title="Filter by year (max 1 year lookback per CIMB txn-history API)"><option value="all">All Years</option>{AVAILABLE_YEARS.filter(y=>Number(y)<2026).slice(0,5).map(y=><option key={y} value={y}>{y}</option>)}</select>}
+                  {timeFilter==='past' && <select value={monthFilter} onChange={e=>setMonthFilter(e.target.value)} className="h-7 text-[11px] border rounded-md px-2 bg-white" title="Filter by month — CIMB txn-history max 1-month period per request"><option value="all">All Months</option>{MONTH_NAMES.map((m,i)=><option key={i} value={String(i)}>{m}</option>)}</select>}
+                  {timeFilter==='past' && monthFilter !== 'all' && <span className="text-[9px] text-emerald-700 italic">✓ 1-month window — bank reconcile-ready</span>}
                   <select value={sortBy} onChange={e=>setSortBy(e.target.value as 'latest'|'priority')} className="h-7 text-[11px] border rounded-md px-2 bg-white" title="Sort order"><option value="priority">Priority (Verify-first)</option><option value="latest">Latest transaction</option></select>
                   <div className="relative flex-1 min-w-[120px]"><svg className="w-3.5 h-3.5 text-muted-foreground absolute left-2 top-1.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="11" cy="11" r="8"/><path d="M21 21l-4.35-4.35"/></svg><Input type="text" value={search} onChange={e=>setSearch(e.target.value)} className="h-7 text-[11px] pl-7" placeholder="Search TXN ID, donor, email, campaign, receipt..."/></div>
-                  {sortedFiltered.length > 6 && <button onClick={()=>setViewAll(v=>!v)} className="px-2.5 py-1 h-7 rounded-md text-[11px] border border-gray-300 text-gray-700 hover:bg-gray-50 inline-flex items-center gap-1 font-medium">{viewAll?'View less':'View more'}<ChevronDownIcon className={`w-2.5 h-2.5 transition-transform ${viewAll?'rotate-180':''}`}/></button>}
+                  {sortedFiltered.length > 14 && <button onClick={()=>setViewAll(v=>!v)} className="px-2.5 py-1 h-7 rounded-md text-[11px] border border-gray-300 text-gray-700 hover:bg-gray-50 inline-flex items-center gap-1 font-medium">{viewAll?'View paginated':'View all'}<ChevronDownIcon className={`w-2.5 h-2.5 transition-transform ${viewAll?'rotate-180':''}`}/></button>}
+                </div>
+                {/* §CIMB txn-history view-limit note. The ledger follows
+                    the bank-side constraint: 14 per page, max 1-month
+                    period, max 1-year lookback. Older transactions move
+                    to the Ledger of Record (LOR) which retains 7 years. */}
+                <div className="flex items-center gap-1.5 text-[9px] text-muted-foreground italic">
+                  <svg className="w-3 h-3 flex-shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
+                  <span>Current ledger view: <strong>14 records per page</strong> · max <strong>1-month period</strong> per filter · max <strong>1-year lookback</strong> (aligned with CIMB Transaction History List 1.0.3). Records older than 1 year move to the <strong>Ledger of Record (LOR)</strong> — 7-year retention with admin extract / delete soft-copy controls.</span>
                 </div>
                 <div className="flex items-center gap-2 flex-wrap">
                   <button onClick={toggleEncrypt} className={`px-2.5 py-1 h-7 rounded-md text-[11px] border inline-flex items-center gap-1 font-medium transition-colors ${encryptMode?'bg-amber-100 border-amber-400 text-amber-700':'bg-gray-100 border-gray-400 text-gray-700'}`} title={encryptMode?'Donor names + emails are masked. Click to decrypt.':'Donor names + emails are visible. Click to encrypt.'}><LockIcon className="w-3 h-3"/>{encryptMode?'Decrypt':'Encrypt'}</button>
@@ -5981,9 +6518,10 @@ export function WFDonationLedger() {
                         <thead>
                           <tr className="border-b bg-muted/30">
                             <th className="p-2 w-8"></th>
+                            <th className="p-2 w-8 text-center"><Checkbox checked={visible.length > 0 && visible.every(d => selectedTxnIds.has(d.id))} onCheckedChange={(v)=>{ if (v) { setSelectedTxnIds(prev => { const n = new Set(prev); visible.forEach(d => n.add(d.id)); return n; }); } else { setSelectedTxnIds(prev => { const n = new Set(prev); visible.forEach(d => n.delete(d.id)); return n; }); } }} className="w-3 h-3"/></th>
                             <th className="text-left p-2 font-medium">Transaction</th>
                             <th className="text-right p-2 font-medium">Amount (RM)</th>
-                            <th className="text-left p-2 font-medium">Payment</th>
+                            <th className="text-left p-2 font-medium">Verification</th>
                             <th className="text-center p-2 font-medium">Date/Time</th>
                             <th className="text-center p-2 font-medium">SOP</th>
                             <th className="text-center p-2 font-medium">Action</th>
@@ -6011,6 +6549,9 @@ export function WFDonationLedger() {
                                 >
                                   <td className="p-2 text-center">
                                     <ChevronRightIcon className={`w-3 h-3 text-muted-foreground transition-transform inline ${isExpanded ? 'rotate-90' : ''}`}/>
+                                  </td>
+                                  <td className="p-2 text-center" onClick={e=>e.stopPropagation()}>
+                                    <Checkbox checked={selectedTxnIds.has(d.id)} onCheckedChange={(v)=>{ setSelectedTxnIds(prev => { const n = new Set(prev); if (v) n.add(d.id); else n.delete(d.id); return n; }); }} className="w-3 h-3" title="Select for batch Verify Pool / Record Pool"/>
                                   </td>
                                   <td className="p-2">
                                     <div className="flex items-center gap-1 flex-wrap">
@@ -6047,39 +6588,15 @@ export function WFDonationLedger() {
                                   <td className="p-2 text-right font-semibold align-top" title={`Amount: RM ${d.amount.toLocaleString()}`}>{d.amount.toLocaleString()}</td>
                                   <td className="p-2 align-top" onClick={e=>e.stopPropagation()}>
                                     <div className="flex flex-col gap-1">
-                                      {/* §Change 4 — GW Pass = green bar higher (operational), GW Fail = red bar lower (degraded/down).
-                                          Inline sparkline bars beside the badge resembling OneUptime. */}
-                                      <Badge variant="secondary" className={`text-[11px] w-fit border-0 inline-flex items-center gap-1 ${(sop.financeVerification.result === 'Confirmed' || sop.verifySubstate === 'Finance Validated' || sop.selfVerifiedGwFail) ? 'bg-emerald-100 text-emerald-700' : d.gatewayStatus==='Pass'?'bg-emerald-100 text-emerald-700':d.gatewayStatus==='Pending'?'bg-amber-100 text-amber-700':'bg-red-100 text-red-700'}`} title="Gateway status — verified status reflects finance verification or self-verify">
-                                        GW · {(sop.financeVerification.result === 'Confirmed' || sop.verifySubstate === 'Finance Validated' || sop.selfVerifiedGwFail) ? 'Verified' : d.gatewayStatus}
-                                        <span className="inline-flex items-end gap-px h-2 ml-0.5">
-                                          {(sop.financeVerification.result === 'Confirmed' || sop.verifySubstate === 'Finance Validated' || sop.selfVerifiedGwFail) ? (
-                                            <>
-                                              <span className="w-0.5 h-2 bg-emerald-500 inline-block rounded-sm"/>
-                                              <span className="w-0.5 h-2 bg-emerald-500 inline-block rounded-sm"/>
-                                              <span className="w-0.5 h-2 bg-emerald-500 inline-block rounded-sm"/>
-                                            </>
-                                          ) : d.gatewayStatus === 'Pass' ? (
-                                            <>
-                                              <span className="w-0.5 h-1.5 bg-emerald-500 inline-block rounded-sm"/>
-                                              <span className="w-0.5 h-2 bg-emerald-500 inline-block rounded-sm"/>
-                                              <span className="w-0.5 h-1.5 bg-emerald-500 inline-block rounded-sm"/>
-                                            </>
-                                          ) : d.gatewayStatus === 'Pending' ? (
-                                            <>
-                                              <span className="w-0.5 h-1 bg-amber-500 inline-block rounded-sm"/>
-                                              <span className="w-0.5 h-1.5 bg-amber-500 inline-block rounded-sm"/>
-                                              <span className="w-0.5 h-1 bg-amber-500 inline-block rounded-sm"/>
-                                            </>
-                                          ) : (
-                                            <>
-                                              <span className="w-0.5 h-1.5 bg-red-500 inline-block rounded-sm"/>
-                                              <span className="w-0.5 h-0.5 bg-red-500 inline-block rounded-sm"/>
-                                              <span className="w-0.5 h-1 bg-red-500 inline-block rounded-sm"/>
-                                            </>
-                                          )}
-                                        </span>
-                                      </Badge>
-                                      <Badge variant="secondary" className={`text-[11px] w-fit border-0 ${(sop.financeVerification.result === 'Confirmed' || sop.verifySubstate === 'Finance Validated') ? 'bg-emerald-100 text-emerald-700' : d.financeStatus==='Confirmed'?'bg-emerald-100 text-emerald-700':d.financeStatus==='Pending Finance'?'bg-amber-100 text-amber-700':d.financeStatus==='Failed'?'bg-red-100 text-red-700':'bg-gray-200 text-gray-600'}`} title="Finance status — reflects verification result">{(sop.financeVerification.result === 'Confirmed' || sop.verifySubstate === 'Finance Validated') ? 'Fin · Verified' : `Fin · ${d.financeStatus==='Pending Finance'?'Pending':d.financeStatus}`}</Badge>
+                                      {/* §Leaner Verification column — per spec, the
+                                          multi-line inline card (GW · Verified /
+                                          Fin · Confirmed / partnerReferenceNo / amount
+                                          / status / Bank ref / Deposit / GW→Fin) is
+                                          replaced with a SINGLE clickable chip:
+                                          "✓ {CIMB|Bank Islam} auto-verified". On click,
+                                          opens BankReconciliationModal with the full
+                                          status details. Leaner UI for admin/manager/exec. */}
+                                      <BankReconciliationChip donation={d} onClick={()=>setBankReconcileModalTxnId(d.id)}/>
                                       {/* §Mail icon button — click opens the
                                           LinkEmailSideBySideModal which shows the
                                           pool mail (left) + drag-drop target
@@ -6127,12 +6644,154 @@ export function WFDonationLedger() {
                                           {actionLabel}
                                         </Button>
                                       )}
+                                      {/* §Per-row gear icon — opens a menu with
+                                          Hold for Review + Process for Return.
+                                          Per spec: "add gear icon on each ledger
+                                          to hold for review / process for return".
+                                          Replaces the old RESOLVE step content. */}
+                                      <div className="relative">
+                                        <button
+                                          type="button"
+                                          onClick={(e)=>{ e.stopPropagation(); setRowGearMenuTxnId(rowGearMenuTxnId === d.id ? null : d.id); }}
+                                          className={`p-1 border rounded hover:bg-muted/40 ${holdForReviewTxnIds.has(d.id) ? 'border-amber-400 text-amber-700 bg-amber-50/60' : 'border-gray-300 text-gray-600'}`}
+                                          title="Hold for review / Process for return"
+                                        >
+                                          <GearIcon className="w-3 h-3"/>
+                                          {holdForReviewTxnIds.has(d.id) && <span className="absolute -top-0.5 -right-0.5 w-2 h-2 rounded-full bg-amber-500"/>}
+                                        </button>
+                                        {rowGearMenuTxnId === d.id && (
+                                          <div className="absolute right-0 top-full mt-1 z-50 w-44 border rounded-md bg-white shadow-lg" onClick={e=>e.stopPropagation()}>
+                                            <div className="px-2 py-1 border-b text-[9px] text-muted-foreground uppercase tracking-wide">Exception actions</div>
+                                            <button
+                                              onClick={(e)=>{ e.stopPropagation(); setHoldForReviewTxnIds(prev => { const n = new Set(prev); n.add(d.id); return n; }); logActivityFor(d.id, `Held for review — by ${role} (${role === 'Manager' ? 'ahmad.wardi@utp.edu.my' : 'sara.ahmad@utp.edu.my'})`); setRowGearMenuTxnId(null); }}
+                                              className="w-full text-left px-2 py-1.5 hover:bg-amber-50 text-[10px] text-amber-800 flex items-center gap-1.5"
+                                              title="Pause this transaction for review — adds a note + escalates to Manager"
+                                            >
+                                              <svg className="w-3 h-3 flex-shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M9 8h6"/><path d="M9 12h6"/></svg>
+                                              Hold for review
+                                            </button>
+                                            <button
+                                              onClick={(e)=>{ e.stopPropagation(); if (!confirm('Process this transaction for return (refund)? A note will be added to the audit trail.')) return; logActivityFor(d.id, `Process for return initiated — by ${role} (${role === 'Manager' ? 'ahmad.wardi@utp.edu.my' : 'sara.ahmad@utp.edu.my'})`); setRowGearMenuTxnId(null); alert('Wireframe: refund workflow initiated. Bank Islam (TAZU) / CIMB (YUTP) refund API will be called.'); }}
+                                              className="w-full text-left px-2 py-1.5 hover:bg-red-50 text-[10px] text-red-700 flex items-center gap-1.5"
+                                              title="Initiate a refund via the bank API — adds a note + starts the refund workflow"
+                                            >
+                                              <svg className="w-3 h-3 flex-shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6M14 11v6"/></svg>
+                                              Process for return
+                                            </button>
+                                            {holdForReviewTxnIds.has(d.id) && (
+                                              <button
+                                                onClick={(e)=>{ e.stopPropagation(); setHoldForReviewTxnIds(prev => { const n = new Set(prev); n.delete(d.id); return n; }); logActivityFor(d.id, `Review resolved — released from hold — by ${role} (${role === 'Manager' ? 'ahmad.wardi@utp.edu.my' : 'sara.ahmad@utp.edu.my'})`); setRowGearMenuTxnId(null); }}
+                                                className="w-full text-left px-2 py-1.5 hover:bg-emerald-50 text-[10px] text-emerald-700 flex items-center gap-1.5 border-t"
+                                                title="Release the hold — txn resumes normal workflow"
+                                              >
+                                                <svg className="w-3 h-3 flex-shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><polyline points="20 6 9 17 4 12"/></svg>
+                                                Release hold
+                                              </button>
+                                            )}
+                                            {/* §Reverify — sends the txn back to VERIFY with audit trail
+                                                + option to add note there (links to the bottom Add Note
+                                                button). Per spec: "in the gear action we should add
+                                                exception actions reverify and it will send back to
+                                                verify but with the trail in and option to add in note
+                                                there. (this note should link to the bottom add note)". */}
+                                            <button
+                                              onClick={(e)=>{
+                                                e.stopPropagation();
+                                                if (!confirm('Send this transaction back to VERIFY? The audit trail is preserved + a note will be added (links to the bottom Add Note). Use this only when the bank reconciliation needs to be re-checked.')) return;
+                                                const sop = getOrCreateSOP(d);
+                                                const bankName = sop.type.startsWith('TAZU') ? 'Bank Islam' : 'CIMB';
+                                                const ts = new Date().toLocaleString('en-MY',{hour12:false});
+                                                // §Re-open the VERIFY step (un-complete it) + stamp the audit trail
+                                                updateSOP(d.id, {
+                                                  ...sop,
+                                                  verifySubstate: `Re-verify requested (was ${bankName} Auto-Verified)`,
+                                                  steps: sop.steps.map(s => s.id === 'verify' ? { ...s, completed: false, status: 'Re-verify pending — bank reconciliation needs re-check' } : s),
+                                                  auditTrail: { ...(sop.auditTrail ?? { sopType: sop.type }), reverifyRequestedBy: role === 'Manager' ? 'ahmad.wardi@utp.edu.my' : 'sara.ahmad@utp.edu.my', reverifyRequestedAt: ts, reverifyReason: 'Re-verify requested via gear icon — bank reconciliation needs re-check' },
+                                                });
+                                                logActivityFor(d.id, `REVERIFY requested — txn sent back to VERIFY — by ${role} (${role === 'Manager' ? 'ahmad.wardi@utp.edu.my' : 'sara.ahmad@utp.edu.my'}) — note: use the Add Note button at the bottom to record the reason`);
+                                                setRowGearMenuTxnId(null);
+                                                setExpandedTxnId(d.id); // §Auto-expand the row so the user sees the note button
+                                                alert('Wireframe: transaction sent back to VERIFY. The audit trail is preserved. Click "Add note" at the bottom of the expanded row to record the re-verify reason.');
+                                              }}
+                                              className="w-full text-left px-2 py-1.5 hover:bg-blue-50 text-[10px] text-blue-700 flex items-center gap-1.5 border-t"
+                                              title="Send this transaction back to VERIFY — audit trail preserved + add a note at the bottom"
+                                            >
+                                              <svg className="w-3 h-3 flex-shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
+                                              Reverify
+                                              <span className="text-[8px] text-muted-foreground ml-auto italic">→ VERIFY + note</span>
+                                            </button>
+                                            {/* §Manager-only actions — moved from the Manager Controls
+                                                card (which lived inside the expanded row) into the per-row
+                                                gear menu per spec. Visible only when role === 'Manager'.
+                                                Delegate opens a nested dropdown to pick an Executive;
+                                                Release PII opens a nested panel with per-field checkboxes. */}
+                                            {role === 'Manager' && !isLocked && (
+                                              <>
+                                                <div className="px-2 py-1 border-y border-t text-[9px] text-muted-foreground uppercase tracking-wide bg-purple-50/40">Manager controls</div>
+                                                <button
+                                                  onClick={(e)=>{ e.stopPropagation(); setRowDelegateMenuTxnId(rowDelegateMenuTxnId === d.id ? null : d.id); }}
+                                                  className={`w-full text-left px-2 py-1.5 hover:bg-purple-50 text-[10px] ${delegations[d.id]?.delegatedTo ? 'text-purple-700' : 'text-gray-700'} flex items-center gap-1.5`}
+                                                  title="Delegate this transaction to an Executive (Manager-only)"
+                                                >
+                                                  <svg className="w-3 h-3 flex-shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><polyline points="16 11 18 13 22 9"/></svg>
+                                                  {delegations[d.id]?.delegatedTo ? `Reassign (${delegations[d.id].delegatedTo})` : 'Delegate'}
+                                                </button>
+                                                {rowDelegateMenuTxnId === d.id && (
+                                                  <div className="border-t bg-white p-1 space-y-0.5">
+                                                    <div className="text-[9px] text-muted-foreground px-1 pb-0.5">Select an Executive:</div>
+                                                    {STAFF_MEMBERS.filter(s => s.role !== 'Compliance Officer').map(s => (
+                                                      <button
+                                                        key={s.id}
+                                                        onClick={(e)=>{ e.stopPropagation(); delegateToExecutive(d.id, s.name); setRowDelegateMenuTxnId(null); setRowGearMenuTxnId(null); }}
+                                                        className={`w-full text-left px-2 py-1 hover:bg-blue-50 text-[10px] ${delegations[d.id]?.delegatedTo === s.name ? 'bg-blue-50 border-blue-300' : ''}`}
+                                                      >
+                                                        <div className="font-medium">{s.name}</div>
+                                                        <div className="text-[9px] text-muted-foreground">{s.role}</div>
+                                                      </button>
+                                                    ))}
+                                                    {delegations[d.id]?.delegatedTo && (
+                                                      <button
+                                                        onClick={(e)=>{ e.stopPropagation(); delegateToExecutive(d.id, ''); setRowDelegateMenuTxnId(null); setRowGearMenuTxnId(null); }}
+                                                        className="w-full text-left px-2 py-1 hover:bg-muted/30 text-[10px] text-muted-foreground border-t"
+                                                      >
+                                                        — Unassign —
+                                                      </button>
+                                                    )}
+                                                  </div>
+                                                )}
+                                                <button
+                                                  onClick={(e)=>{ e.stopPropagation(); setRowPiiPanelTxnId(rowPiiPanelTxnId === d.id ? null : d.id); }}
+                                                  className={`w-full text-left px-2 py-1.5 hover:bg-purple-50 text-[10px] ${(delegations[d.id]?.piiReleasedFields?.size ?? 0) > 0 ? 'text-emerald-700' : 'text-gray-700'} flex items-center gap-1.5`}
+                                                  title="Choose WHICH PII fields to release to the assigned Executive (Manager-only)"
+                                                >
+                                                  <svg className="w-3 h-3 flex-shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+                                                  Release PII {(delegations[d.id]?.piiReleasedFields?.size ?? 0) > 0 && <Badge variant="secondary" className="text-[9px] ml-1 bg-emerald-100 text-emerald-700 border-0">{delegations[d.id]?.piiReleasedFields?.size}/5</Badge>}
+                                                </button>
+                                                {rowPiiPanelTxnId === d.id && (
+                                                  <div className="border-t bg-white p-1.5 space-y-1">
+                                                    <div className="text-[9px] text-muted-foreground">Check fields to release:</div>
+                                                    {PII_FIELD_KEYS.map(f => {
+                                                      const checked = (delegations[d.id]?.piiReleasedFields ?? new Set<PIIField>()).has(f);
+                                                      return (
+                                                        <label key={f} className={`flex items-center gap-1.5 px-1.5 py-1 border rounded text-[10px] cursor-pointer ${checked ? 'bg-emerald-50 border-emerald-300 text-emerald-800' : 'border-gray-200 hover:bg-muted/30'}`}>
+                                                          <Checkbox checked={checked} onCheckedChange={(v)=>{ const cur = new Set<PIIField>(delegations[d.id]?.piiReleasedFields ?? []); if (v) cur.add(f); else cur.delete(f); applyPIIFields(d.id, cur); }} className="w-3 h-3"/>
+                                                          <span className="flex-1">{PII_FIELD_LABELS[f]}</span>
+                                                        </label>
+                                                      );
+                                                    })}
+                                                  </div>
+                                                )}
+                                              </>
+                                            )}
+                                          </div>
+                                        )}
+                                      </div>
                                     </div>
                                   </td>
                                 </tr>
                                 {isExpanded && (
                                   <tr>
-                                    <td colSpan={7} className="p-0">
+                                    <td colSpan={8} className="p-0">
                                       <ExpandedRowContent
                                         donation={d}
                                         sop={sop}
@@ -6163,6 +6822,7 @@ export function WFDonationLedger() {
                                         openEmailSubject={openEmail?.subject}
                                         onLinkOpenEmail={openEmail ? ()=>linkOpenEmailToTxn(d.id) : undefined}
                                         onOpenLinkedEmailsModal={()=>setLinkedEmailsModalTxnId(d.id)}
+                                        delegateWorkflowOn={delegateWorkflowOn}
                                       />
                                     </td>
                                   </tr>
@@ -6203,12 +6863,16 @@ export function WFDonationLedger() {
         </div>
       )}
 
-      {/* §LOR TAB — Ledger of Record (locked records) */}
+      {/* §LOR TAB — Ledger of Record (locked records). Retention policy:
+          7 years from the lock date, per IRBM record-keeping rules.
+          Admin (Manager role) can extract a soft-copy export (CSV) and
+          delete a soft copy after the retention period expires — the
+          hard copy (bank statement, audit log) is retained indefinitely. */}
       {mainTab === 'lor' && (
         <Card className="border-dashed border-gray-200 bg-gray-50/20">
           <CardHeader className="pb-2">
-            <CardTitle className="text-sm flex items-center gap-2"><LockIcon className="w-3.5 h-3.5"/> Ledger of Record (LOR) <Badge variant="secondary" className="text-[11px] bg-gray-100 text-gray-700 border-0">{lockedDonationsFiltered.length}</Badge></CardTitle>
-            <p className="text-[11px] text-muted-foreground">Transactions automatically locked when the SOP workflow completes (RECORD step done). Each entry is an immutable fixed record.</p>
+            <CardTitle className="text-sm flex items-center gap-2"><LockIcon className="w-3.5 h-3.5"/> Ledger of Record (LOR) <Badge variant="secondary" className="text-[11px] bg-gray-100 text-gray-700 border-0">{lockedDonationsFiltered.length}</Badge><Badge variant="outline" className="text-[10px] border-gray-300 text-gray-700 ml-1">7-year retention</Badge></CardTitle>
+            <p className="text-[11px] text-muted-foreground">Transactions automatically locked when the SOP workflow completes (RECORD step done). Each entry is an immutable fixed record retained for 7 years per IRBM rules. Admin (Manager) can extract a CSV soft copy or delete a soft copy after the retention period expires.</p>
           </CardHeader>
           <CardContent className="p-3 space-y-3">
             <div className="flex items-center gap-2 flex-wrap">
@@ -6222,6 +6886,57 @@ export function WFDonationLedger() {
                 <Input type="text" value={lorSearch} onChange={e=>setLorSearch(e.target.value)} className="h-7 text-[11px] pl-7" placeholder="Search locked records..."/>
               </div>
               {(lorYearFilter !== 'all' || lorSearch) && <button onClick={()=>{ setLorYearFilter('all'); setLorSearch(''); }} className="text-[11px] text-blue-600 underline font-medium">Clear</button>}
+              {/* §Admin extract / delete soft-copy controls — Manager-only.
+                  Extract downloads a CSV of all locked records matching
+                  the current filter (with full audit log row per txn).
+                  Delete Soft Copy permanently removes the soft-copy row
+                  from the LOR table view; the hard copy (CSV download +
+                  bank statement + audit log) is retained for 7 years
+                  from the lock date. After 7 years the soft copy can be
+                  hard-deleted by Compliance from the Trust Centre. */}
+              {role === 'Manager' && lockedDonationsFiltered.length > 0 && (
+                <div className="flex items-center gap-1.5 ml-auto">
+                  <button
+                    onClick={() => {
+                      // Wireframe: real impl would stream a CSV download.
+                      const rows = lockedDonationsFiltered.map(d => {
+                        const li = lockedRecords[d.id];
+                        return `${d.id},${d.donor},${d.amount},${d.category},${li?.lockedAt ?? ''},${li?.lockedBy ?? ''}`;
+                      }).join('\n');
+                      const csv = 'TransactionID,Donor,Amount,Category,LockedAt,LockedBy\n' + rows;
+                      const blob = new Blob([csv], { type: 'text/csv' });
+                      const url = URL.createObjectURL(blob);
+                      const a = document.createElement('a');
+                      a.href = url; a.download = `LOR_export_${new Date().toISOString().slice(0,10)}.csv`;
+                      a.click();
+                      URL.revokeObjectURL(url);
+                    }}
+                    className="px-2.5 py-1 h-7 rounded-md text-[11px] border border-gray-300 text-gray-700 hover:bg-gray-50 inline-flex items-center gap-1 font-medium"
+                    title="Extract a CSV soft-copy export of all locked records matching the current filter"
+                  >
+                    <svg className="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+                    Extract CSV
+                  </button>
+                  <button
+                    onClick={() => {
+                      if (!confirm('Delete soft copy of these ' + lockedDonationsFiltered.length + ' records? The hard copy (CSV export + bank statement + audit log) is retained for 7 years per IRBM rules. This action only removes them from the live LOR view.')) return;
+                      alert('Wireframe: soft-copy records archived. Hard copy retained for 7 years from each record\'s lock date.');
+                    }}
+                    className="px-2.5 py-1 h-7 rounded-md text-[11px] border border-red-300 text-red-700 hover:bg-red-50 inline-flex items-center gap-1 font-medium"
+                    title="Delete the soft-copy view of the locked records (hard copy retained for 7 years)"
+                  >
+                    <svg className="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6M14 11v6"/></svg>
+                    Delete soft copy
+                  </button>
+                </div>
+              )}
+            </div>
+            {/* §Retention policy banner — visible to all roles so
+                Executives understand why records older than 7 years
+                disappear from the live view. */}
+            <div className="flex items-start gap-1.5 p-2 bg-amber-50/40 border border-amber-200 rounded-md text-[10px] text-amber-900 leading-relaxed">
+              <svg className="w-3 h-3 flex-shrink-0 mt-0.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
+              <span><strong>Retention policy:</strong> Records are retained for <strong>7 years</strong> from the lock date per IRBM tax record-keeping rules. After 7 years the soft copy is auto-archived; the hard copy (CSV export + bank statement + audit log) is retained indefinitely by Compliance. Admin (Manager) can extract a CSV at any time; soft-copy deletion is logged in the audit trail.</span>
             </div>
             {lockedDonationsFiltered.length === 0 ? (
               <div className="border rounded-lg p-4 text-center text-[11px] text-muted-foreground">
@@ -6277,58 +6992,71 @@ export function WFDonationLedger() {
           <CardContent className="space-y-4">
             {/* SOP Overview Flowchart */}
             <div className="border rounded-lg p-4 bg-muted/10">
-              <div className="text-[12px] font-semibold mb-3">SOP Flow Overview</div>
-              <div className="flex items-center gap-2 flex-wrap text-[11px]">
-                <Badge variant="outline" className="border-emerald-300 text-emerald-700 bg-emerald-50 px-3 py-1.5 text-[11px]">Verify</Badge>
-                <ArrowRightIcon className="w-4 h-4 text-muted-foreground"/>
-                <Badge variant="outline" className="border-blue-300 text-blue-700 bg-blue-50 px-3 py-1.5 text-[11px]">Authorise / Resolve</Badge>
-                <ArrowRightIcon className="w-4 h-4 text-muted-foreground"/>
-                <Badge variant="outline" className="border-gray-400 text-gray-700 bg-gray-50 px-3 py-1.5 text-[11px]">Record</Badge>
+              <div className="text-[12px] font-semibold mb-3">SOP Flow Overview (lean — bank reconciliation auto-verifies)</div>
+              <div className="space-y-2">
+                <div className="flex items-center gap-2 flex-wrap text-[11px]">
+                  <span className="text-[10px] text-muted-foreground uppercase font-semibold tracking-wide">No receipt:</span>
+                  <Badge variant="outline" className="border-emerald-300 text-emerald-700 bg-emerald-50 px-2 py-1 text-[10px]">Verify (auto via bank pull)</Badge>
+                  <ArrowRightIcon className="w-3 h-3 text-muted-foreground"/>
+                  <Badge variant="outline" className="border-gray-400 text-gray-700 bg-gray-50 px-2 py-1 text-[10px]">Record</Badge>
+                  <span className="text-[10px] text-muted-foreground italic ml-2">2 steps — no Manager → Executive hand-off</span>
+                </div>
+                <div className="flex items-center gap-2 flex-wrap text-[11px]">
+                  <span className="text-[10px] text-muted-foreground uppercase font-semibold tracking-wide">With receipt:</span>
+                  <Badge variant="outline" className="border-emerald-300 text-emerald-700 bg-emerald-50 px-2 py-1 text-[10px]">Verify (auto via bank pull)</Badge>
+                  <ArrowRightIcon className="w-3 h-3 text-muted-foreground"/>
+                  <Badge variant="outline" className="border-amber-300 text-amber-700 bg-amber-50 px-2 py-1 text-[10px]">{`Revert to Finance (YUTP) / Upload Receipt (TAZU)`}</Badge>
+                  <ArrowRightIcon className="w-3 h-3 text-muted-foreground"/>
+                  <Badge variant="outline" className="border-blue-300 text-blue-700 bg-blue-50 px-2 py-1 text-[10px]">Authorise (send receipt)</Badge>
+                  <ArrowRightIcon className="w-3 h-3 text-muted-foreground"/>
+                  <Badge variant="outline" className="border-gray-400 text-gray-700 bg-gray-50 px-2 py-1 text-[10px]">Record</Badge>
+                  <span className="text-[10px] text-muted-foreground italic ml-2">4 steps — Manager → Executive hand-off (toggle in Settings to disable)</span>
+                </div>
               </div>
-              <p className="text-[10px] text-muted-foreground mt-2">All transactions follow: Verify first (confirm payment), then Authorise (for tax receipts) or Resolve (for exceptions), then Record (finalise in ledger).</p>
+              <p className="text-[10px] text-muted-foreground mt-2">VERIFY is now auto-completed by direct bank reconciliation — CIMB for YUTP (non-Zakat), Bank Islam for TAZU (Zakat). No manual Finance verification form, no OneUptime server-status check. Failed / pending transactions are <strong>not recorded</strong> in the ledger — they're filtered at the gateway level.</p>
             </div>
 
             {/* YUTP SOPs */}
             <div className="border rounded-lg p-4">
-              <div className="text-[12px] font-semibold mb-2 text-blue-700">YUTP — Donation Processing (Non-Zakat)</div>
+              <div className="text-[12px] font-semibold mb-2 text-blue-700">YUTP — Donation Processing (Non-Zakat) · Bank: CIMB</div>
               <div className="space-y-3">
                 <div className="border-l-2 border-blue-300 pl-3">
                   <div className="text-[11px] font-medium">YUTP-01: Donation Received — No Tax Receipt</div>
-                  <div className="text-[10px] text-muted-foreground mt-0.5">Process: <strong>Verify</strong> then <strong>Record</strong></div>
-                  <p className="text-[10px] text-muted-foreground mt-1">Executive or Manager reviews transaction, verifies payment against financial account. Finance verification may be requested if direct account access is unavailable. Upon verification, system records the donation.</p>
+                  <div className="text-[10px] text-muted-foreground mt-0.5">Process: <strong>Verify</strong> → <strong>Record</strong> (2 steps)</div>
+                  <p className="text-[10px] text-muted-foreground mt-1">CIMB transaction-history-list auto-matches on partnerReferenceNo + amount + SUCCESS. Gateway + Finance statuses auto-flip to Verified / Confirmed. Email approval is a 1-click confirm — no manual Finance form. With Delegate OFF, either role can record.</p>
                 </div>
                 <div className="border-l-2 border-blue-300 pl-3">
                   <div className="text-[11px] font-medium">YUTP-02: Donation Received — Tax Receipt Requested</div>
-                  <div className="text-[10px] text-muted-foreground mt-0.5">Process: <strong>Verify</strong> then <strong>Authorise</strong> then <strong>Record</strong></div>
-                  <p className="text-[10px] text-muted-foreground mt-1">Executive verifies transaction + tax receipt request. Submits to Manager for authorisation. Manager authorises receipt issuance. System generates receipt, emails donor, records receipt number, finalises transaction.</p>
+                  <div className="text-[10px] text-muted-foreground mt-0.5">Process: <strong>Verify</strong> → <strong>Revert to Finance</strong> → <strong>Authorise (send receipt)</strong> → <strong>Record</strong> (4 steps)</div>
+                  <p className="text-[10px] text-muted-foreground mt-1">Auto-verify via CIMB. Then revert the verified transaction to Finance — they receive the payment details inline (no need to re-verify the deposit) and drag-drop upload the tax exemption receipt. Manager (or Executive with Delegate OFF) emails the receipt to the donor + locks as record.</p>
                 </div>
                 <div className="border-l-2 border-red-300 pl-3">
                   <div className="text-[11px] font-medium">YUTP-03: Payment Exception / Reconciliation</div>
-                  <div className="text-[10px] text-muted-foreground mt-0.5">Process: <strong>Verify</strong> then <strong>Resolve</strong> then <strong>Record</strong></div>
-                  <p className="text-[10px] text-muted-foreground mt-1">Applies when donor reports payment made but system doesn&apos;t reflect it. Executive reviews gateway response, server status, DigIT incident info. Contacts donor, records agreed outcome: (A) Donation retained, or (B) Refund requested. System records final resolution.</p>
+                  <div className="text-[10px] text-muted-foreground mt-0.5">Process: <strong>Verify</strong> → <strong>Resolve</strong> → <strong>Record</strong> (3 steps)</div>
+                  <p className="text-[10px] text-muted-foreground mt-1">Applies when donor reports payment made but bank reconciliation finds no match after 15 polls. Executive reviews gateway response + bank reconciliation status. Contacts donor, records agreed outcome: (A) Donation retained, or (B) Refund requested. System records final resolution.</p>
                 </div>
               </div>
             </div>
 
             {/* TAZU SOPs */}
             <div className="border rounded-lg p-4">
-              <div className="text-[12px] font-semibold mb-2 text-amber-700">TAZU — Zakat Processing</div>
-              <p className="text-[10px] text-muted-foreground mb-3">TAZU users have authorised account access — no Finance verification dependency needed.</p>
+              <div className="text-[12px] font-semibold mb-2 text-amber-700">TAZU — Zakat Processing · Bank: Bank Islam</div>
+              <p className="text-[10px] text-muted-foreground mb-3">TAZU uses Bank Islam (not CIMB) for direct bank reconciliation. Zakat receipts are self-uploaded by the donor at contribution time (drag-drop on the contribution page) — no Finance receipt upload step needed.</p>
               <div className="space-y-3">
                 <div className="border-l-2 border-amber-300 pl-3">
                   <div className="text-[11px] font-medium">TAZU-01: Zakat Received — No Tax Receipt</div>
-                  <div className="text-[10px] text-muted-foreground mt-0.5">Process: <strong>Verify</strong> then <strong>Record</strong></div>
-                  <p className="text-[10px] text-muted-foreground mt-1">Authorised Executive or Manager verifies payment against TAZU account directly. No Finance verification required. Upon verification, transaction is finalised.</p>
+                  <div className="text-[10px] text-muted-foreground mt-0.5">Process: <strong>Verify</strong> → <strong>Record</strong> (2 steps)</div>
+                  <p className="text-[10px] text-muted-foreground mt-1">Bank Islam transaction-history-list auto-matches on partnerReferenceNo. Upon verification, transaction is finalised in the LOR.</p>
                 </div>
                 <div className="border-l-2 border-amber-300 pl-3">
-                  <div className="text-[11px] font-medium">TAZU-02: Zakat Received — Tax Receipt Requested</div>
-                  <div className="text-[10px] text-muted-foreground mt-0.5">Process: <strong>Verify</strong> then <strong>Authorise</strong> then <strong>Record</strong></div>
-                  <p className="text-[10px] text-muted-foreground mt-1">Executive verifies + submits to Manager. Manager authorises receipt. System generates receipt, emails donor, finalises.</p>
+                  <div className="text-[11px] font-medium">TAZU-02: Zakat Received — Tax Receipt Requested (donor self-uploads)</div>
+                  <div className="text-[10px] text-muted-foreground mt-0.5">Process: <strong>Verify</strong> → <strong>Upload Receipt</strong> → <strong>Authorise (send receipt)</strong> → <strong>Record</strong> (4 steps)</div>
+                  <p className="text-[10px] text-muted-foreground mt-1">Donor self-uploads the Zakat receipt via drag-drop on the contribution page. Executive confirms the upload + sends to <strong>Nurshamsinar Roslan</strong> (specific TAZU Executive) for email issuance — this adds a layer of accountability. With Delegate OFF (Settings), any TAZU Executive can send the receipt + lock as record.</p>
                 </div>
                 <div className="border-l-2 border-red-300 pl-3">
                   <div className="text-[11px] font-medium">TAZU-03: Payment Exception</div>
-                  <div className="text-[10px] text-muted-foreground mt-0.5">Process: <strong>Verify</strong> then <strong>Resolve</strong> then <strong>Record</strong></div>
-                  <p className="text-[10px] text-muted-foreground mt-1">Authorised user verifies against TAZU account. If technical issue, system/DigIT info reviewed. Outcome: retain donation or refund.</p>
+                  <div className="text-[10px] text-muted-foreground mt-0.5">Process: <strong>Verify</strong> → <strong>Resolve</strong> → <strong>Record</strong> (3 steps)</div>
+                  <p className="text-[10px] text-muted-foreground mt-1">Bank Islam reconciliation finds no match after 15 polls. Authorised user verifies against Bank Islam account. Outcome: retain donation or refund.</p>
                 </div>
               </div>
             </div>
@@ -6509,6 +7237,15 @@ export function WFDonationLedger() {
         donations={donations}
       />
 
+      {/* §Bank Reconciliation Modal — opens on chip click. Shows the
+          full deposit details (partnerReferenceNo, bank ref, deposit
+          time, amount, status, GW/Fin flip) without requiring the user
+          to expand the row. Leaner UX for admin/manager/exec. */}
+      {bankReconcileModalTxnId && (() => {
+        const d = donations.find(x => x.id === bankReconcileModalTxnId);
+        return d ? <BankReconciliationModal donation={d} onClose={()=>setBankReconcileModalTxnId(null)} /> : null;
+      })()}
+
       {/* §LOR Transaction Detail Modal — opens when a user clicks a
           transaction ID in the Ledger of Record. Shows read-only
           donation details with PII locked by default. Manager can
@@ -6592,43 +7329,61 @@ export function WFDonationLedger() {
                 </div>
               </div>
 
-              {/* §Payment + Gateway status */}
+              {/* §Payment — lean bank-verified chip. Per spec: the
+                  Gateway/Finance/Server status rows are no longer
+                  required in the LOR detail card. The bank API is
+                  the source of truth — only successful txns are
+                  recorded; anything not recorded = failed txn
+                  (filtered at the gateway level). The chip + modal
+                  covers the verification display. */}
               <div className="border rounded-md p-2.5 space-y-1">
-                <div className="text-[11px] font-semibold mb-1">Payment & Gateway Status</div>
-                <div className="grid grid-cols-2 gap-x-3 gap-y-1 text-[10px]">
-                  <div><span className="text-muted-foreground">Gateway:</span> <Badge variant="secondary" className={`text-[9px] border-0 ${d.gatewayStatus==='Pass'?'bg-emerald-100 text-emerald-700':'bg-red-100 text-red-700'}`}>GW · {d.gatewayStatus}</Badge></div>
-                  <div><span className="text-muted-foreground">Finance:</span> <Badge variant="secondary" className={`text-[9px] border-0 ${d.financeStatus==='Confirmed'?'bg-emerald-100 text-emerald-700':'bg-amber-100 text-amber-700'}`}>Fin · {d.financeStatus==='Pending Finance'?'Pending':d.financeStatus}</Badge></div>
-                  <div><span className="text-muted-foreground">Server:</span> {d.serverStatus}</div>
-                  <div><span className="text-muted-foreground">Tax receipt:</span> {d.taxExemptionRequested ? 'Yes (requested)' : 'No'}</div>
-                  {d.failReason && <div className="col-span-2"><span className="text-muted-foreground">Fail reason:</span> <span className="text-red-700">{d.failReason}</span></div>}
+                <div className="text-[11px] font-semibold mb-1 flex items-center gap-1.5">
+                  <svg className="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><rect x="2" y="5" width="20" height="14" rx="2"/><line x1="2" y1="10" x2="22" y2="10"/></svg>
+                  Payment
                 </div>
+                <BankReconciliationChip donation={d} onClick={()=>setBankReconcileModalTxnId(d.id)}/>
+                <div className="grid grid-cols-2 gap-x-3 gap-y-1 text-[10px] pt-1">
+                  <div><span className="text-muted-foreground">Tax receipt:</span> {d.taxExemptionRequested ? 'Yes (requested)' : 'No'}</div>
+                  <div><span className="text-muted-foreground">Bank:</span> {d.isZakat ? 'Bank Islam' : 'CIMB'}</div>
+                </div>
+                <div className="text-[9px] text-muted-foreground italic pt-1 border-t mt-1">Gateway / Finance / Server status rows retired — bank API is the source of truth. Click the chip to view the bank reconciliation details (partnerReferenceNo, bank ref, deposit time, amount, status).</div>
               </div>
 
-              {/* §Approval flow — SOP steps */}
+              {/* §Approval flow — SOP steps. Shows the lean flow:
+                  Verify (auto) → Post Receipt (type-02 only) → Record.
+                  Both Exec + Manager see the same read-only view here.
+                  The step labels are prettified (Post Receipt instead
+                  of the internal id 'authorise'). */}
               <div className="border rounded-md p-2.5 space-y-1">
                 <div className="text-[11px] font-semibold mb-1">Approval Flow (SOP Workflow)</div>
                 <div className="space-y-1">
-                  {sop.steps.map((s, i) => (
-                    <div key={s.id} className="flex items-center gap-2 text-[10px] border-l-2 pl-2 ${s.completed ? 'border-emerald-400' : 'border-gray-300'}">
-                      <span className={`w-4 h-4 rounded-full flex items-center justify-center text-[8px] ${s.completed ? 'bg-emerald-500 text-white' : 'bg-gray-300 text-gray-600'}`}>
-                        {s.completed ? '✓' : i+1}
-                      </span>
-                      <div className="flex-1 min-w-0">
-                        <span className="font-medium capitalize">{s.id}</span>
-                        <span className="text-muted-foreground ml-1">— {s.status ?? 'Not started'}</span>
+                  {sop.steps.map((s, i) => {
+                    // §Prettify the step label — 'authorise' → 'Post Receipt'
+                    const stepLabel = s.id === 'authorise' ? 'Post Receipt' : s.id === 'verify' ? 'Verify' : s.id === 'record' ? 'Record' : s.id;
+                    return (
+                      <div key={s.id} className={`flex items-center gap-2 text-[10px] border-l-2 pl-2 ${s.completed ? 'border-emerald-400' : 'border-gray-300'}`}>
+                        <span className={`w-4 h-4 rounded-full flex items-center justify-center text-[8px] ${s.completed ? 'bg-emerald-500 text-white' : 'bg-gray-300 text-gray-600'}`}>
+                          {s.completed ? '✓' : i+1}
+                        </span>
+                        <div className="flex-1 min-w-0">
+                          <span className="font-medium capitalize">{stepLabel}</span>
+                          <span className="text-muted-foreground ml-1">— {s.status ?? 'Not started'}</span>
+                        </div>
                       </div>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               </div>
 
-              {/* §Audit trail */}
+              {/* §Audit trail — both Exec + Manager see this read-only.
+                  Labels updated: "Authorised by" → "Post Receipt by"
+                  for consistency with the renamed sub-tab. */}
               <div className="border rounded-md p-2.5 space-y-1">
                 <div className="text-[11px] font-semibold mb-1 flex items-center gap-1.5"><FileTextIcon className="w-3 h-3"/> Audit Trail</div>
                 <div className="space-y-0.5 text-[10px]">
                   {trail.verifiedBy && <div><span className="text-muted-foreground">Verified by:</span> <span className="font-mono">{trail.verifiedBy}</span> at <span className="font-mono">{trail.verifiedAt}</span> ({trail.verifiedRole})</div>}
-                  {trail.authorisedBy && <div><span className="text-muted-foreground">Authorised by:</span> <span className="font-mono">{trail.authorisedBy}</span> at <span className="font-mono">{trail.authorisedAt}</span> ({trail.authorisedRole})</div>}
-                  {trail.resolvedBy && <div><span className="text-muted-foreground">Resolved by:</span> <span className="font-mono">{trail.resolvedBy}</span> at <span className="font-mono">{trail.resolvedAt}</span> ({trail.resolvedRole})</div>}
+                  {trail.authorisedBy && <div><span className="text-muted-foreground">Post Receipt by:</span> <span className="font-mono">{trail.authorisedBy}</span> at <span className="font-mono">{trail.authorisedAt}</span> ({trail.authorisedRole})</div>}
+                  {trail.reverifyRequestedBy && <div><span className="text-muted-foreground">Reverify requested by:</span> <span className="font-mono">{trail.reverifyRequestedBy}</span> at <span className="font-mono">{trail.reverifyRequestedAt}</span></div>}
                   {trail.recordedBy && <div><span className="text-muted-foreground">Recorded by:</span> <span className="font-mono">{trail.recordedBy}</span> at <span className="font-mono">{trail.recordedAt}</span> ({trail.recordedRole})</div>}
                   {trail.receiptNumber && <div><span className="text-muted-foreground">Receipt No:</span> <span className="font-mono">{trail.receiptNumber}</span></div>}
                   {trail.receiptEmailSentTo && <div><span className="text-muted-foreground">Receipt emailed to:</span> <span className="font-mono">{trail.receiptEmailSentTo}</span></div>}
@@ -6637,7 +7392,7 @@ export function WFDonationLedger() {
                 </div>
               </div>
 
-              {/* §Linked emails */}
+              {/* §Linked emails — both roles see this */}
               <div className="border rounded-md p-2.5 space-y-1">
                 <div className="text-[11px] font-semibold mb-1 flex items-center gap-1.5"><MailIcon className="w-3 h-3"/> Linked Emails ({linkedEmails.length})</div>
                 {linkedEmails.length === 0 ? (
@@ -6658,18 +7413,12 @@ export function WFDonationLedger() {
                 )}
               </div>
 
-              {/* §Finance verification details */}
-              {sop.financeVerification.result && (
-                <div className="border rounded-md p-2.5 space-y-1">
-                  <div className="text-[11px] font-semibold mb-1">Finance Verification</div>
-                  <div className="text-[10px] space-y-0.5">
-                    <div><span className="text-muted-foreground">Result:</span> <Badge variant="secondary" className={`text-[9px] border-0 ${sop.financeVerification.result === 'Confirmed' ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-700'}`}>{sop.financeVerification.result}</Badge></div>
-                    {sop.financeVerification.amountReceived != null && <div><span className="text-muted-foreground">Amount confirmed:</span> RM {sop.financeVerification.amountReceived.toLocaleString()}</div>}
-                    {sop.financeVerification.remarks && <div><span className="text-muted-foreground">Remarks:</span> {sop.financeVerification.remarks}</div>}
-                    {sop.financeVerification.verifiedBy && <div><span className="text-muted-foreground">Verified by:</span> {sop.financeVerification.verifiedBy}</div>}
-                  </div>
-                </div>
-              )}
+              {/* §Finance Verification section REMOVED — the old manual
+                  Finance verification form (4-outcome: Confirmed / Not
+                  Received / Amount Mismatch / Further Verification
+                  Required) is no longer used. Bank auto-verification
+                  (CIMB / Bank Islam) replaced it. Both Exec + Manager
+                  see the lean LOR detail — no legacy Finance block. */}
             </div>
           );
         })()}
